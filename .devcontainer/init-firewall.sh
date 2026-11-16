@@ -6,6 +6,22 @@
 set -euo pipefail  # Exit on error, undefined vars, and pipeline failures
 IFS=$'\n\t'       # Stricter word splitting
 
+# harness: fail closed. If the script exits with an error at any point, every default policy becomes DROP,
+# so a failed setup leaves the container with NO outbound network instead of an open one.
+fail_closed() {
+    local rc=$?
+    if [ "$rc" -ne 0 ]; then
+        iptables -P INPUT DROP 2>/dev/null || true
+        iptables -P FORWARD DROP 2>/dev/null || true
+        iptables -P OUTPUT DROP 2>/dev/null || true
+        iptables -C INPUT -i lo -j ACCEPT 2>/dev/null || iptables -I INPUT -i lo -j ACCEPT 2>/dev/null || true
+        iptables -C OUTPUT -o lo -j ACCEPT 2>/dev/null || iptables -I OUTPUT -o lo -j ACCEPT 2>/dev/null || true
+        echo "ERROR: firewall setup failed (exit $rc). Outbound network is now BLOCKED." \
+             "Fix the error above, then rerun: sudo /usr/local/bin/init-firewall.sh" >&2
+    fi
+}
+trap fail_closed EXIT
+
 # 1. Extract Docker DNS info BEFORE any flushing
 DOCKER_DNS_RULES=$(iptables-save -t nat | grep "127\.0\.0\.11" || true)
 
@@ -44,9 +60,18 @@ iptables -A OUTPUT -o lo -j ACCEPT
 # Create ipset with CIDR support
 ipset create allowed-domains hash:net
 
+# harness: on a rerun the default policies are still DROP (flushing rules doesn't reset policies), so the
+# GitHub fetch below would time out. Allow replies, and HTTPS to api.github.com only, for that fetch.
+# (api.github.com is inside the GitHub ranges allowed below anyway; nothing else is opened.)
+iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+for ip in $(dig +short +tries=3 +time=3 A api.github.com | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'); do
+    iptables -A OUTPUT -p tcp -d "$ip" --dport 443 -j ACCEPT
+done
+
 # Fetch GitHub meta information and aggregate + add their IP ranges
 echo "Fetching GitHub IP ranges..."
-gh_ranges=$(curl -s https://api.github.com/meta)
+# harness: retries, because a DNS hiccup (seen with Docker Desktop DNS on fast reruns) would otherwise fail the run.
+gh_ranges=$(curl -s --retry 3 --retry-all-errors --retry-delay 2 https://api.github.com/meta)
 if [ -z "$gh_ranges" ]; then
     echo "ERROR: Failed to fetch GitHub IP ranges"
     exit 1
@@ -73,7 +98,7 @@ allow_domain() {
     local domain="$1" mode="${2:-required}"
     echo "Resolving $domain..."
     local ips
-    ips=$(dig +noall +answer A "$domain" | awk '$4 == "A" {print $5}')
+    ips=$(dig +tries=3 +time=3 +noall +answer A "$domain" | awk '$4 == "A" {print $5}')
     if [ -z "$ips" ]; then
         if [ "$mode" = "optional" ]; then
             echo "WARNING: Failed to resolve $domain (optional, skipped)"
@@ -187,7 +212,7 @@ else
 fi
 
 # Verify GitHub API access
-if ! curl --connect-timeout 5 https://api.github.com/zen >/dev/null 2>&1; then
+if ! curl --connect-timeout 5 --retry 2 --retry-all-errors --retry-delay 2 https://api.github.com/zen >/dev/null 2>&1; then
     echo "ERROR: Firewall verification failed - unable to reach https://api.github.com"
     exit 1
 else
@@ -195,7 +220,7 @@ else
 fi
 
 # harness: verify PyPI access (uv sync needs it)
-if ! curl --connect-timeout 5 -sI https://pypi.org/simple/ >/dev/null 2>&1; then
+if ! curl --connect-timeout 5 --retry 2 --retry-all-errors --retry-delay 2 -sI https://pypi.org/simple/ >/dev/null 2>&1; then
     echo "ERROR: Firewall verification failed - unable to reach https://pypi.org"
     exit 1
 else

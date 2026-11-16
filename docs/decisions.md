@@ -72,3 +72,17 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Options considered:** `runArgs: ["--env-file", ".env"]`; `initializeCommand` that creates an empty `.env`.
 - **Reason:** `--env-file` makes the container fail to start when `.env` doesn't exist yet, and creating `.env`
   automatically hides whether someone has set it up. The harness code still loads `.env` itself via python-dotenv.
+
+### 2026-11-16 — Firewall script: rerunnable, fails closed, retries DNS
+- **Phase:** 0
+- **Decision:** three fixes to the reference `init-firewall.sh`:
+  1. Before the GitHub ranges fetch, allow reply traffic and HTTPS to `api.github.com` only, so a **rerun** works
+     (flushing rules keeps the old DROP policies, so the reference script's fetch times out on any rerun).
+  2. An `EXIT` trap sets every default policy to DROP if the script fails, so a failed setup leaves **no** outbound
+     network rather than an open one (the reference leaves the network open if it fails on first run).
+  3. DNS lookups and the "must be reachable" checks retry (`dig +tries=3`, `curl --retry ... --retry-all-errors`);
+     Docker Desktop's DNS dropped lookups during fast back-to-back reruns.
+- **Options considered:** reset policies to ACCEPT at the start of each run (opens the network for a few seconds);
+  tell people to restart the container instead of rerunning.
+- **Reason:** SETUP.md and `make doctor` tell people to rerun the script, so it must work; failing closed is the safe
+  default. Tested: 7 consecutive runs pass, a forced failure blocks everything, a normal rerun restores the allowlist.
