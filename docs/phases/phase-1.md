@@ -218,8 +218,8 @@ Tool layer and tool schemas, agents/roles, orchestrator, event router, attributi
 aggregator, SQLite persistence of objects, frontend, any real-data download or API client.
 
 ## Acceptance checklist
-- [ ] All nine objects implemented with the shared versioning base; model tests pass.
-- [ ] `ReplayClock` tests pass.
+- [x] All nine objects implemented with the shared versioning base; model tests pass.
+- [x] `ReplayClock` tests pass.
 - [ ] Canonical schema defined once; `FileStoreAdapter` validates on load.
 - [ ] Contract tests pass on the fixture dataset, including hypothesis-driven `as_of` leak checks.
 - [ ] `make synth` produces `data/synthetic/midterms_v1` in under ~1 minute.

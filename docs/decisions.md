@@ -108,3 +108,58 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Reason:** tested: the built-in rules caught none of three fake login tokens. The default LLM backend uses the
   subscription login, so its tokens are the secret most likely to exist on a dev machine. The rule deliberately
   does not match the spec's placeholder `sk-ant-test123…`.
+
+### 2026-11-16 — Placeholder defaults for `TriggerRules` and `Budget`
+- **Phase:** 1a
+- **Decision:** `TriggerRules`: `min_move_pts=5.0` (probability points on a 0–100 scale), `window=1h`,
+  `debounce=30m`, `liquidity_floor=0.0` (same units as quote `volume`). `Budget`: `per_event=50_000`,
+  `per_day=1_000_000`, in LLM tokens; `per_event` may not exceed `per_day`.
+- **Options considered:** leave the fields required with no defaults; pick values now.
+- **Reason:** the spec asks for defaults, but the real values are open questions §16.2 and §16.3. These are
+  placeholders marked `# ASSUMPTION:` in `harness/core/models.py`, to be revisited when the router (Phase 3)
+  and the budget meter exist.
+
+### 2026-11-16 — `next_version` requires `created_at`
+- **Phase:** 1a
+- **Decision:** every core object needs an explicit `created_at` (no wall-clock default), and
+  `next_version(**changes)` raises unless `created_at` is among the changes. It also refuses to change
+  `id`, `version` or `schema_version`, and re-validates the whole object.
+- **Options considered:** default `created_at` to `datetime.now(UTC)`; take a `Clock` argument.
+- **Reason:** objects created during a replay must carry replay time, so two runs of the same replay produce
+  identical objects. A wall-clock default would leak real time in silently.
+
+### 2026-11-16 — Core object ids
+- **Phase:** 1a
+- **Decision:** ids are a type prefix (`scn_`, `mkt_`, `out_`, `act_`, `tgt_`, `clm_`, `est_`, `fct_`, `evt_`)
+  followed by `uuid4().hex`, via `Model.new_id()`. The prefix is validated on every load. Callers that need
+  deterministic ids (generator, tests) pass their own id.
+- **Options considered:** random uuid4; ids derived from content or a seed.
+- **Reason:** simplest; content-derived ids can be added later without changing the field type.
+
+### 2026-11-16 — `Claim` requires both `source_id` and `source_url`
+- **Phase:** 1a
+- **Decision:** both are required and must not be blank, as must `text` and `quoted_span`.
+  `published_at` must not be after `retrieved_at`.
+- **Options considered:** require at least one of the two.
+- **Reason:** the canonical document table has both a `doc_id` and a `source_url`, so every claim can carry
+  both; the stricter rule is easier to relax later than to tighten.
+
+### 2026-11-16 — Core object conventions: strict types, plain lists, UTC normalisation, one schema version
+- **Phase:** 1a
+- **Decision:**
+  - Models are `frozen`, `extra="forbid"`, `strict=True` (no `"0.8"` → `0.8` coercion) and reject NaN/inf.
+  - List and dict fields stay `list` / `dict` as the spec says. `frozen` stops reassignment but not in-place
+    mutation of a list; `next_version` deep-copies so versions never share containers. Code must not mutate them.
+  - `harness/core/timeutils.py` (`ensure_utc`, `UtcDatetime`) is shared by models and clock: naive datetimes
+    raise, aware datetimes in other zones are converted to UTC.
+  - Only `schema_version == "1.0"` loads; any other value fails loudly.
+- **Options considered:** tuples for list fields; lax coercion; accepting any `schema_version`.
+- **Reason:** keeps the spec's field types and JSON shape while failing early on bad input.
+
+### 2026-11-16 — `ReplayClock.iter_steps` shortens the last step
+- **Phase:** 1a
+- **Decision:** `iter_steps(delta)` yields `now()` first, then advances by `delta` and yields each new time;
+  when `delta` does not divide the remaining range, the last step is shortened so the final value is
+  exactly `end`. Consuming the generator advances the clock.
+- **Options considered:** raise when `delta` does not divide the range; stop at the last full step before `end`.
+- **Reason:** "covers the range exactly" in the spec; a replay should always reach its end.
