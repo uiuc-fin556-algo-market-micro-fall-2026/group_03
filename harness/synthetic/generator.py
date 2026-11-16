@@ -17,6 +17,7 @@ import pandas as pd
 
 from harness.data.schema import DATASET_SCHEMA_VERSION, Manifest, write_manifest, write_table
 from harness.synthetic.config import SyntheticConfig
+from harness.synthetic.corpus import build_documents, build_entities
 from harness.synthetic.markets import hour_index, simulate_markets
 from harness.synthetic.prices import (
     bar_times,
@@ -94,8 +95,9 @@ def generate(config: SyntheticConfig, out_dir: Path | str) -> None:
     write_table(out, "quotes", m.quotes)
     write_table(out, "bars", bar_df)
     write_table(out, "factors", factor_table(config, bars, factors))
-    write_table(out, "entities", _empty_entities())
-    write_table(out, "documents", _empty_documents())
+    documents, doc_labels = build_documents(config, rng["corpus"])
+    write_table(out, "entities", build_entities(config))
+    write_table(out, "documents", documents)
     write_manifest(
         out,
         Manifest(
@@ -166,24 +168,9 @@ def generate(config: SyntheticConfig, out_dir: Path | str) -> None:
             for j, realized in zip(config.jump_days, m.jumps, strict=True)
         ],
         shock_days=shocks,
-        misleading_doc_ids=[],
-        doc_labels={},
+        misleading_doc_ids=sorted(
+            k for k, v in doc_labels.items() if v.kind.startswith("misleading")
+        ),
+        doc_labels=doc_labels,
     )
     write_truth(out, truth, bar_inputs, latent)
-
-
-def _empty_entities() -> pd.DataFrame:
-    return pd.DataFrame(
-        {c: pd.Series(dtype=object) for c in ("entity_id", "kind", "name", "attributes_json")}
-    )
-
-
-def _empty_documents() -> pd.DataFrame:
-    df = pd.DataFrame(
-        {
-            c: pd.Series(dtype=object)
-            for c in ("doc_id", "source_type", "source_url", "actor_ids", "title", "text")
-        }
-    )
-    df["published_at"] = pd.Series(dtype="datetime64[us, UTC]")
-    return df

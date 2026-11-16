@@ -62,7 +62,7 @@ def test_different_seed_gives_different_tables(
 ) -> None:
     a = _hashes(generate_once(MINI))
     b = _hashes(generate_once(with_seed(MINI, MINI.seed + 1)))
-    for name in ("quotes", "bars", "factors"):
+    for name in ("quotes", "bars", "factors", "documents"):
         assert a[TABLE_PATHS[name]] != b[TABLE_PATHS[name]], name
 
 
