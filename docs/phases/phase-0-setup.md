@@ -170,13 +170,13 @@ Postgres / Docker Compose, CI, any harness code, any data download.
 
 - [ ] Container builds from scratch on at least two teammates' machines.
 - [ ] `claude` runs inside the container and stays logged in after *Rebuild Container*.
-- [ ] Inside the container: `curl -sI https://example.com` fails; `uv pip install --dry-run requests` succeeds.
-- [ ] `make check` passes (lint, typecheck, smoke test, repo-hygiene test, secret scan).
+- [x] Inside the container: `curl -sI https://example.com` fails; `uv pip install --dry-run requests` succeeds.
+- [x] `make check` passes (lint, typecheck, smoke test, repo-hygiene test, secret scan).
 - [ ] `make doctor` is all ✅ and prints no secret values.
-- [ ] Privacy guard test: create a fake `.env` with `HARNESS_ANTHROPIC_API_KEY=sk-ant-test123…` (a made-up value, never a real key), run `git add -f .env && git commit` —
+- [x] Privacy guard test: create a fake `.env` with `HARNESS_ANTHROPIC_API_KEY=sk-ant-test123…` (a made-up value, never a real key), run `git add -f .env && git commit` —
       the pre-commit hook blocks it. Also try committing a 2 MB file under `data/` — blocked. Clean up afterwards.
 - [ ] Claude Code inside the container cannot read `.env` (ask it to; it should be denied by `.claude/settings.json`).
-- [ ] The GitHub repo is set to **Private**.
+- [x] The GitHub repo is set to **Private**.
 - [ ] A teammate's fresh clone + container asks them to log in to Claude (it does not arrive logged in), and after
       logging in, `make doctor` shows **their** account, not yours.
 - [ ] A teammate who wasn't in the setup session gets from zero to `make check` passing using **only `SETUP.md`**,
