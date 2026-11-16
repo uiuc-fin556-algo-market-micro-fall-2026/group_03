@@ -60,7 +60,7 @@ def test_planted_signs() -> None:
     assert beta["SYN_DEFN"]["HOUSE_D"] < 0
     assert beta["SYN_HLTH"]["SENATE_D"] > 0
     assert set(beta["SYN_XXUT"]) == {"GOV_XX"} and beta["SYN_XXUT"]["GOV_XX"] != 0
-    assert 0 < abs(beta["SYN_WEAK"]["HOUSE_D"]) < 0.05
+    assert 0 < abs(beta["SYN_WEAK"]["HOUSE_D"]) < min(abs(beta["SYN_DEFN"]["HOUSE_D"]), 0.06)
     for t in ("SYN_NUL1", "SYN_NUL2", "SYN_NUL3"):
         assert not any(beta[t].values())
 

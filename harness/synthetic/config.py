@@ -148,6 +148,9 @@ class SyntheticConfig(_Frozen):
         for d in self.drivers:
             if len({v.venue for v in d.venues}) != 2:
                 raise ValueError(f"{d.contract_id}: the two venues must differ")
+            if d.venues[0].opens_at is not None:
+                # Target returns are driven by venue A, so it must quote from the start.
+                raise ValueError(f"{d.contract_id}: venue A must open at the start of the timeline")
             for v in d.venues:
                 if v.opens_at is not None and not self.start <= v.opens_at < self.end:
                     raise ValueError(f"{d.contract_id}/{v.venue}: opens_at outside the timeline")

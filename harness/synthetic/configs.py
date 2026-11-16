@@ -37,7 +37,7 @@ def _drivers(gov_b_opens: datetime, gov_lag: timedelta) -> list[DriverSpec]:
             outcome_label="Democrats win House",
             race_name="the House",
             start_prob=0.55,
-            sigma=0.016,
+            sigma=0.012,
             venues=(VenueSpec(venue=VENUE_A), VenueSpec(venue=VENUE_B, resolution_lag=b_lag)),
         ),
         DriverSpec(
@@ -46,7 +46,7 @@ def _drivers(gov_b_opens: datetime, gov_lag: timedelta) -> list[DriverSpec]:
             outcome_label="Democrats win Senate",
             race_name="the Senate",
             start_prob=0.40,
-            sigma=0.016,
+            sigma=0.012,
             venues=(VenueSpec(venue=VENUE_A), VenueSpec(venue=VENUE_B, resolution_lag=b_lag)),
         ),
         DriverSpec(
@@ -55,7 +55,7 @@ def _drivers(gov_b_opens: datetime, gov_lag: timedelta) -> list[DriverSpec]:
             outcome_label="Democrat wins XX governor",
             race_name="the XX governor's race",
             start_prob=0.50,
-            sigma=0.018,
+            sigma=0.014,
             venues=(
                 VenueSpec(venue=VENUE_A, resolution_lag=gov_lag),
                 VenueSpec(venue=VENUE_B, opens_at=gov_b_opens, resolution_lag=gov_lag + b_lag),
@@ -146,8 +146,8 @@ _TARGETS = [
         name="Synthetic Building Materials",
         role="weak",
         start_price=38.0,
-        noise_sd=0.008,
-        beta={"HOUSE_D": 0.03},
+        noise_sd=0.004,  # heavier than the 0.003 of the other effect targets
+        beta={"HOUSE_D": 0.05},  # the smallest planted beta; tuned for oracle |t| ~ 2.3
         lam={"MKT": 1.0},
         sector="materials",
         hq_state="OH",
@@ -234,7 +234,7 @@ _ACTORS = [
 
 _DEBATE = {"HOUSE_D": 0.25, "SENATE_D": 0.25, "GOV_XX": 0.35}
 _SHOCK_FACTORS = {"MKT": 0.006, "RATES": 0.004}
-_SHOCK_DRIVERS = {"HOUSE_D": 0.15}
+_SHOCK_DRIVERS = {"HOUSE_D": 0.25}
 
 _MARKET_SETTINGS: dict[str, object] = {
     "driver_corr": _DRIVER_CORR,
