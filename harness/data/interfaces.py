@@ -95,6 +95,7 @@ class MarketData(Protocol):
 
     def get_snapshot(self, contract_id: str, *, as_of: datetime) -> dict[str, Quote]:
         """Latest quote at or before ``as_of`` for each venue; ``{}`` if none yet."""
+        # ASSUMPTION: venues are never blended here (open question §16.1).
         ...
 
     def get_history(

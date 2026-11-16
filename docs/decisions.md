@@ -163,3 +163,61 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   exactly `end`. Consuming the generator advances the clock.
 - **Options considered:** raise when `delta` does not divide the range; stop at the last full step before `end`.
 - **Reason:** "covers the range exactly" in the spec; a replay should always reach its end.
+
+### 2026-11-16 — Session 1b tests use a temporary dataset builder
+- **Phase:** 1b
+- **Decision:** `tests/data/mini_builder.py` writes a tiny canonical dataset (with a sealed folder) into a pytest
+  temp dir at test time, through the same `harness.data.schema` write helpers. Nothing is committed under
+  `tests/fixtures/` yet. In 1c the generator's `--config mini` output becomes the committed
+  `tests/fixtures/mini_dataset/`, the data tests switch to it, and the builder is deleted.
+- **Options considered:** (A) temporary builder; (B) commit a hand-built fixture now and regenerate it in 1c;
+  (C) build the generator first.
+- **Reason:** the spec has 1b's contract tests depend on a fixture produced by 1c's generator. A is the only option
+  that commits no data twice and keeps 1c out of 1b. Chosen by the user.
+
+### 2026-11-16 — Canonical format details not fixed by the spec
+- **Phase:** 1b
+- **Decision:**
+  - The dataset format has its own `DATASET_SCHEMA_VERSION = "1.0"` in `harness/data/schema.py`, separate from the
+    core objects' `SCHEMA_VERSION`. Readers accept any `1.x` and refuse every other major version.
+  - `contracts` has one row per `(contract_id, venue)`, so each venue has its own `opens_at` and `resolved_at`.
+    `resolution` and `resolved_at` are both set or both null.
+  - In `quotes`, `bid`, `ask` and `last` are nullable (a real venue may have no bid at some moment); `volume` is required.
+  - Every table has a primary key with no duplicates. Floats must be finite. Prices are in [0, 1], `bid <= ask`,
+    OHLC bars must be consistent, and `attributes_json` must be a JSON object.
+  - `documents.jsonl` has exactly the schema's keys on each line, with timestamps as ISO-8601 strings that carry an offset.
+  - The manifest's producer fields are `producer` and `producer_version`. `seed` is required for synthetic datasets
+    and must be absent for recorded ones.
+  - Parquet files are written without pandas metadata, so the same table always gives the same bytes.
+- **Options considered:** a single version shared with the core objects; contracts keyed by `contract_id` alone;
+  non-null prices.
+- **Reason:** the venue mapping notes in phase-1.md §1b mean the format must hold Kalshi and Polymarket rows for the
+  same contract with different reveal times and gaps in the order book.
+
+### 2026-11-16 — Point-in-time semantics of the data interfaces
+- **Phase:** 1b
+- **Decision:**
+  - All time bounds are inclusive: data stamped exactly `as_of` is visible, and so is a resolution with
+    `resolved_at == as_of`. A `start` after `as_of` becomes `as_of`.
+  - Single items come back as frozen records (`ContractInfo`, `Quote`, `Entity`, `Document`). Series come back as
+    DataFrames with the canonical columns, as copies. Records share cached lists and dicts, so callers must not
+    mutate them (same convention as the core objects).
+  - `get_snapshot` returns `{venue: Quote}`. The interfaces never blend venues, which keeps open question §16.1 open.
+  - `get_returns(freq=...)` accepts only two values. `"bar"` is the simple return from one close to the next (across
+    overnight gaps). `"1D"` is the simple return between the last closes of consecutive UTC calendar days, stamped at
+    that day's last bar; the latest day may be partial. The first period in the window is dropped.
+  - Entities have no timestamps, so `as_of` is checked but cannot filter them. Dated entities would need a new
+    column and a schema bump.
+  - Keyword search is case-insensitive and every query word must appear as a substring. Results are sorted by total
+    hits, then newest, then id. An empty query matches everything. `limit` must be at least 1.
+- **Options considered:** exclusive upper bounds; DataFrames everywhere; a blended snapshot.
+- **Reason:** inclusive bounds match "≤ as_of" in the spec. Typed records suit agents and tools, and DataFrames suit
+  the maths. Each choice is marked `# ASSUMPTION:` where code depends on it.
+
+### 2026-11-16 — mypy ignores missing pyarrow type information
+- **Phase:** 1b
+- **Decision:** `pyproject.toml` has a mypy override `ignore_missing_imports` for `pyarrow.*`. pyarrow objects are
+  typed `Any` in `harness/data`.
+- **Options considered:** add the third-party `pyarrow-stubs` package.
+- **Reason:** pyarrow ships no stubs. The override adds no dependency and no setup step. Revisit if pyarrow starts
+  shipping type information.

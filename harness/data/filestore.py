@@ -38,6 +38,7 @@ def _words(query: str) -> list[str]:
     return re.findall(r"\w+", query.lower())
 
 
+# ASSUMPTION: simple keyword search; see docs/decisions.md "Point-in-time semantics".
 def _score(words: list[str], haystack: str) -> int | None:
     """Number of keyword hits, or ``None`` if any word is missing. Empty query matches."""
     hay = haystack.lower()
@@ -48,6 +49,7 @@ def _score(words: list[str], haystack: str) -> int | None:
 
 def _window(df: pd.DataFrame, start: datetime, as_of: datetime, column: str = "ts") -> pd.Series:
     """Boolean mask for ``start <= df[column] <= as_of``, with ``start`` clipped to ``as_of``."""
+    # ASSUMPTION: bounds are inclusive. See docs/decisions.md "Point-in-time semantics".
     start = min(ensure_utc(start), as_of)
     mask: pd.Series = (df[column] >= start) & (df[column] <= as_of)
     return mask
@@ -122,6 +124,7 @@ def _contract_key(c: ContractInfo) -> tuple[str, str]:
 
 def _as_seen(c: ContractInfo, as_of: datetime) -> ContractInfo:
     """Hide the resolution until it is public."""
+    # ASSUMPTION: public at resolved_at itself (inclusive), per (contract, venue) row.
     if c.resolved_at is not None and c.resolved_at <= as_of:
         return c
     return c.model_copy(update={"resolved_at": None, "resolution": None})

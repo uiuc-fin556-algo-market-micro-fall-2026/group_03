@@ -220,8 +220,10 @@ aggregator, SQLite persistence of objects, frontend, any real-data download or A
 ## Acceptance checklist
 - [x] All nine objects implemented with the shared versioning base; model tests pass.
 - [x] `ReplayClock` tests pass.
-- [ ] Canonical schema defined once; `FileStoreAdapter` validates on load.
+- [x] Canonical schema defined once; `FileStoreAdapter` validates on load.
 - [ ] Contract tests pass on the fixture dataset, including hypothesis-driven `as_of` leak checks.
+      _(1b: pass on the temporary `tests/data/mini_builder.py` dataset; tick once they run on the committed
+      generator fixture in 1c.)_
 - [ ] `make synth` produces `data/synthetic/midterms_v1` in under ~1 minute.
 - [ ] Generator sanity tests pass across ≥ 5 seeds.
 - [ ] `FakeLLM` used in at least one test; no test touches the network.
