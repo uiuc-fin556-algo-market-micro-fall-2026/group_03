@@ -1,0 +1,50 @@
+# What stays on each person's machine and never goes in git. See "Privacy and git" in CLAUDE.md.
+# tests/test_repo_hygiene.py fails if any of this is tracked anyway.
+
+# --- Secrets: keys, tokens, passwords. Copy .env.example to .env and fill it in locally.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- Personal Claude Code files. Logins live in ~/.claude (a container volume), never in the repo;
+#     the credential patterns are a safety net in case one ever lands here.
+.claude/settings.local.json
+CLAUDE.local.md
+.credentials.json
+*credentials*
+*.token
+
+# --- Data and outputs: synthetic or downloaded datasets, run outputs, logs, archives, databases.
+#     The only committed data is the small synthetic fixture under tests/fixtures/.
+data/
+runs/
+logs/
+archive/
+*.db
+*.sqlite*
+*.parquet
+!tests/fixtures/**
+
+# --- Python and tool caches
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# --- Editor / OS clutter
+.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,19 @@
+# Runs on every `git commit` (installed by `make install`) and in `make check`.
+# Blocks secrets and large files (e.g. a dataset) from being committed by accident.
+repos:
+  # gitleaks is installed as a binary in the dev container image (see .devcontainer/Dockerfile),
+  # so this hook needs no download (the upstream "golang" hook would need Go, blocked by the firewall).
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (secret scan of staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner --verbose
+        language: system
+        pass_filenames: false
+        always_run: true
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=500", "--enforce-all"]
