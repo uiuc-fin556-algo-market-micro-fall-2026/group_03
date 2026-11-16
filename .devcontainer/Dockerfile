@@ -126,4 +126,7 @@ USER root
 RUN chmod +x /usr/local/bin/init-firewall.sh && \
   echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" > /etc/sudoers.d/node-firewall && \
   chmod 0440 /etc/sudoers.d/node-firewall
+# harness: login bash shells (bash -l) reset PATH via /etc/profile and would lose the npm-global bin dir,
+# where `claude` lives. Re-add it for them.
+RUN echo 'export PATH="$PATH:/usr/local/share/npm-global/bin"' > /etc/profile.d/npm-global.sh
 USER node
