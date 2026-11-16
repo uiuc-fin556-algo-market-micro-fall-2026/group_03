@@ -1,0 +1,13 @@
+# Force LF line endings in the repo and in every checkout.
+# Windows checkouts otherwise turn shell scripts and the Makefile into CRLF files,
+# which breaks the dev container build (see docs/decisions.md).
+* text=auto eol=lf
+
+*.sh       text eol=lf
+Makefile   text eol=lf
+Dockerfile text eol=lf
+
+# Binary data (test fixtures)
+*.parquet  binary
+*.png      binary
+*.jpg      binary
