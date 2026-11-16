@@ -12,6 +12,7 @@ dependencies = [
     "statsmodels",
     "anthropic",
     "python-dotenv",
+    "pyyaml>=6.0.3",
 ]
 
 [dependency-groups]
@@ -22,6 +23,7 @@ dev = [
     "mypy",
     "pandas-stubs",
     "pre-commit",
+    "types-pyyaml>=6.0.12.20261113",
 ]
 
 [build-system]
