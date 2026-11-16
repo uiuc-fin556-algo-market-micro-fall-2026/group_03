@@ -18,11 +18,12 @@ CLAUDE.local.md
 *.token
 
 # --- Data and outputs: synthetic or downloaded datasets, run outputs, logs, archives, databases.
+#     Anchored with a leading / so package folders like harness/data/ are not ignored.
 #     The only committed data is the small synthetic fixture under tests/fixtures/.
-data/
-runs/
-logs/
-archive/
+/data/
+/runs/
+/logs/
+/archive/
 *.db
 *.sqlite*
 *.parquet
