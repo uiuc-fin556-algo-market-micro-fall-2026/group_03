@@ -123,6 +123,7 @@ Then open `.env` in VS Code. For now **you can leave every value empty** — the
 |---|---|
 | `HARNESS_LLM_BACKEND` | Which LLM the harness uses for real runs: `cli` (default when empty: uses your Claude login), `api` (Anthropic API key) or `fake` (no LLM). Tests always use a fake, whatever this says. |
 | `HARNESS_ANTHROPIC_API_KEY` | Only needed if you set `HARNESS_LLM_BACKEND=api`. Leave empty otherwise. |
+| `HARNESS_LLM_MAX_CONCURRENCY` | How many `claude` CLI calls the harness runs at once (default `2` when empty), to stay within your subscription's limits. A positive whole number. |
 
 In plain words:
 - **`.env` stays on your computer only.** It is listed in `.gitignore`, so git never uploads it.
@@ -195,6 +196,17 @@ This runs the linter, the type checker, the tests, the secret scanner and the la
 **You should see** ruff report no problems (`All checks passed!` and `N files already formatted`), mypy say
 `Success: no issues found`, pytest end with `N passed`, and every pre-commit hook say `Passed`, followed by gitleaks
 reporting `no leaks found`. The command exits without an error.
+
+**Optional: check a real LLM call.** This makes one tiny call through your configured backend (by default the
+`claude` CLI on your subscription login, so it uses a little of your plan's usage):
+
+```
+uv run python scripts/llm_ping.py
+```
+
+**You should see** `reply:   'pong'` plus the model name and the token usage. It refuses to run if
+`ANTHROPIC_API_KEY` is set. If it says you're not logged in, run `claude` once and log in (step 5).
+If it reports a usage limit, wait for your plan's limit to reset. Tests never make real calls.
 
 You're set up. 🎉
 
