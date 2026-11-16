@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
-import ssl
 import urllib.error
 import urllib.request
 from collections.abc import Callable
