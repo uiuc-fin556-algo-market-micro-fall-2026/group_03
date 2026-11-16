@@ -220,6 +220,22 @@ You're set up. 🎉
 7. **Push and open a pull request**: `git push -u origin phase-1a-models`, then open a PR on GitHub.
    **A teammate reviews it** before it's merged into `main`.
 
+### Synthetic data
+
+```
+make synth
+```
+
+writes the default synthetic dataset to `data/synthetic/midterms_v1/` (git-ignored) in a few seconds.
+**You should see** `wrote midterms_v1 (seed 20261103) to data/synthetic/midterms_v1: … KB in …s`.
+Running it again replaces that folder. The output is identical on every machine for the same code.
+
+The small committed test fixture `tests/fixtures/mini_dataset/` is the `mini` config's output. If you change the
+generator or `harness/synthetic/configs.py` on purpose, `make test` tells you the fixture is stale; regenerate it with
+`uv run python scripts/generate_synthetic.py --config mini --out tests/fixtures/mini_dataset --overwrite`
+and commit it with your change. Each dataset has a `truth/` folder with the planted answers: only the generator,
+scoring code and tests may read it (CLAUDE.md rule 3), so never point anything else at it.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---

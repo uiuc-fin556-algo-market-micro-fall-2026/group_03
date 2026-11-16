@@ -221,11 +221,10 @@ aggregator, SQLite persistence of objects, frontend, any real-data download or A
 - [x] All nine objects implemented with the shared versioning base; model tests pass.
 - [x] `ReplayClock` tests pass.
 - [x] Canonical schema defined once; `FileStoreAdapter` validates on load.
-- [ ] Contract tests pass on the fixture dataset, including hypothesis-driven `as_of` leak checks.
-      _(1b: pass on the temporary `tests/data/mini_builder.py` dataset; tick once they run on the committed
-      generator fixture in 1c.)_
-- [ ] `make synth` produces `data/synthetic/midterms_v1` in under ~1 minute.
-- [ ] Generator sanity tests pass across ≥ 5 seeds.
+- [x] Contract tests pass on the fixture dataset, including hypothesis-driven `as_of` leak checks.
+      _(1c: they run on the committed generator fixture `tests/fixtures/mini_dataset/`; the 1b builder is gone.)_
+- [x] `make synth` produces `data/synthetic/midterms_v1` in under ~1 minute. _(about 0.5 s)_
+- [x] Generator sanity tests pass across ≥ 5 seeds. _(10 fixed seeds; tolerances in `docs/decisions.md`)_
 - [ ] `FakeLLM` used in at least one test; no test touches the network.
 - [ ] `ClaudeCLIClient` parsing/retry tests pass with mocked `subprocess`; `scripts/llm_ping.py` works inside the
       container on a subscription login with `ANTHROPIC_API_KEY` unset.

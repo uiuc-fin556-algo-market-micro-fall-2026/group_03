@@ -27,5 +27,7 @@ check: lint typecheck test
 doctor:
 	uv run python scripts/doctor.py
 
+# Generate the default synthetic dataset (git-ignored). Reruns replace the previous output.
+# The committed test fixture is the `mini` config: see tests/synthetic/test_fixture.py.
 synth:
-	@echo "make synth: not implemented until Phase 1 (see docs/phases/phase-1.md, 1c)."
+	uv run python scripts/generate_synthetic.py --config midterms_v1 --out data/synthetic/midterms_v1 --overwrite

@@ -221,3 +221,102 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Options considered:** add the third-party `pyarrow-stubs` package.
 - **Reason:** pyarrow ships no stubs. The override adds no dependency and no setup step. Revisit if pyarrow starts
   shipping type information.
+
+### 2026-11-16 — Generator configs are Python objects
+- **Phase:** 1c
+- **Decision:** `SyntheticConfig` is a frozen, strict Pydantic model (`harness/synthetic/config.py`); the named configs
+  `midterms_v1` and `mini` are Python objects in `harness/synthetic/configs.py`, selected by name in the CLI.
+- **Options considered:** YAML files under `harness/synthetic/`; Python objects.
+- **Reason:** no new dependency (PyYAML), and the configs are type-checked and validated at import. Scenario configs
+  (Phase 2) are a different thing and may still be YAML.
+
+### 2026-11-16 — Synthetic market model details
+- **Phase:** 1c
+- **Decision:**
+  - Venue A must open at the start of the timeline (target returns are driven by it). Venue B may open later.
+  - Quotes are hourly at `:00` on each venue, from its open until the last hour **before** its result is public. There
+    is no settlement quote.
+  - `resolves_at` (scheduled) is midnight UTC after election day. `resolved_at` is `resolution_published_at` plus a
+    per-venue lag (venue B: +90 min). If that falls after the dataset ends, the row has no resolution in the data
+    (the truth still records it). The `mini` config uses this for `GOV_XX`.
+  - Scheduled jumps are `jump_sd * U(0.75, 1.25)` with a random sign. A macro shock is `z = ±U(2.5, 3.5)` times each
+    configured size, added to the factors in the bar that contains it and to the driver latents in that hour.
+  - Venue B = venue A + `0.03 * tanh(AR(1))`. Spread = `0.01 + 0.2 / sqrt(1 + volume)`. Below 20 contracts the book
+    is empty (null bid and ask).
+- **Options considered:** quotes continuing after resolution or a settlement quote at 0/1; resolution priced into
+  target returns.
+- **Reason:** simplest model that has every feature the spec lists. Marked `# ASSUMPTION:` in `markets.py`.
+
+### 2026-11-16 — Equity bars: stamped at close, weekdays only
+- **Phase:** 1c
+- **Decision:** bars are stamped at their close time, so they are visible only once complete: 14:30, 15:30, …, 19:30
+  plus a half-hour bar at 20:00 UTC (7 a day). Weekdays only, with no exchange holidays. The first bar of each day
+  carries the overnight move. Factor and noise sds are the same for every bar, whatever its length. `Δp` for a bar is
+  the change in venue A's published `last` (as of the bar close) since the previous bar. After venue A stops quoting,
+  `Δp` is 0.
+- **Options considered:** bars stamped at their open; a holiday calendar; larger overnight variance.
+- **Reason:** stamping at the open would make a bar visible before its data exists (a point-in-time leak).
+  The rest is the simplest choice that still makes attribution align two clocks.
+
+### 2026-11-16 — Generator determinism
+- **Phase:** 1c
+- **Decision:** one `numpy.random.SeedSequence(seed)` is spawned into named streams in a fixed order (latent, venues,
+  outcomes, shocks, factors, targets, corpus); new streams are only appended. The manifest's `created_at` is the end
+  of the timeline, not the wall clock. `truth.json` is written with sorted keys. Output is byte-identical for the
+  same config and the same locked dependency versions.
+- **Options considered:** a single stream; wall-clock `created_at`.
+- **Reason:** a byte-identical fixture can be checked in CI, and editing the corpus does not move any price.
+
+### 2026-11-16 — Sealed truth layout
+- **Phase:** 1c
+- **Decision:** `truth/truth.json` (`harness.synthetic.truth.Truth`: planted beta/lambda for every driver/factor,
+  roles, outcomes, final probabilities, per-venue publish times, realized jumps and shocks, misleading doc ids and a
+  label for every document), `truth/bar_inputs.parquet` (per bar: `dp_<contract>`, `f_<factor>`, `shock_day`) and
+  `truth/latent.parquet` (hourly logit and probability). `tests/test_truth_sealed.py` fails if any `harness` package
+  other than `harness/synthetic` mentions "truth"; Phase 4's `harness/eval` will be added to its allow-list.
+- **Options considered:** truth.json only.
+- **Reason:** the oracle regression and later scoring need the exact per-bar inputs.
+
+### 2026-11-16 — Tolerances of the generator sanity tests
+- **Phase:** 1c
+- **Decision:** agreed with the user. On 10 fixed seeds (the default plus 1–9):
+  - every planted beta has the right sign and is within 3 se, and at least 80% are within 2 se;
+  - at most 15% of (null target, driver, seed) betas are significant at 5%, and no null target is significant in
+    most seeds;
+  - for the weak target, the expected |t| (true noise sd, realized design) and the mean realized |t| both lie in
+    `weak_t_band = (1.5, 3.0)`.
+
+  Oracle regressions drop the first bar and every bar on a shock day (the whole UTC day).
+- **Options considered:** the spec's literal "within 2 se" on every seed, which fails by chance about 70% of the
+  time over ~25 checks; 5 seeds.
+- **Reason:** the literal rules would fail by chance. With 10 seeds the seed-averaged weak-target check has a
+  standard error of about 0.28 instead of 0.45. The seeds are fixed and were not tuned to pass: the same tests also
+  pass on seeds 100–109, 200–209 and 300–309.
+
+### 2026-11-16 — Planted values of `midterms_v1`
+- **Phase:** 1c
+- **Decision:** hourly latent logit sigma 0.012 (House, Senate) and 0.014 (governor). `SYN_WEAK`: beta_House 0.05 with
+  noise sd 0.004 (the other effect targets have 0.003), tuned so its expected oracle |t| is about 2.3 (40-seed mean
+  2.2). The shock moves `HOUSE_D` by 0.25 logit per unit z. Other betas range from 0.06 to 0.09 in absolute value
+  (oracle |t| about 4 to 10).
+- **Options considered:** sigma 0.016 (a final probability reached 0.02 on the default seed); weak beta 0.03 with
+  noise 0.008 (expected |t| about 0.8).
+- **Reason:** keeps final probabilities inside (0.02, 0.98) and puts the weak target in the middle of its band.
+
+### 2026-11-16 — The committed fixture replaces the 1b builder
+- **Phase:** 1c
+- **Decision:** option (b), chosen by the user. The `mini` config itself produces the edge cases the data tests need:
+  a venue that opens late (`GOV_XX` on `VENUE_B`), results published at different times per venue, a result that is
+  never published inside the data (`GOV_XX`), and thin quotes with no bid/ask. `tests/data/mini_builder.py` is
+  deleted. The data tests copy `tests/fixtures/mini_dataset/` to a temp dir (its `truth/` is made unreadable there)
+  and derive expected values from its tables. `tests/synthetic/test_fixture.py` checks the committed fixture is
+  byte-identical to a fresh `--config mini` run.
+- **Options considered:** (a) keep a renamed hand builder for the edge cases.
+- **Reason:** one source of test data, as planned in the 1b entry.
+
+### 2026-11-16 — `make synth` passes `--overwrite`
+- **Phase:** 1c
+- **Decision:** the target is the spec's command plus `--overwrite`. The script only deletes an existing folder that
+  has a `manifest.json`, and refuses otherwise.
+- **Options considered:** the spec's exact command, which fails on every rerun because the folder is not empty.
+- **Reason:** `make synth` should be rerunnable. The guard stops it from deleting anything that is not a dataset.
