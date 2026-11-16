@@ -169,13 +169,13 @@ Postgres / Docker Compose, CI, any harness code, any data download.
 ## Acceptance checklist
 
 - [ ] Container builds from scratch on at least two teammates' machines.
-- [ ] `claude` runs inside the container and stays logged in after *Rebuild Container*.
+- [x] `claude` runs inside the container and stays logged in after *Rebuild Container*.
 - [x] Inside the container: `curl -sI https://example.com` fails; `uv pip install --dry-run requests` succeeds.
 - [x] `make check` passes (lint, typecheck, smoke test, repo-hygiene test, secret scan).
-- [ ] `make doctor` is all ✅ and prints no secret values.
+- [x] `make doctor` is all ✅ and prints no secret values.
 - [x] Privacy guard test: create a fake `.env` with `HARNESS_ANTHROPIC_API_KEY=sk-ant-test123…` (a made-up value, never a real key), run `git add -f .env && git commit` —
       the pre-commit hook blocks it. Also try committing a 2 MB file under `data/` — blocked. Clean up afterwards.
-- [ ] Claude Code inside the container cannot read `.env` (ask it to; it should be denied by `.claude/settings.json`).
+- [x] Claude Code inside the container cannot read `.env` (ask it to; it should be denied by `.claude/settings.json`).
 - [x] The GitHub repo is set to **Private**.
 - [ ] A teammate's fresh clone + container asks them to log in to Claude (it does not arrive logged in), and after
       logging in, `make doctor` shows **their** account, not yours.
@@ -183,4 +183,35 @@ Postgres / Docker Compose, CI, any harness code, any data download.
       and notes anything unclear; fix `SETUP.md` before closing the phase.
 
 ## Phase 0 summary
-_(Claude Code fills this in when the phase is done.)_
+
+**Status (2026-11-16):** done on the first machine (Windows 11 + WSL 2 + Docker Desktop). 8 of 10 checklist items
+verified; the two teammate items (second machine, SETUP.md-only dry run) are open and close the phase.
+
+**What was built**
+- Dev container (`.devcontainer/`): Anthropic's reference Claude Code container on `node:22-bookworm`, plus pinned
+  uv and gitleaks, uv-managed Python 3.12, a virtualenv outside the repo, and per-machine named volumes for the
+  Claude login and uv cache. Never sets `ANTHROPIC_API_KEY`.
+- Firewall (`init-firewall.sh`): default-deny outbound with an allowlist (GitHub, PyPI, Anthropic/Claude login, npm,
+  VS Code); IPv6 blocked; data-source domains present but commented out; self-verification. Also rerunnable,
+  fails closed on any error, and retries DNS (all three are fixes to the reference script).
+- `scripts/dev.sh`: terminal-only option (`up`/`shell`/`status`/`stop`/`rebuild`); the firewall runs on every start.
+- Python project: `pyproject.toml`, `uv.lock`, `Makefile` (CLAUDE.md targets; `synth` stubbed), empty `harness/`.
+- Privacy guards: `.gitignore`, `.env.example` (all empty), `.claude/settings.json` (deny `.env`, secrets,
+  force-push), pre-commit with gitleaks + 500 KB file limit, `.gitleaks.toml` adding a rule for Claude login tokens,
+  `tests/test_repo_hygiene.py`.
+- `scripts/doctor.py` (`make doctor`), `SETUP.md`, `README.md`, `docs/decisions.md`.
+
+**How it was verified:** `make check` passes (ruff, mypy strict, 11 tests, pre-commit, gitleaks history scan);
+`make doctor` all ✅; firewall blocks example.com/Google/Pastebin/raw IPs and allows PyPI/GitHub/Anthropic, survives
+7 back-to-back reruns and container restarts, and a forced failure leaves no network; the hook blocks a fake API
+key in `.env`, a fake Claude login token in an ordinary file, and a 2 MB file in `data/`; with `Read` explicitly
+allowed, Claude Code is still denied reading `.env`; the Claude login survives a full rebuild; the pushed history
+contains no secrets or private files.
+
+**Deferred / not done:** CI (out of scope); the VS Code *Reopen in Container* route was built but only the
+terminal route (`scripts/dev.sh`, same image and settings) was exercised end to end; macOS / Apple Silicon untested.
+
+**Known gaps:** DNS (UDP 53) is open to any resolver and GitHub is fully allowed, both inherited from the reference
+design; firewall IPs for CDN-hosted domains are resolved at start and can go stale (rerun the script);
+`Read(./.env.*)` also blocks Claude from reading `.env.example`; `scripts/dev.sh` duplicates `devcontainer.json`
+settings and must be kept in sync by hand.
