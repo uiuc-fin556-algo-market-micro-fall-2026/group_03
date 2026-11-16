@@ -1,6 +1,7 @@
 """FileStoreAdapter specifics: exact values on the mini dataset, lazy loading, load-time checks.
 
-The point-in-time guarantee itself is in ``test_contract.py``.
+The point-in-time guarantee itself is in ``test_contract.py``. Expected values come from the
+fixture's canonical tables (``fixture.MiniSpec``), not from the adapter.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from mini_builder import CONTRACTS, END, START, MiniSpec, at, bar_close, bar_times, quote_value
+from fixture import END, START, MiniSpec
 
 from harness.data.filestore import FileStoreAdapter
 from harness.data.interfaces import (
@@ -33,11 +34,17 @@ from harness.data.schema import (
 
 US = timedelta(microseconds=1)
 FAR = END + timedelta(days=365)
+H = timedelta(hours=1)
 
 
 @pytest.fixture(scope="module")
 def src(mini: MiniSpec) -> FileStoreAdapter:
     return FileStoreAdapter(mini.root)
+
+
+def _contract(mini: MiniSpec, cid: str, venue: str) -> Any:
+    c = mini.contracts
+    return c[(c["contract_id"] == cid) & (c["venue"] == venue)].iloc[0]
 
 
 def test_implements_the_protocols(src: FileStoreAdapter) -> None:
@@ -50,8 +57,9 @@ def test_implements_the_protocols(src: FileStoreAdapter) -> None:
 
 def test_manifest(src: FileStoreAdapter) -> None:
     m = src.manifest
-    assert (m.dataset_id, m.source, m.seed) == ("mini_1b", "synthetic", 0)
+    assert (m.dataset_id, m.source, m.seed) == ("mini", "synthetic", 7)
     assert (m.coverage_start, m.coverage_end) == (START, END)
+    assert m.producer == "harness.synthetic"
 
 
 # ------------------------------------------------------------------ load-time checks
@@ -109,7 +117,7 @@ def test_bad_table_fails_on_first_use(mini_copy: MiniSpec) -> None:
     adapter = FileStoreAdapter(mini_copy.root)  # bars not read yet
     assert adapter.markets.list_contracts(as_of=END)
     with pytest.raises(DatasetError, match="schema"):
-        adapter.prices.get_bars("TKR_A", START, as_of=END)
+        adapter.prices.get_bars(mini_copy.tickers[0], START, as_of=END)
 
 
 def _rewrite_quotes(spec: MiniSpec, edit: Any) -> None:
@@ -126,46 +134,55 @@ def test_quote_for_unknown_contract_rejected(mini_copy: MiniSpec) -> None:
 
     _rewrite_quotes(mini_copy, edit)
     with pytest.raises(DatasetError, match="unknown contract"):
-        FileStoreAdapter(mini_copy.root).markets.get_history("C_ALPHA", START, as_of=END)
+        FileStoreAdapter(mini_copy.root).markets.get_history("HOUSE_D", START, as_of=END)
 
 
 def test_quote_before_open_rejected(mini_copy: MiniSpec) -> None:
     def edit(df: pd.DataFrame) -> pd.DataFrame:
-        i = df.index[df["contract_id"] == "C_DELTA"][0]
-        df.loc[i, "ts"] = pd.Timestamp(START)
+        late = (df["contract_id"] == "GOV_XX") & (df["venue"] == "VENUE_B")
+        df.loc[df.index[late][0], "ts"] = pd.Timestamp(START)
         return df
 
     _rewrite_quotes(mini_copy, edit)
     with pytest.raises(DatasetError, match="before opens_at"):
-        FileStoreAdapter(mini_copy.root).markets.get_snapshot("C_DELTA", as_of=END)
+        FileStoreAdapter(mini_copy.root).markets.get_snapshot("GOV_XX", as_of=END)
 
 
 # ------------------------------------------------------------------ markets: exact values
 
 
-def test_late_contract_appears_exactly_at_open(src: FileStoreAdapter) -> None:
+def test_late_venue_appears_exactly_at_open(src: FileStoreAdapter, mini: MiniSpec) -> None:
     def ids(as_of: datetime) -> set[tuple[str, str]]:
         return {(c.contract_id, c.venue) for c in src.markets.list_contracts(as_of=as_of)}
 
-    assert ("C_DELTA", "V2") not in ids(at(3, 18) - US)
-    assert ("C_DELTA", "V2") in ids(at(3, 18))
-    assert len(ids(START)) == 3  # C_ALPHA x2, C_GAMMA
-    assert len(ids(FAR)) == len(CONTRACTS)
+    opens = _contract(mini, "GOV_XX", "VENUE_B")["opens_at"].to_pydatetime()
+    assert opens > START
+    assert ("GOV_XX", "VENUE_B") not in ids(opens - US)
+    assert ("GOV_XX", "VENUE_B") in ids(opens)
+    assert len(ids(START)) == len(mini.contracts) - 1
+    assert len(ids(FAR)) == len(mini.contracts)
 
 
-def test_resolution_public_per_venue(src: FileStoreAdapter) -> None:
-    def beta(as_of: datetime) -> dict[str, Any]:
+def test_resolution_public_per_venue(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    def house(as_of: datetime) -> dict[str, Any]:
         return {
             c.venue: c.resolution
             for c in src.markets.list_contracts(as_of=as_of)
-            if c.contract_id == "C_BETA"
+            if c.contract_id == "HOUSE_D"
         }
 
-    assert beta(at(4, 6) - US) == {"V1": None, "V2": None}
-    assert beta(at(4, 6)) == {"V1": "no", "V2": None}
-    assert beta(at(4, 7, 30)) == {"V1": "no", "V2": "no"}
-    gamma = [c for c in src.markets.list_contracts(as_of=FAR) if c.contract_id == "C_GAMMA"]
-    assert gamma[0].resolution is None and gamma[0].resolved_at is None
+    a = _contract(mini, "HOUSE_D", "VENUE_A")
+    b = _contract(mini, "HOUSE_D", "VENUE_B")
+    a_at, b_at = a["resolved_at"].to_pydatetime(), b["resolved_at"].to_pydatetime()
+    assert a_at < b_at and a["resolution"] == b["resolution"] in ("yes", "no")
+    result = a["resolution"]
+    assert house(a_at - US) == {"VENUE_A": None, "VENUE_B": None}
+    assert house(a_at) == {"VENUE_A": result, "VENUE_B": None}
+    assert house(b_at) == {"VENUE_A": result, "VENUE_B": result}
+    # GOV_XX's result is published after the dataset ends: never resolved inside it
+    gov = [c for c in src.markets.list_contracts(as_of=FAR) if c.contract_id == "GOV_XX"]
+    assert len(gov) == 2
+    assert all(c.resolution is None and c.resolved_at is None for c in gov)
 
 
 def test_list_contracts_sorted(src: FileStoreAdapter) -> None:
@@ -173,116 +190,152 @@ def test_list_contracts_sorted(src: FileStoreAdapter) -> None:
     assert keys == sorted(keys)
 
 
-def test_snapshot_values(src: FileStoreAdapter) -> None:
-    as_of = at(2, 3, 30)
-    snap = src.markets.get_snapshot("C_ALPHA", as_of=as_of)
-    assert sorted(snap) == ["V1", "V2"]
-    v1 = CONTRACTS[0]
-    assert snap["V1"].ts == at(2, 3)
-    assert snap["V1"].last == quote_value(v1, 3)
-    assert snap["V1"].bid == pytest.approx(quote_value(v1, 3) - 0.01)
+def _raw_quote(mini: MiniSpec, cid: str, venue: str, ts: datetime) -> Any:
+    q = mini.quotes
+    sel = (q["contract_id"] == cid) & (q["venue"] == venue) & (q["ts"] == pd.Timestamp(ts))
+    return q[sel].iloc[0]
 
 
-def test_snapshot_missing_bid_is_none_not_nan(src: FileStoreAdapter) -> None:
-    snap = src.markets.get_snapshot("C_ALPHA", as_of=at(2, 5))  # k=5 is a thin quote
-    assert snap["V1"].bid is None and snap["V1"].ask is None
-    assert snap["V1"].volume == 0.0
+def test_snapshot_values(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    snap = src.markets.get_snapshot("HOUSE_D", as_of=START + 3.5 * H)
+    assert sorted(snap) == ["VENUE_A", "VENUE_B"]
+    raw = _raw_quote(mini, "HOUSE_D", "VENUE_A", START + 3 * H)
+    assert snap["VENUE_A"].ts == START + 3 * H
+    assert snap["VENUE_A"].last == raw["last"]
+    assert snap["VENUE_A"].volume == raw["volume"]
+    if pd.notna(raw["bid"]):
+        assert snap["VENUE_A"].bid == raw["bid"]
+
+
+def test_snapshot_missing_bid_is_none_not_nan(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    thin = mini.quotes[mini.quotes["bid"].isna()].iloc[0]
+    snap = src.markets.get_snapshot(thin["contract_id"], as_of=thin["ts"].to_pydatetime())
+    quote = snap[thin["venue"]]
+    assert quote.bid is None and quote.ask is None
+    assert quote.volume == thin["volume"]
 
 
 def test_history_venue_filter_and_columns(src: FileStoreAdapter) -> None:
-    hist = src.markets.get_history("C_ALPHA", START, as_of=at(2, 9), venue="V2")
+    hist = src.markets.get_history("HOUSE_D", START, as_of=START + 9 * H, venue="VENUE_B")
     assert list(hist.columns) == SCHEMAS["quotes"].names
-    assert set(hist["venue"]) == {"V2"}
+    assert set(hist["venue"]) == {"VENUE_B"}
     assert len(hist) == 10
     assert hist["ts"].is_monotonic_increasing
 
 
 def test_search_contracts(src: FileStoreAdapter) -> None:
-    found = src.markets.search_contracts("BETA outcome", as_of=FAR)
-    assert {(c.contract_id, c.venue) for c in found} == {("C_BETA", "V1"), ("C_BETA", "V2")}
-    assert src.markets.search_contracts("beta", as_of=START) == []  # not open yet
+    found = src.markets.search_contracts("GOVERNOR race", as_of=FAR)
+    assert {(c.contract_id, c.venue) for c in found} == {
+        ("GOV_XX", "VENUE_A"),
+        ("GOV_XX", "VENUE_B"),
+    }
+    at_start = src.markets.search_contracts("governor", as_of=START)
+    assert [(c.contract_id, c.venue) for c in at_start] == [("GOV_XX", "VENUE_A")]  # B not open
 
 
 # ------------------------------------------------------------------ prices and factors
 
 
-def test_bars(src: FileStoreAdapter) -> None:
-    bars = src.prices.get_bars("TKR_A", START, as_of=at(2, 15, 30))
+def test_bars(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    ticker = mini.tickers[0]
+    bars = src.prices.get_bars(ticker, START, as_of=mini.bar_times[2])
     assert list(bars.columns) == SCHEMAS["bars"].names
-    assert list(bars["close"]) == [bar_close(0, 0), bar_close(0, 1), bar_close(0, 2)]
+    assert list(bars["close"]) == mini.closes(ticker)[:3]
 
 
-def test_bar_returns(src: FileStoreAdapter) -> None:
-    rets = src.prices.get_returns("TKR_B", START, as_of=at(2, 15, 30))
+def test_bar_returns(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    ticker = mini.tickers[1]
+    c = mini.closes(ticker)
+    rets = src.prices.get_returns(ticker, START, as_of=mini.bar_times[2])
     assert list(rets.columns) == ["ts", "ticker", "ret"]
-    assert list(rets["ts"]) == [pd.Timestamp(t) for t in bar_times()[1:3]]
-    expected = [bar_close(1, 1) / bar_close(1, 0) - 1, bar_close(1, 2) / bar_close(1, 1) - 1]
-    assert list(rets["ret"]) == pytest.approx(expected)
+    assert list(rets["ts"]) == [pd.Timestamp(t) for t in mini.bar_times[1:3]]
+    assert list(rets["ret"]) == pytest.approx([c[1] / c[0] - 1, c[2] / c[1] - 1])
 
 
-def test_daily_returns(src: FileStoreAdapter) -> None:
-    rets = src.prices.get_returns("TKR_A", START, as_of=FAR, freq="1D")
-    # 3 days of 7 bars: day-end closes are bars 6, 13, 20; the first day has no return
-    assert list(rets["ts"]) == [pd.Timestamp(bar_times()[i]) for i in (13, 20)]
-    expected = [
-        bar_close(0, 13) / bar_close(0, 6) - 1,
-        bar_close(0, 20) / bar_close(0, 13) - 1,
-    ]
-    assert list(rets["ret"]) == pytest.approx(expected)
+def test_daily_returns(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    ticker = mini.tickers[0]
+    c = mini.closes(ticker)
+    assert len(c) == 21  # 3 weekdays of 7 bars: day-end closes are bars 6, 13, 20
+    rets = src.prices.get_returns(ticker, START, as_of=FAR, freq="1D")
+    assert list(rets["ts"]) == [pd.Timestamp(mini.bar_times[i]) for i in (13, 20)]
+    assert list(rets["ret"]) == pytest.approx([c[13] / c[6] - 1, c[20] / c[13] - 1])
 
 
-def test_daily_return_of_a_partial_day_uses_last_close_so_far(src: FileStoreAdapter) -> None:
-    rets = src.prices.get_returns("TKR_A", START, as_of=bar_times()[8], freq="1D")
-    assert list(rets["ret"]) == pytest.approx([bar_close(0, 8) / bar_close(0, 6) - 1])
+def test_daily_return_of_a_partial_day_uses_last_close_so_far(
+    src: FileStoreAdapter, mini: MiniSpec
+) -> None:
+    ticker = mini.tickers[0]
+    c = mini.closes(ticker)
+    rets = src.prices.get_returns(ticker, START, as_of=mini.bar_times[8], freq="1D")
+    assert list(rets["ret"]) == pytest.approx([c[8] / c[6] - 1])
 
 
-def test_unknown_freq(src: FileStoreAdapter) -> None:
+def test_unknown_freq(src: FileStoreAdapter, mini: MiniSpec) -> None:
     with pytest.raises(ValueError, match="freq"):
-        src.prices.get_returns("TKR_A", START, as_of=FAR, freq="1W")  # type: ignore[arg-type]
+        src.prices.get_returns(mini.tickers[0], START, as_of=FAR, freq="1W")  # type: ignore[arg-type]
 
 
-def test_factor_returns(src: FileStoreAdapter) -> None:
-    f = src.prices.get_factor_returns(["F_RATES"], START, as_of=FAR)
-    assert set(f["factor_id"]) == {"F_RATES"}
-    assert len(f) == len(bar_times())
-    both = src.prices.get_factor_returns(["F_MKT", "F_RATES"], START, as_of=bar_times()[0])
-    assert list(both["factor_id"]) == ["F_MKT", "F_RATES"]
+def test_factor_returns(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    f = src.prices.get_factor_returns(["RATES"], START, as_of=FAR)
+    assert set(f["factor_id"]) == {"RATES"}
+    assert len(f) == len(mini.bar_times)
+    both = src.prices.get_factor_returns(["RATES", "MKT"], START, as_of=mini.bar_times[0])
+    assert list(both["factor_id"]) == ["MKT", "RATES"]
 
 
 # ------------------------------------------------------------------ entities and text
 
 
-def test_entities(src: FileStoreAdapter) -> None:
-    co = src.entities.lookup("CO_A", as_of=START)
-    assert co is not None and co.attributes == {"sector": "alpha_sector", "ticker": "TKR_A"}
+def test_entities(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    raw = mini.entities.set_index("entity_id")
+    co = src.entities.lookup("CO_SYN_XXUT", as_of=START)
+    assert co is not None and co.attributes == json.loads(raw.loc["CO_SYN_XXUT", "attributes_json"])
+    assert co.attributes["hq_state"] == "XX"
     companies = src.entities.search("", as_of=START, kind="company")
-    assert [e.entity_id for e in companies] == ["CO_A", "CO_B"]
-    assert [e.entity_id for e in src.entities.search("tkr_b", as_of=START)] == ["CO_B"]
+    assert [e.entity_id for e in companies] == mini.company_ids
+    assert [e.entity_id for e in src.entities.search("syn_xxut", as_of=START)] == ["CO_SYN_XXUT"]
 
 
-def test_text_search_ranking(src: FileStoreAdapter) -> None:
-    found = src.text.search("alpha", as_of=FAR)
-    # D07 and D01 have 3 hits each, D06 and D03 one each; ties go newest first
-    assert [d.doc_id for d in found] == ["D07", "D01", "D06", "D03"]
+def _hits(doc: Any, words: list[str]) -> int | None:
+    hay = f"{doc.title} {doc.text}".lower()
+    return sum(hay.count(w) for w in words) if all(w in hay for w in words) else None
 
 
-def test_text_search_all_words_actor_and_limit(src: FileStoreAdapter) -> None:
-    assert [d.doc_id for d in src.text.search("beta gamma", as_of=FAR)] == ["D04"]
-    by_actor = src.text.search("", as_of=FAR, actor_id="ACT_2")
-    assert [d.doc_id for d in by_actor] == ["D05", "D02"]
+def test_text_search_ranking(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    words = ["syn"]
+    scored = [(_hits(d, words), d) for d in mini.documents.itertuples()]
+    matching = [(h, d) for h, d in scored if h is not None]
+    assert len({h for h, _ in matching}) > 1  # the ranking is actually exercised
+    expected = sorted(matching, key=lambda hd: (-hd[0], -hd[1].published_at.value, hd[1].doc_id))
+    found = src.text.search("SYN", as_of=FAR, limit=100)
+    assert [d.doc_id for d in found] == [d.doc_id for _, d in expected]
+
+
+def test_text_search_all_words_actor_and_limit(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    both = src.text.search("senate said", as_of=FAR, limit=100)
+    assert both and all(_hits(d, ["senate", "said"]) for d in both)
+    assert len(both) < len(src.text.search("senate", as_of=FAR, limit=100))
+    actor = "ACT_SENATE_D"
+    tagged = mini.documents[mini.documents["actor_ids"].map(lambda ids: actor in list(ids))]
+    newest_first = tagged.sort_values("published_at", ascending=False)["doc_id"]
+    by_actor = src.text.search("", as_of=FAR, actor_id=actor, limit=100)
+    assert [d.doc_id for d in by_actor] == list(newest_first) and len(by_actor) >= 2
     assert len(src.text.search("", as_of=FAR, limit=3)) == 3
     with pytest.raises(ValueError, match="limit"):
         src.text.search("", as_of=FAR, limit=0)
 
 
-def test_document_visible_exactly_at_published_at(src: FileStoreAdapter) -> None:
-    assert src.text.get("D07", as_of=at(4, 6, 1) - US) is None
-    doc = src.text.get("D07", as_of=at(4, 6, 1))
-    assert doc is not None and doc.source_url == "synthetic://news/D07"
+def test_document_visible_exactly_at_published_at(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    last = mini.documents.sort_values("published_at").iloc[-1]
+    published = last["published_at"].to_pydatetime()
+    assert src.text.get(last["doc_id"], as_of=published - US) is None
+    doc = src.text.get(last["doc_id"], as_of=published)
+    assert doc is not None and doc.source_url == f"synthetic://news/{last['doc_id']}"
 
 
-def test_non_utc_as_of_is_converted(src: FileStoreAdapter) -> None:
-    plus2 = at(3, 18).astimezone(timezone(timedelta(hours=2)))
-    ids = {c.contract_id for c in src.markets.list_contracts(as_of=plus2)}
-    assert "C_DELTA" in ids
+def test_non_utc_as_of_is_converted(src: FileStoreAdapter, mini: MiniSpec) -> None:
+    opens = _contract(mini, "GOV_XX", "VENUE_B")["opens_at"].to_pydatetime()
+    plus2 = opens.astimezone(timezone(timedelta(hours=2)))
+    venues = {(c.contract_id, c.venue) for c in src.markets.list_contracts(as_of=plus2)}
+    assert ("GOV_XX", "VENUE_B") in venues
     assert plus2.tzinfo is not UTC

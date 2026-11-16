@@ -20,9 +20,9 @@ from typing import Any
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
+from fixture import END, MINI, START, MiniSpec, boundaries
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from mini_builder import END, START, MiniSpec, boundaries
 
 from harness.data import filestore
 from harness.data.filestore import FileStoreAdapter
@@ -43,6 +43,11 @@ class Case:
     factor_ids: list[str]
     sealed_dir: Path | None  # where ground truth lives, if this source sits next to one
     make_fresh: Callable[[], DataSource]
+    actor_ids: list[str]  # actors that documents are tagged with
+    entity_id: str  # any entity
+    doc_id: str  # any document
+    contract_word: str  # a word in some contract titles
+    text_word: str  # a word in some documents
 
 
 @pytest.fixture(
@@ -63,6 +68,11 @@ def case(request: pytest.FixtureRequest, mini: MiniSpec) -> Case:
             factor_ids=mini.factor_ids,
             sealed_dir=mini.sealed_dir,
             make_fresh=lambda: FileStoreAdapter(mini.root),
+            actor_ids=mini.actor_ids,
+            entity_id=mini.company_ids[0],
+            doc_id=str(mini.documents["doc_id"].iloc[0]),
+            contract_word="win",
+            text_word="said",
         )
     raise AssertionError(f"unknown implementation {request.param}")
 
@@ -73,7 +83,7 @@ as_of_random = st.datetimes(
     timezones=st.just(UTC),
 )
 as_of_edges = st.builds(
-    lambda t, d: t + d, st.sampled_from(boundaries()), st.sampled_from([-US, timedelta(0), US])
+    lambda t, d: t + d, st.sampled_from(boundaries(MINI)), st.sampled_from([-US, timedelta(0), US])
 )
 AS_OF = st.one_of(as_of_random, as_of_edges)
 
@@ -123,7 +133,8 @@ def test_contracts_open_and_resolution_hidden_until_public(case: Case, as_of: da
         else:
             assert c.resolved_at is None
             assert c.resolution is None
-    for c in src.markets.search_contracts("outcome", as_of=as_of):
+    assert any(case.contract_word in c.title.lower() for c in full.values())
+    for c in src.markets.search_contracts(case.contract_word, as_of=as_of):
         assert c.opens_at <= as_of
         assert c.resolved_at is None or c.resolved_at <= as_of
         assert (c.resolution is None) == (c.resolved_at is None)
@@ -165,7 +176,7 @@ def test_documents_never_after_as_of(case: Case, as_of: datetime) -> None:
     for doc_id, published_at in _all_docs(src).items():
         doc = src.text.get(doc_id, as_of=as_of)
         assert (doc is None) == (published_at > as_of)
-    for actor in ("ACT_1", "ACT_2"):
+    for actor in case.actor_ids:
         for d in src.text.search("", as_of=as_of, actor_id=actor, limit=100_000):
             assert d.published_at <= as_of and actor in d.actor_ids
 
@@ -199,7 +210,7 @@ def test_future_only_things_are_empty_or_none(case: Case) -> None:
     src = case.source
     before = START - US
     assert src.markets.list_contracts(as_of=before) == []
-    assert src.markets.search_contracts("outcome", as_of=before) == []
+    assert src.markets.search_contracts(case.contract_word, as_of=before) == []
     for cid in _all_contract_ids(src):
         assert src.markets.get_snapshot(cid, as_of=before) == {}
         assert src.markets.get_history(cid, EARLY, as_of=before).empty
@@ -226,25 +237,24 @@ def test_unknown_ids_are_empty_or_none(case: Case) -> None:
 # ------------------------------------------------------------------ naive datetimes
 
 
-def _calls(
-    src: DataSource, tickers: list[str], factors: list[str]
-) -> dict[str, Callable[..., Any]]:
+def _calls(src: DataSource, case: Case) -> dict[str, Callable[..., Any]]:
     """Every interface method, as ``f(start, as_of)``."""
     cid = _all_contract_ids(src)[0]
-    t = tickers[0]
+    t = case.tickers[0]
+    factors = case.factor_ids
     return {
         "list_contracts": lambda s, a: src.markets.list_contracts(as_of=a),
         "get_snapshot": lambda s, a: src.markets.get_snapshot(cid, as_of=a),
         "get_history": lambda s, a: src.markets.get_history(cid, s, as_of=a),
-        "search_contracts": lambda s, a: src.markets.search_contracts("outcome", as_of=a),
+        "search_contracts": lambda s, a: src.markets.search_contracts(case.contract_word, as_of=a),
         "get_bars": lambda s, a: src.prices.get_bars(t, s, as_of=a),
         "get_returns": lambda s, a: src.prices.get_returns(t, s, as_of=a),
         "get_returns_1d": lambda s, a: src.prices.get_returns(t, s, as_of=a, freq="1D"),
         "get_factor_returns": lambda s, a: src.prices.get_factor_returns(factors, s, as_of=a),
-        "entity_lookup": lambda s, a: src.entities.lookup("CO_A", as_of=a),
+        "entity_lookup": lambda s, a: src.entities.lookup(case.entity_id, as_of=a),
         "entity_search": lambda s, a: src.entities.search("company", as_of=a),
-        "text_search": lambda s, a: src.text.search("alpha", as_of=a),
-        "text_get": lambda s, a: src.text.get("D01", as_of=a),
+        "text_search": lambda s, a: src.text.search(case.text_word, as_of=a),
+        "text_get": lambda s, a: src.text.get(case.doc_id, as_of=a),
     }
 
 
@@ -267,20 +277,20 @@ WINDOWED = {"get_history", "get_bars", "get_returns", "get_returns_1d", "get_fac
 
 @pytest.mark.parametrize("method", METHOD_NAMES)
 def test_naive_as_of_raises(case: Case, method: str) -> None:
-    call = _calls(case.source, case.tickers, case.factor_ids)[method]
+    call = _calls(case.source, case)[method]
     with pytest.raises(ValueError, match="naive"):
         call(EARLY, NAIVE)
 
 
 @pytest.mark.parametrize("method", sorted(WINDOWED))
 def test_naive_start_raises(case: Case, method: str) -> None:
-    call = _calls(case.source, case.tickers, case.factor_ids)[method]
+    call = _calls(case.source, case)[method]
     with pytest.raises(ValueError, match="naive"):
         call(NAIVE, FAR)
 
 
 def test_every_method_is_covered(case: Case) -> None:
-    assert sorted(_calls(case.source, case.tickers, case.factor_ids)) == sorted(METHOD_NAMES)
+    assert sorted(_calls(case.source, case)) == sorted(METHOD_NAMES)
 
 
 # ------------------------------------------------------------------ determinism
@@ -288,7 +298,7 @@ def test_every_method_is_covered(case: Case) -> None:
 
 def _snapshot_everything(src: DataSource, case: Case, as_of: datetime) -> list[Any]:
     out: list[Any] = []
-    for name, call in _calls(src, case.tickers, case.factor_ids).items():
+    for name, call in _calls(src, case).items():
         result = call(EARLY, as_of)
         if isinstance(result, pd.DataFrame):  # JSON form: NaN == NaN, dtypes kept in "split"
             result = (

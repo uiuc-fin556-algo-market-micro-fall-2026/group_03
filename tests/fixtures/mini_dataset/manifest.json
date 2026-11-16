@@ -1,0 +1,11 @@
+{
+  "dataset_id": "mini",
+  "schema_version": "1.0",
+  "source": "synthetic",
+  "created_at": "2026-11-04T21:00:00Z",
+  "coverage_start": "2026-11-02T00:00:00Z",
+  "coverage_end": "2026-11-04T21:00:00Z",
+  "producer": "harness.synthetic",
+  "producer_version": "1.0",
+  "seed": 7
+}

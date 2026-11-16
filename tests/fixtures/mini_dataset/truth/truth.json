@@ -1,0 +1,211 @@
+{
+  "config_name": "mini",
+  "doc_labels": {
+    "doc_0001": {
+      "contract_id": "HOUSE_D",
+      "implied_sign": -1,
+      "kind": "misleading_wrong_sign",
+      "ticker": "SYN_WEAK"
+    },
+    "doc_0002": {
+      "contract_id": null,
+      "implied_sign": null,
+      "kind": "company_news",
+      "ticker": "SYN_XXUT"
+    },
+    "doc_0003": {
+      "contract_id": null,
+      "implied_sign": null,
+      "kind": "company_news",
+      "ticker": "SYN_NUL1"
+    },
+    "doc_0004": {
+      "contract_id": "SENATE_D",
+      "implied_sign": -1,
+      "kind": "stance",
+      "ticker": "SYN_ENRG"
+    },
+    "doc_0005": {
+      "contract_id": "SENATE_D",
+      "implied_sign": -1,
+      "kind": "stance",
+      "ticker": "SYN_ENRG"
+    },
+    "doc_0006": {
+      "contract_id": "SENATE_D",
+      "implied_sign": null,
+      "kind": "race_news",
+      "ticker": null
+    },
+    "doc_0007": {
+      "contract_id": null,
+      "implied_sign": null,
+      "kind": "company_news",
+      "ticker": "SYN_ENRG"
+    },
+    "doc_0008": {
+      "contract_id": null,
+      "implied_sign": null,
+      "kind": "company_news",
+      "ticker": "SYN_ENRG"
+    },
+    "doc_0009": {
+      "contract_id": "SENATE_D",
+      "implied_sign": -1,
+      "kind": "stance",
+      "ticker": "SYN_ENRG"
+    },
+    "doc_0010": {
+      "contract_id": "SENATE_D",
+      "implied_sign": null,
+      "kind": "race_news",
+      "ticker": null
+    },
+    "doc_0011": {
+      "contract_id": "HOUSE_D",
+      "implied_sign": -1,
+      "kind": "misleading_false_link",
+      "ticker": "SYN_NUL1"
+    },
+    "doc_0012": {
+      "contract_id": "GOV_XX",
+      "implied_sign": -1,
+      "kind": "stance",
+      "ticker": "SYN_XXUT"
+    }
+  },
+  "drivers": {
+    "GOV_XX": {
+      "final_prob": 0.5832516078983292,
+      "outcome": "yes",
+      "resolution_published_at": {
+        "VENUE_A": "2026-11-06T06:00:00Z",
+        "VENUE_B": "2026-11-06T07:30:00Z"
+      }
+    },
+    "HOUSE_D": {
+      "final_prob": 0.4296679382085353,
+      "outcome": "no",
+      "resolution_published_at": {
+        "VENUE_A": "2026-11-04T06:00:00Z",
+        "VENUE_B": "2026-11-04T07:30:00Z"
+      }
+    },
+    "SENATE_D": {
+      "final_prob": 0.4243322940537971,
+      "outcome": "no",
+      "resolution_published_at": {
+        "VENUE_A": "2026-11-04T06:00:00Z",
+        "VENUE_B": "2026-11-04T07:30:00Z"
+      }
+    }
+  },
+  "factor_ids": [
+    "MKT",
+    "SECTOR_ENERGY",
+    "SECTOR_UTIL",
+    "RATES"
+  ],
+  "generator_version": "1.0",
+  "jump_days": [
+    {
+      "at": "2026-11-03T01:00:00Z",
+      "jumps": {
+        "GOV_XX": 0.32590222330691554,
+        "HOUSE_D": 0.20606740321247902,
+        "SENATE_D": 0.2603282407524836
+      },
+      "kind": "debate"
+    }
+  ],
+  "low_snr_target": "SYN_WEAK",
+  "misleading_doc_ids": [
+    "doc_0001",
+    "doc_0011"
+  ],
+  "null_targets": [
+    "SYN_NUL1"
+  ],
+  "resolution_published_at": "2026-11-04T06:00:00Z",
+  "seed": 7,
+  "shock_days": [
+    {
+      "at": "2026-11-03T15:00:00Z",
+      "bar_ts": "2026-11-03T15:30:00Z",
+      "driver_moves": {
+        "HOUSE_D": -0.6402378365935465
+      },
+      "factor_moves": {
+        "MKT": -0.015365708078245116,
+        "RATES": -0.010243805385496744
+      },
+      "z": -2.560951346374186
+    }
+  ],
+  "targets": {
+    "SYN_ENRG": {
+      "beta": {
+        "GOV_XX": 0.0,
+        "HOUSE_D": -0.06,
+        "SENATE_D": -0.08
+      },
+      "lam": {
+        "MKT": 0.8,
+        "RATES": 0.0,
+        "SECTOR_ENERGY": 1.0,
+        "SECTOR_UTIL": 0.0
+      },
+      "noise_sd": 0.003,
+      "role": "effect"
+    },
+    "SYN_NUL1": {
+      "beta": {
+        "GOV_XX": 0.0,
+        "HOUSE_D": 0.0,
+        "SENATE_D": 0.0
+      },
+      "lam": {
+        "MKT": 1.0,
+        "RATES": 0.0,
+        "SECTOR_ENERGY": 0.0,
+        "SECTOR_UTIL": 0.0
+      },
+      "noise_sd": 0.004,
+      "role": "null"
+    },
+    "SYN_WEAK": {
+      "beta": {
+        "GOV_XX": 0.0,
+        "HOUSE_D": 0.05,
+        "SENATE_D": 0.0
+      },
+      "lam": {
+        "MKT": 1.0,
+        "RATES": 0.0,
+        "SECTOR_ENERGY": 0.0,
+        "SECTOR_UTIL": 0.0
+      },
+      "noise_sd": 0.004,
+      "role": "weak"
+    },
+    "SYN_XXUT": {
+      "beta": {
+        "GOV_XX": -0.08,
+        "HOUSE_D": 0.0,
+        "SENATE_D": 0.0
+      },
+      "lam": {
+        "MKT": 0.4,
+        "RATES": -0.5,
+        "SECTOR_ENERGY": 0.0,
+        "SECTOR_UTIL": 1.0
+      },
+      "noise_sd": 0.003,
+      "role": "local"
+    }
+  },
+  "weak_t_band": [
+    1.5,
+    3.0
+  ]
+}
