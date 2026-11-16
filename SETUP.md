@@ -81,6 +81,34 @@ Without this, git in WSL (and in a dev container opened from WSL) says `could no
 
 All commands from here on are typed **in the VS Code terminal inside the container**.
 
+### Option B: terminal only, no VS Code
+
+Prefer the terminal? `scripts/dev.sh` runs the same container with the same settings. From the repo folder on your
+computer (Windows: the Ubuntu/WSL terminal; macOS/Linux: Terminal), with Docker running:
+
+```
+scripts/dev.sh up       # first time: builds (5–15 min), starts, turns on the firewall, installs packages
+scripts/dev.sh shell    # opens a shell inside the container
+```
+
+**You should see** `Firewall ON.` (after the three "Firewall verification passed" lines) and `make install ok`.
+Then type all the commands from step 4 onwards in the shell that `scripts/dev.sh shell` opens.
+
+| Command | What it does |
+|---|---|
+| `scripts/dev.sh up` | Start the container (builds it the first time). The firewall turns on **automatically on every start**, including after a reboot. |
+| `scripts/dev.sh shell` | Open a shell inside (starts the container if needed). Type `exit` to leave. |
+| `scripts/dev.sh status` | Is it running, and is the firewall on? |
+| `scripts/dev.sh stop` | Stop it. Your files, Claude login and packages are kept. |
+| `scripts/dev.sh rebuild` | Rebuild after `.devcontainer/` changes. Your Claude login is kept. |
+
+Notes:
+- If the firewall can't be set up (e.g. no internet at that moment), it **fails closed**: the container gets no
+  network at all and `up` says `Firewall setup FAILED`. Fix your connection, then `scripts/dev.sh stop && scripts/dev.sh up`.
+- Your git name and email are copied into the container so commits made inside it are yours.
+  **Push from your own terminal** (outside the container); the container has no GitHub login, on purpose.
+- The VS Code route and `scripts/dev.sh` use separate containers and separate Claude logins. Pick one.
+
 ---
 
 ## 4. Your private settings (`.env`)

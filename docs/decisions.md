@@ -86,3 +86,14 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   tell people to restart the container instead of rerunning.
 - **Reason:** SETUP.md and `make doctor` tell people to rerun the script, so it must work; failing closed is the safe
   default. Tested: 7 consecutive runs pass, a forced failure blocks everything, a normal rerun restores the allowlist.
+
+### 2026-11-16 — Terminal-only option: `scripts/dev.sh`
+- **Phase:** 0
+- **Decision:** add `scripts/dev.sh` (`up`/`shell`/`status`/`stop`/`rebuild`) that runs the same image with the same
+  capabilities, volumes and env as `devcontainer.json`, for people who don't use VS Code. The container's start
+  command runs the firewall, and results go to a tmpfs (`/run/harness`) so each start reports its own result.
+- **Options considered:** VS Code only; the `@devcontainers/cli` (needs Node on the host); plain `docker run` docs.
+- **Reason:** with plain Docker nothing runs `postStartCommand`, so after a reboot the container would start with
+  open network until someone remembered to rerun the firewall. Making it part of the container's start command
+  means it can't be forgotten. No host install needed. `devcontainer.json` remains the source of truth for settings;
+  keep the two in sync when either changes.
