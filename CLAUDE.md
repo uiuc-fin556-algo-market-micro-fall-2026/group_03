@@ -81,7 +81,8 @@ Rules:
   (`ClaudeAPIClient`), keyed by `HARNESS_ANTHROPIC_API_KEY` in `.env`.
   **Never set or use `ANTHROPIC_API_KEY`**: if that variable is set, Claude Code itself may bill the API key
   instead of the subscription. The harness reads only `HARNESS_ANTHROPIC_API_KEY`.
-- Later phases: FastAPI, asyncio event bus, Streamlit frontend.
+- Later phases: FastAPI, asyncio event bus, and a custom web frontend served by FastAPI (plain HTML/CSS/JS,
+  no build step; design target in `docs/phases/phase-5.md`).
 
 ## Commands
 
@@ -115,7 +116,7 @@ harness/
   eval/        # [4] scoring vs synthetic truth; [8] resolution scoring
   api/         # [5] FastAPI read + control API, live feed
   links/       # [6] cross-scenario link queries
-app/           # [5] Streamlit frontend
+app/           # [5] web frontend: index.html, styles/, js/, vendor/ (served by FastAPI; no build step)
 scenarios/     # [2] scenario config files (YAML): domain words allowed here
 scripts/       # CLI entry points (generate_synthetic.py, run_static.py, replay.py, download_*.py, ...)
 tests/         # mirrors harness/; fixtures in tests/fixtures/

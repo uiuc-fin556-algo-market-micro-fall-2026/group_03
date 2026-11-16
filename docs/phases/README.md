@@ -11,7 +11,7 @@ checklist, and a summary that Claude Code fills in when the phase is done.
 | 2 | `phase-2.md` | One static research pass: store, tool layer, planner, researchers, analysts, aggregator, report (**v1 milestone**) | 1 | Core |
 | 3 | `phase-3.md` | Event-driven loop on replayed events: detector, router, orchestrator, directives, budgets | 2 | Core |
 | 4 | `phase-4.md` | Market attributor, verifier panel, Bayesian update, Monte Carlo intervals, scoring vs synthetic truth | 3 | Core |
-| 5 | `phase-5.md` | Single-scenario frontend (FastAPI + Streamlit) | 4 (3 is enough to start) | Core |
+| 5 | `phase-5.md` | Single-scenario frontend (FastAPI + custom web page, matching the mockup) | 4 (3 is enough to start) | Core |
 | 7 | `phase-7.md` | **Recorded 2026 midterm data** and a replay on it | 1 for 7a; 4 for 7c | Core |
 | 6 | `phase-6.md` | Overview board and cross-scenario link graph | 5, and a second scenario | Stretch |
 | 8 | `phase-8.md` | Resolution scoring on the archive; sentiment-indicator series | 7 | Stretch |

@@ -360,3 +360,18 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Options considered:** dropping `temperature`; `--json-schema` for the CLI reply (left for later: the spec's
   prompt-and-validate approach is enough and needs no unverified flags); `--bare`.
 - **Reason:** keeps the response the same whichever backend answered, and never bills an API key by accident.
+
+### 2026-11-16 — Phase 5 frontend: custom web page served by FastAPI, not Streamlit
+- **Phase:** 5 (decided early, before the phase starts)
+- **Decision:** the frontend is plain HTML/CSS/JavaScript served by FastAPI, with no build step, no Node tooling and
+  no CDN loads (libraries and fonts saved under `app/vendor/`). The *fin556 Research Console* mockup
+  (`docs/mockups/phase-5-overview.png`) is the design target, and matching it is an acceptance item.
+- **Options considered:** Streamlit (design §12 and the original phase 5 spec); Streamlit with heavy custom
+  styling; a framework with a build step (Next.js / React + Vite); plain web page served by FastAPI.
+- **Reason:** the team wants a polished UI. Streamlit can't reach the mockup's look, and its rerun-the-page model
+  fits live updates, scrubbing and click-through lineage poorly. The API was already planned so the frontend could
+  be swapped, and design §12 planned to leave Streamlit eventually. Skipping the build step keeps setup unchanged.
+  Conflicts with design §12 ("v1 is built in Streamlit"): per design.md, the phase spec decides what to build now.
+- **Consequences:** Streamlit's `AppTest` is replaced by `node --test` for frontend logic and one browser
+  end-to-end test (Playwright, assumed installed at image build time; to confirm in 5c). Phase 6's overview page
+  uses the same frontend.

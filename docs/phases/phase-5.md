@@ -4,10 +4,16 @@ Goal: a working UI for one scenario with the six views in `docs/design.md` §12,
 watch a replay live, scrub back to any past moment, follow any number to its sources, and steer the run (pause,
 budget, redirect a role, flag a claim).
 
-Stack: **FastAPI** for the API (so a Next.js frontend can replace Streamlit later without backend changes) and
-**Streamlit** for v1. Both run inside the dev container; VS Code forwards the ports.
+Stack: **FastAPI** for the API, and a **custom web frontend** that FastAPI serves itself: plain HTML, CSS and
+JavaScript (ES modules), **no build step and no Node tooling**. This replaces Streamlit (decision 2026-11-16 in
+`docs/decisions.md`). It runs inside the dev container; open it in the browser on the forwarded port.
 
-Sessions: **5a** API → **5b** live feed + replay control → **5c** Streamlit views → **5d** operator actions + polish.
+**Design target:** the Phase 5 mockup, *fin556 Research Console*
+(<https://claude.ai/artifact/QDhr6tHb9wchbu6JZEssmZ>, ask the repo owner to share it; a screenshot is in
+`docs/mockups/phase-5-overview.png`). The finished UI must look and behave like it. Its numbers are illustrative;
+the real ones come from the API.
+
+Sessions: **5a** API → **5b** live feed + replay control → **5c** web views → **5d** operator actions + polish.
 
 ---
 
@@ -37,10 +43,17 @@ Sessions: **5a** API → **5b** live feed + replay control → **5c** Streamlit 
   and agent activity. (SSE is simpler than WebSocket and enough here; the design's "WebSocket" becomes SSE, so log
   that in `docs/decisions.md`.)
 
-## 5c. Streamlit views — `app/`
+## 5c. Web views — `app/`
 
-`make app` runs Streamlit on port 8501 against the API. One page per view, with a shared sidebar for scenario,
-run and the **time scrubber**.
+`make app` runs FastAPI (uvicorn) on port 8000, serving the API under `/api` and the frontend at `/`. One app shell
+with a left rail (the six views + run status + budget), a sticky top bar with replay controls (play, pause, step)
+and the **time scrubber**, and one view at a time, chosen by the URL hash (`#overview`, `#matrix`, …).
+
+- **Files:** `app/index.html`, `app/styles/` (design tokens in one `tokens.css`), `app/js/` (one module per view
+  plus shared `api.js`, `charts.js`, `format.js`). Charts are hand-drawn SVG, as in the mockup. If a library is
+  ever needed, its file is saved under `app/vendor/` and served locally: **no CDN loads** (it must work offline and
+  needs no firewall change).
+- The frontend only talks to the API. It never reads data files, and it never computes forecasts itself.
 
 1. **Scenario config:** shows the scenario. Editing it (question, targets, thresholds, budget) sends a `user_edit`
    event. For discovery runs, the candidate list with mechanisms and scores, with checkboxes to confirm targets.
@@ -59,6 +72,24 @@ run and the **time scrubber**.
 - **Charts** follow the repo's chart conventions (Claude Code should load a dataviz guideline if one is available;
   otherwise: consistent colors per driver and per venue, intervals as bands, readable in light and dark mode).
 
+## 5c. Look and feel (the bar for "done")
+
+The UI is part of what we present, so it has to look finished, not like a default dashboard. Match the mockup:
+- **Tokens, not literals:** every color and font comes from `tokens.css`, with full light and dark palettes
+  (follows the OS setting). Fonts: Space Grotesk (headings), Inter (text), JetBrains Mono (numbers), with system
+  fallbacks; the font files are saved under `app/vendor/fonts/`.
+- **Colors carry meaning:** one fixed color per driver everywhere; effects on a diverging blue (+) / red (−) scale
+  with a neutral grey for "no detectable effect"; green/amber/red only for status (gate passed / warning / failed),
+  always with an icon or word, never color alone.
+- **Signature details from the mockup:** big driver probabilities with 7-day change and sparkline; the forecast
+  "forest plot" (dot + 80% band around a zero line); the matrix with click-through lineage panel; quotes with the
+  claimed span highlighted inside the source text; rejected claims shown in red, not hidden; the scrubber track
+  with event ticks; the future greyed out as "not yet known".
+- **Motion:** pressing play animates the replay smoothly; nothing else moves on its own; `prefers-reduced-motion`
+  is respected.
+- **Works everywhere:** desktop and phone width (the rail becomes a tab strip), keyboard focus visible, no
+  horizontal page scroll.
+
 ## 5d. Operator actions
 
 - Pause / resume a run; change the scenario's per-day budget; **redirect** a role by hand (sends a `redirect`
@@ -72,21 +103,27 @@ run and the **time scrubber**.
 - API tests with a store built from a scripted phase 3 replay: every endpoint, `as_of` correctness, null handling,
   no secrets in responses.
 - Control endpoints: start → pause → step → resume → stop on a short `RuleOrchestrator` replay.
-- Streamlit: smoke tests with Streamlit's `AppTest` for each page; one end-to-end test that scrubs to a past time
-  and checks no later forecast version is shown.
+- Frontend logic (formatting, scrubber ↔ `as_of` mapping, null handling) unit-tested with Node's built-in test
+  runner (`node --test`, no npm packages).
+- One browser end-to-end test that loads the app, scrubs to a past time and checks no later forecast version is
+  shown. ASSUMPTION until 5c: Playwright with Chromium installed when the container image is built (the firewall
+  blocks downloading browsers later); log the choice in `docs/decisions.md`.
 - Operator actions go through the directive executor and are rejected when invalid.
 
 ## Out of scope for Phase 5
-Overview board and link graph (phase 6), Next.js, authentication and multi-user (it runs locally, one person per
-container), real data.
+Overview board and link graph (phase 6), a JavaScript framework or build step (Next.js, React, Vite),
+authentication and multi-user (it runs locally, one person per container), real data.
 
 ## Acceptance checklist
 - [ ] All read, control and stream endpoints implemented and tested.
-- [ ] Six Streamlit views working against a live synthetic replay.
+- [ ] Six web views working against a live synthetic replay, served by FastAPI with no build step and no CDN loads.
+- [ ] **Matches the mockup:** screenshots of every view in light and dark mode, at desktop and phone width, reviewed
+      by a teammate against the mockup before the phase closes; differences fixed or agreed.
 - [ ] Time scrubber shows only the state at the chosen time.
 - [ ] Every number in the UI links to its lineage and sources; nulls show as text.
 - [ ] Pause, budget, redirect and flag-claim all work and are logged.
-- [ ] `make api` and `make app` documented in `SETUP.md` (ports, how to open in the browser from the container).
+- [ ] `make app` documented in `SETUP.md` (port, how to open it in the browser from the container, for both the
+      VS Code route and `scripts/dev.sh`).
 - [ ] A 3–5 minute demo replay script (`scripts/demo.sh` or a doc) that a teammate can run.
 
 ## Phase 5 summary

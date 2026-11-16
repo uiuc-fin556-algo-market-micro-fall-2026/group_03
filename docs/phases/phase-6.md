@@ -7,7 +7,7 @@ scenarios.
 Needs at least two scenarios with stored runs. Use phase 9's second scenario, or a second synthetic scenario
 config if phase 9 isn't done.
 
-Sessions: **6a** shared store + link queries → **6b** combined target view → **6c** API + Streamlit overview page.
+Sessions: **6a** shared store + link queries → **6b** combined target view → **6c** API + web overview page.
 
 ---
 
@@ -38,7 +38,7 @@ Sessions: **6a** shared store + link queries → **6b** combined target view →
 
 - Endpoints: `GET /overview?as_of=` (global status), `GET /links?as_of=`, `GET /targets/{id}/combined?as_of=`,
   `GET /timeline?as_of=` (merged changelog).
-- Streamlit overview page with the layout in design §12: global status at the top (scenarios running, events
+- Web overview page (same frontend and look as phase 5) with the layout in design §12: global status at the top (scenarios running, events
   today, budget used, escalations), scenario cards on the left, the link graph in the centre (Plotly network:
   nodes are scenarios and targets, edges are links by type, width by strength; clicking an edge shows its
   evidence), the target view on the right, and the merged global timeline at the bottom, scrubbable.
