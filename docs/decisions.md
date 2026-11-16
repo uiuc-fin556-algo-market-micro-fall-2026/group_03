@@ -320,3 +320,43 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   has a `manifest.json`, and refuses otherwise.
 - **Options considered:** the spec's exact command, which fails on every rerun because the folder is not empty.
 - **Reason:** `make synth` should be rerunnable. The guard stops it from deleting anything that is not a dataset.
+
+### 2026-11-16 — LLM client details
+- **Phase:** 1d
+- **Decision:**
+  - **Modules:** `harness/llm/client.py` holds the protocol, the types, the errors, `FakeLLM` and `get_llm_client()`.
+    The two real backends live in `claude_cli.py` and `claude_api.py`, and callers reach them only through
+    `get_llm_client()`.
+  - **`temperature`:** `temperature: float | None = None` stays in the protocol. `FakeLLM` records it, and both real
+    backends raise `ValueError` if it is set. Current Claude models reject sampling parameters, and the CLI has no flag
+    for it. Chosen by the user.
+  - **`LLMResponse.stop_reason`:** added to the spec's fields, to tell a refusal or a truncated reply from a normal one.
+    `text` is `None` when the reply is tool calls only. `Usage` fields are `None` when the backend reports nothing.
+  - **Input tokens:** they include cache writes and cache reads (every input token a budget pays for), on both backends.
+  - **CLI flags:** `--print --output-format json --tools "" --strict-mcp-config --setting-sources ""
+    --disable-slash-commands --no-session-persistence --system-prompt … --model …`. The prompt goes in on stdin. The CLI
+    runs in a fresh temp dir with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `HARNESS_ANTHROPIC_API_KEY` removed
+    from its environment. `--bare` is never used: in bare mode the CLI reads only `ANTHROPIC_API_KEY` and never the
+    subscription login.
+  - **CLI limits:** the CLI has no max-tokens flag, so `max_tokens` is recorded in `raw` but not enforced. A
+    multi-message history is rendered into one prompt as a tagged transcript.
+  - **CLI tool calls:** the tool list goes into the prompt, and the reply must be exactly one of `{"text": …}` or
+    `{"tool_calls": [{"name", "arguments"}]}`. A Markdown code fence is tolerated. A tool that wasn't offered or a
+    missing required argument counts as invalid. One retry shows the bad reply and the error, and usage is summed over
+    both calls.
+  - **CLI errors:** usage-limit and login errors are recognised by text patterns (`USAGE_LIMIT_PATTERNS`,
+    `AUTH_PATTERNS`). Messages carry at most 300 characters of CLI output and never environment values. The real
+    success path was checked with `scripts/llm_ping.py` on 2026-11-16. The failure wordings are not yet confirmed
+    against real CLI output, so extend the patterns when a new one shows up.
+  - **Concurrency:** one shared semaphore per process limits the CLI to `HARNESS_LLM_MAX_CONCURRENCY` calls at once
+    (default 2). Default timeout 300 s.
+  - **API backend:** the key is passed explicitly to `anthropic.Anthropic`, so the SDK consults no credential
+    environment variables. It uses native tool use with `tool_choice` auto and leaves thinking at the model default.
+    `effort` is optional, and with none set Claude Opus 5.5 uses `medium`. The server-side refusal fallback
+    (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) is on by default and can be turned off. SDK
+    errors map to `LLMAuthError` (401/403), `LLMUsageLimitError` (429), `LLMTimeoutError` or `LLMBackendError`.
+  - **Default model:** `claude-opus-5-5` on both backends.
+  - **Network guard:** `tests/conftest.py` blocks outbound internet sockets in every test (rule 7).
+- **Options considered:** dropping `temperature`; `--json-schema` for the CLI reply (left for later: the spec's
+  prompt-and-validate approach is enough and needs no unverified flags); `--bare`.
+- **Reason:** keeps the response the same whichever backend answered, and never bills an API key by accident.

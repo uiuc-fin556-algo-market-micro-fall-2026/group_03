@@ -225,11 +225,45 @@ aggregator, SQLite persistence of objects, frontend, any real-data download or A
       _(1c: they run on the committed generator fixture `tests/fixtures/mini_dataset/`; the 1b builder is gone.)_
 - [x] `make synth` produces `data/synthetic/midterms_v1` in under ~1 minute. _(about 0.5 s)_
 - [x] Generator sanity tests pass across ≥ 5 seeds. _(10 fixed seeds; tolerances in `docs/decisions.md`)_
-- [ ] `FakeLLM` used in at least one test; no test touches the network.
-- [ ] `ClaudeCLIClient` parsing/retry tests pass with mocked `subprocess`; `scripts/llm_ping.py` works inside the
+- [x] `FakeLLM` used in at least one test; no test touches the network. _(`tests/conftest.py` blocks outbound sockets)_
+- [x] `ClaudeCLIClient` parsing/retry tests pass with mocked `subprocess`; `scripts/llm_ping.py` works inside the
       container on a subscription login with `ANTHROPIC_API_KEY` unset.
-- [ ] `grep -rniE "election|senate|house|candidate|party" harness/core harness/data harness/llm` returns nothing.
-- [ ] `make check` passes. Any assumptions logged in `docs/decisions.md`.
+- [x] `grep -rniE "election|senate|house|candidate|party" harness/core harness/data harness/llm` returns nothing.
+- [x] `make check` passes. Any assumptions logged in `docs/decisions.md`.
 
 ## Phase 1 summary
-_(Claude Code fills this in when the phase is done: what was built, deferred items, known gaps.)_
+
+Done 2026-11-16 in four sessions (1a–1d). `make check`: 410 tests pass (28 skipped: the slots reserved for a future
+live adapter in the contract tests).
+
+**What was built**
+- **Core objects** (`harness/core/models.py`): the nine objects on a shared, frozen, versioned base with
+  `next_version`, prefixed ids, strict UTC timestamps, and null kept distinct from zero (`no_detectable_effect`).
+  **Replay clock** (`harness/core/clock.py`): `ReplayClock` and `WallClock`.
+- **Data layer** (`harness/data/`): the canonical on-disk format (`schema.py`, its own `DATASET_SCHEMA_VERSION` 1.0),
+  point-in-time `DataSource` protocols (`interfaces.py`), and `FileStoreAdapter`. The contract tests, driven by
+  hypothesis, prove that no read returns anything after `as_of`, that resolutions stay hidden until they are public,
+  that naive datetimes are refused, that results are deterministic, and that `truth/` is never read.
+- **Synthetic generator** (`harness/synthetic/`, `make synth`, about 0.5 s): the `midterms_v1` dataset, with three
+  drivers on two venues, six factors and eight targets. Planted betas, three null controls, a low-SNR target,
+  confounding shock days, jump days, and a 200-document corpus with misleading items, all with a sealed truth. The
+  sanity tests run over 10 fixed seeds (oracle recovery, nulls, weak-target band, confounder, non-foregone outcomes).
+  The committed 43 KB fixture `tests/fixtures/mini_dataset/` comes from `--config mini` and is checked byte for byte.
+- **LLM client** (`harness/llm/`): the `LLMClient` protocol, `FakeLLM`, `ClaudeCLIClient` (the default: the `claude`
+  CLI with no tools, run in an empty temp dir with API keys removed, JSON tool-call replies with one retry, a
+  concurrency cap and distinct limit/login errors), the optional `ClaudeAPIClient`, `get_llm_client()` and
+  `scripts/llm_ping.py`. A real ping succeeded inside the container on a subscription login.
+
+**Deferred (by design, to later phases)**
+- Tool layer, agents, orchestrator, attribution maths, verifier, SQLite object store, frontend, real-data downloaders.
+- Passing tool results back to the model: `Message` carries plain text only. Phase 2 extends it when the tool layer
+  defines tool-result messages.
+
+**Known gaps**
+- The CLI's usage-limit and not-logged-in wordings are pattern-matched but have not been seen in real output yet;
+  only the success path was verified live. The CLI ignores `max_tokens`.
+- The synthetic model is deliberately simple: no exchange holidays, constant per-bar variance overnight, no settlement
+  quote, and the resolution itself is not priced into target returns (docs/decisions.md, 1c entries).
+- `HARNESS_LLM_MAX_CONCURRENCY` must be added to `.env.example` by hand (Claude Code cannot edit it).
+- Determinism is byte-identical for the locked dependency versions. A numpy or pyarrow upgrade may change the bytes, and
+  then `tests/synthetic/test_fixture.py` asks for the fixture to be regenerated.
