@@ -1,0 +1,319 @@
+"""The nine core objects, as immutable, versioned Pydantic models.
+
+Every object carries ``id`` (type prefix + random hex), ``version`` (starts at 1),
+``created_at`` (tz-aware UTC) and ``schema_version``. Objects are frozen: a change is a
+new object made with :meth:`VersionedModel.next_version`, same ``id``, ``version + 1``.
+
+This module holds no domain knowledge; scenario-specific meaning lives in configs.
+See ``docs/phases/phase-1.md`` §1a and ``docs/design.md`` §5.
+"""
+
+from __future__ import annotations
+
+import copy
+from datetime import timedelta
+from typing import Annotated, Any, ClassVar, Literal, Self
+from uuid import uuid4
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from harness.core.timeutils import UtcDatetime
+
+SCHEMA_VERSION = "1.0"
+
+
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("must not be empty or whitespace")
+    return value
+
+
+NonBlankStr = Annotated[str, AfterValidator(_not_blank)]
+Unit = Annotated[float, Field(ge=0.0, le=1.0)]
+Status = Literal["estimated", "no_detectable_effect", "pending"]
+
+
+class _Frozen(BaseModel):
+    """Immutable, strict, no unknown fields, no NaN/inf."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
+
+
+# ------------------------------------------------------------------ shared base
+
+
+class VersionedModel(_Frozen):
+    """Base for every core object: identity, version chain and schema version."""
+
+    ID_PREFIX: ClassVar[str] = ""
+    _IDENTITY_FIELDS: ClassVar[frozenset[str]] = frozenset({"id", "version", "schema_version"})
+
+    id: str
+    version: int = Field(default=1, ge=1)
+    created_at: UtcDatetime
+    schema_version: str = SCHEMA_VERSION
+
+    @classmethod
+    def new_id(cls) -> str:
+        # ASSUMPTION: random uuid4 ids; callers pass an explicit id when they need determinism.
+        # See docs/decisions.md "Core object ids".
+        return f"{cls.ID_PREFIX}{uuid4().hex}"
+
+    @field_validator("id")
+    @classmethod
+    def _check_id(cls, value: str) -> str:
+        if not value.startswith(cls.ID_PREFIX):
+            raise ValueError(f"id must start with prefix {cls.ID_PREFIX!r}")
+        rest = value[len(cls.ID_PREFIX) :]
+        if not rest or any(ch.isspace() for ch in rest):
+            raise ValueError(f"id must be {cls.ID_PREFIX!r} followed by a non-empty token")
+        return value
+
+    @field_validator("schema_version")
+    @classmethod
+    def _check_schema_version(cls, value: str) -> str:
+        # ASSUMPTION: only the current schema version loads; see docs/decisions.md.
+        if value != SCHEMA_VERSION:
+            raise ValueError(
+                f"schema_version {value!r} not supported (expected {SCHEMA_VERSION!r})"
+            )
+        return value
+
+    def next_version(self, **changes: Any) -> Self:
+        """Return a new, fully re-validated object: same ``id``, ``version + 1``.
+
+        ``created_at`` must be passed (taken from a Clock), so replays are deterministic.
+        """
+        blocked = self._IDENTITY_FIELDS & changes.keys()
+        if blocked:
+            raise ValueError(f"next_version cannot change {sorted(blocked)}")
+        # ASSUMPTION: created_at is required here, never read from the wall clock.
+        # See docs/decisions.md "next_version requires created_at".
+        if "created_at" not in changes:
+            raise ValueError("next_version requires created_at (use clock.now())")
+        data = {name: getattr(self, name) for name in type(self).model_fields}
+        data = copy.deepcopy(data)
+        data.update(changes)
+        data["version"] = self.version + 1
+        return type(self).model_validate(data)
+
+
+# ------------------------------------------------------------------ value objects
+
+
+class TriggerRules(_Frozen):
+    """When a driver-probability move counts as an event.
+
+    ASSUMPTION: defaults are placeholders for open question §16.2; see docs/decisions.md.
+    """
+
+    min_move_pts: float = Field(default=5.0, ge=0.0, le=100.0)  # probability points, 0-100
+    window: timedelta = timedelta(hours=1)
+    debounce: timedelta = timedelta(minutes=30)
+    liquidity_floor: float = Field(default=0.0, ge=0.0)  # same units as quote volume
+
+    @field_validator("window")
+    @classmethod
+    def _positive_window(cls, value: timedelta) -> timedelta:
+        if value <= timedelta(0):
+            raise ValueError("window must be positive")
+        return value
+
+    @field_validator("debounce")
+    @classmethod
+    def _non_negative_debounce(cls, value: timedelta) -> timedelta:
+        if value < timedelta(0):
+            raise ValueError("debounce must not be negative")
+        return value
+
+
+class Budget(_Frozen):
+    """LLM usage caps, in tokens.
+
+    ASSUMPTION: defaults are placeholders for open question §16.3; see docs/decisions.md.
+    """
+
+    per_event: int = Field(default=50_000, gt=0)
+    per_day: int = Field(default=1_000_000, gt=0)
+
+    @model_validator(mode="after")
+    def _event_within_day(self) -> Self:
+        if self.per_event > self.per_day:
+            raise ValueError("per_event must not exceed per_day")
+        return self
+
+
+class Resolution(_Frozen):
+    """How and when a contract resolved."""
+
+    value: Literal["yes", "no"]
+    resolved_at: UtcDatetime
+
+
+class Stance(_Frozen):
+    """One position an actor holds on a topic, backed by claims."""
+
+    topic: NonBlankStr
+    position: NonBlankStr
+    claim_ids: list[str] = Field(default_factory=list)
+    confidence: Unit
+
+
+# ------------------------------------------------------------------ core objects
+
+
+class Scenario(VersionedModel):
+    """A research question and its configuration."""
+
+    ID_PREFIX: ClassVar[str] = "scn_"
+
+    question: NonBlankStr
+    driver_market_ids: list[str] = Field(min_length=1)
+    target_ids: list[str] = Field(default_factory=list)  # empty -> target discovery later
+    trigger_rules: TriggerRules = Field(default_factory=TriggerRules)
+    budget: Budget = Field(default_factory=Budget)
+    domain_tags: list[str] = Field(default_factory=list)
+
+
+class DriverMarket(VersionedModel):
+    """A prediction-market contract that supplies an outcome probability over time."""
+
+    ID_PREFIX: ClassVar[str] = "mkt_"
+
+    contract_id: NonBlankStr
+    venue: NonBlankStr
+    title: NonBlankStr
+    outcome_id: NonBlankStr
+    resolves_at: UtcDatetime
+    resolution: Resolution | None = None
+
+
+class Outcome(VersionedModel):
+    """One discrete world state: contract_id -> yes/no, one entry or several (joint)."""
+
+    ID_PREFIX: ClassVar[str] = "out_"
+
+    label: NonBlankStr
+    components: dict[str, bool] = Field(min_length=1)
+
+
+class ActorProfile(VersionedModel):
+    """An entity whose positions shape how an outcome transmits."""
+
+    ID_PREFIX: ClassVar[str] = "act_"
+
+    name: NonBlankStr
+    kind: NonBlankStr
+    stances: list[Stance] = Field(default_factory=list)
+
+
+class ImpactTarget(VersionedModel):
+    """Anything whose response the system estimates."""
+
+    ID_PREFIX: ClassVar[str] = "tgt_"
+
+    target_id: NonBlankStr
+    kind: Literal["asset", "contract", "topic"]
+    ticker: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class Claim(VersionedModel):
+    """One atomic, sourced statement. No source, no claim."""
+
+    ID_PREFIX: ClassVar[str] = "clm_"
+
+    text: NonBlankStr
+    # ASSUMPTION: both source_id and source_url are required; see docs/decisions.md.
+    source_id: NonBlankStr
+    source_url: NonBlankStr
+    quoted_span: NonBlankStr
+    retrieved_at: UtcDatetime
+    published_at: UtcDatetime
+    confidence: Unit
+    about: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _published_not_after_retrieved(self) -> Self:
+        if self.published_at > self.retrieved_at:
+            raise ValueError("published_at must not be after retrieved_at")
+        return self
+
+
+def _check_numbers(status: str, values: dict[str, float | None]) -> None:
+    """Numbers are required iff status is 'estimated', forbidden otherwise (null is a result)."""
+    for name, value in values.items():
+        if status == "estimated" and value is None:
+            raise ValueError(f"{name} is required when status is 'estimated'")
+        if status != "estimated" and value is not None:
+            raise ValueError(f"{name} must be empty when status is {status!r}")
+
+
+class ImpactEstimate(VersionedModel):
+    """The conditional effect of an outcome on a target, as a distribution."""
+
+    ID_PREFIX: ClassVar[str] = "est_"
+
+    outcome_id: NonBlankStr
+    target_id: NonBlankStr
+    status: Status
+    mean: float | None = None
+    sd: float | None = Field(default=None, gt=0.0)
+    horizon: timedelta
+    claim_ids: list[str] = Field(default_factory=list)
+    method: NonBlankStr
+
+    @field_validator("horizon")
+    @classmethod
+    def _positive_horizon(cls, value: timedelta) -> timedelta:
+        if value <= timedelta(0):
+            raise ValueError("horizon must be positive")
+        return value
+
+    @model_validator(mode="after")
+    def _numbers_match_status(self) -> Self:
+        _check_numbers(self.status, {"mean": self.mean, "sd": self.sd})
+        return self
+
+
+class Forecast(VersionedModel):
+    """The probability-weighted effect on one target at ``as_of``, with its interval."""
+
+    ID_PREFIX: ClassVar[str] = "fct_"
+
+    scenario_id: NonBlankStr
+    as_of: UtcDatetime
+    target_id: NonBlankStr
+    status: Status
+    mean: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    ci_level: float | None = Field(default=None, gt=0.0, lt=1.0)
+    input_estimate_ids: list[str] = Field(default_factory=list)
+    probabilities_used: dict[str, Unit] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _numbers_match_status(self) -> Self:
+        _check_numbers(
+            self.status,
+            {
+                "mean": self.mean,
+                "ci_low": self.ci_low,
+                "ci_high": self.ci_high,
+                "ci_level": self.ci_level,
+            },
+        )
+        m, lo, hi = self.mean, self.ci_low, self.ci_high
+        if m is not None and lo is not None and hi is not None and not lo <= m <= hi:
+            raise ValueError("interval must satisfy ci_low <= mean <= ci_high")
+        return self
+
+
+class Event(VersionedModel):
+    """Any signal that triggers work."""
+
+    ID_PREFIX: ClassVar[str] = "evt_"
+
+    kind: Literal["market_move", "new_source", "heartbeat", "user_edit", "resolution"]
+    occurred_at: UtcDatetime
+    payload: dict[str, Any] = Field(default_factory=dict)
