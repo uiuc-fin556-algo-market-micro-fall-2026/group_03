@@ -97,17 +97,34 @@ make synth       # generate the default synthetic midterm dataset into data/synt
 
 ## Layout
 
+Planned layout. The phase in brackets is when each part is first created; don't create a folder before its phase.
+
 ```
 harness/
-  core/        # core objects (models.py), replay clock (clock.py)
-  data/        # interfaces.py, canonical schema (schema.py), file-store adapter (filestore.py)
-  llm/         # LLMClient interface, FakeLLM, ClaudeClient
-  synthetic/   # synthetic generator + its config
-scripts/       # CLI entry points (generate_synthetic.py, later: download_real.py)
+  core/        # [1] core objects (models.py), replay clock (clock.py)
+  data/        # [1] interfaces.py, canonical schema (schema.py), file-store adapter (filestore.py)
+               # [7] recorded-data downloaders write the canonical format; optional live adapter
+  llm/         # [1] LLMClient interface, FakeLLM, ClaudeCLIClient, ClaudeAPIClient
+  synthetic/   # [1] synthetic generator + its config
+  store/       # [2] SQLite object store (append-only, versioned), repositories
+  tools/       # [2] tool registry, typed tools, per-role permissions, as_of injection, call log
+  agents/      # [2] role runner, role definitions; prompts/ holds one .md prompt per role
+  quant/       # [2] aggregator; [4] attribution, placebo, Monte Carlo, Bayesian combine; [8] lead-lag
+  runtime/     # [3] event bus, market-move detector, router, orchestrator, directives, budget meter, replay runner
+  verify/      # [4] verifier panel gates
+  eval/        # [4] scoring vs synthetic truth; [8] resolution scoring
+  api/         # [5] FastAPI read + control API, live feed
+  links/       # [6] cross-scenario link queries
+app/           # [5] Streamlit frontend
+scenarios/     # [2] scenario config files (YAML): domain words allowed here
+scripts/       # CLI entry points (generate_synthetic.py, run_static.py, replay.py, download_*.py, ...)
 tests/         # mirrors harness/; fixtures in tests/fixtures/
 data/          # generated/downloaded datasets (gitignored, except tests/fixtures)
-docs/          # design.md, phases/, decisions.md
+runs/          # run outputs: reports, logs, checkpoints (gitignored)
+docs/          # design.md, phases/ (README.md is the phase index), decisions.md
 ```
+
+When a phase adds a folder or a `make` target, update this file and `SETUP.md` in the same commit.
 
 ## Do not
 
