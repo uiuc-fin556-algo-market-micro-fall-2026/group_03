@@ -54,6 +54,52 @@ def test_no_credential_files_tracked() -> None:
     assert not bad, f"credential-like file(s) tracked by git: {bad}"
 
 
+def test_no_claude_account_files_tracked() -> None:
+    # ~/.claude.json holds the account email and org id; it must never be copied into the repo.
+    bad = [p for p in _tracked_files() if PurePosixPath(p).name.startswith(".claude.json")]
+    assert not bad, f"Claude account file(s) tracked by git: {bad}"
+
+
+def test_gitleaks_catches_claude_login_tokens(tmp_path: Path) -> None:
+    """The secret scanner must catch Claude subscription tokens, not only API keys.
+
+    Built-in gitleaks rules miss sk-ant-oat01 / sk-ant-ort01 tokens; .gitleaks.toml adds a rule.
+    The fake tokens are generated here at run time, so no token-shaped string sits in this file.
+    """
+    import json
+    import random
+    import shutil
+    import string
+
+    if shutil.which("gitleaks") is None:
+        pytest.skip("gitleaks not installed (it is in the dev container)")
+    rng = random.Random(0)
+
+    def fake(prefix: str) -> str:
+        return prefix + "".join(rng.choice(string.ascii_letters + string.digits) for _ in range(95))
+
+    access, refresh = fake("sk-ant-" + "oat01-"), fake("sk-ant-" + "ort01-")
+    (tmp_path / "creds.json").write_text(
+        json.dumps({"claudeAiOauth": {"accessToken": access, "refreshToken": refresh}})
+    )
+    (tmp_path / "notes.txt").write_text(f"pasted by mistake: {fake('sk-ant-' + 'oat01-')}\n")
+    report = tmp_path.parent / f"{tmp_path.name}-report.json"
+    proc = subprocess.run(
+        [
+            "gitleaks", "dir", "--no-banner", "--redact",
+            "--config", str(REPO_ROOT / ".gitleaks.toml"),
+            "--report-format", "json", "--report-path", str(report),
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # fmt: skip
+    findings = json.loads(report.read_text()) if report.exists() else []
+    assert proc.returncode == 1, "gitleaks did not flag fake Claude login tokens"
+    assert len(findings) == 3, f"expected 3 findings, got {len(findings)}"
+
+
 def test_no_large_files_tracked() -> None:
     bad = [
         p

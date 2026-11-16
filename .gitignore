@@ -16,6 +16,8 @@ CLAUDE.local.md
 .credentials.json
 *credentials*
 *.token
+.claude.json
+.claude.json.*
 
 # --- Data and outputs: synthetic or downloaded datasets, run outputs, logs, archives, databases.
 #     Anchored with a leading / so package folders like harness/data/ are not ignored.

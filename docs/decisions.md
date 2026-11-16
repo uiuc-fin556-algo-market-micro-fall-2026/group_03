@@ -97,3 +97,14 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   open network until someone remembered to rerun the firewall. Making it part of the container's start command
   means it can't be forgotten. No host install needed. `devcontainer.json` remains the source of truth for settings;
   keep the two in sync when either changes.
+
+### 2026-11-16 — Secret scan also catches Claude login tokens (`.gitleaks.toml`)
+- **Phase:** 0
+- **Decision:** `.gitleaks.toml` extends the built-in rules with `anthropic-any-token`
+  (`sk-ant-<letters><2 digits>-...`), which covers subscription OAuth access/refresh tokens (`sk-ant-oat01-`,
+  `sk-ant-ort01-`) as well as API/admin keys. `.gitignore` also ignores `.claude.json` (account email/org id).
+  `tests/test_repo_hygiene.py` generates fake tokens at run time and fails if gitleaks stops catching them.
+- **Options considered:** rely on the built-in rules; ignore-patterns only.
+- **Reason:** tested: the built-in rules caught none of three fake login tokens. The default LLM backend uses the
+  subscription login, so its tokens are the secret most likely to exist on a dev machine. The rule deliberately
+  does not match the spec's placeholder `sk-ant-test123…`.
