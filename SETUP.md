@@ -39,6 +39,16 @@ cd fin556
 code .
 ```
 
+**Windows + WSL only, once per machine, before cloning:** let git inside WSL use the GitHub login that Windows
+already has (Git Credential Manager, which comes with Git for Windows). In the Ubuntu terminal:
+
+```
+git config --global credential.helper "/mnt/c/Program\ Files/Git/mingw64/bin/git-credential-manager.exe"
+```
+
+Your GitHub token stays in Windows Credential Manager; WSL and the dev container only ask it when git needs to log in.
+Without this, git in WSL (and in a dev container opened from WSL) says `could not read Username for 'https://github.com'`.
+
 **You should see:** git prints `Cloning into 'fin556'...` and finishes without errors, and VS Code opens the folder.
 
 - If git asks you to log in, a browser window opens: log in to GitHub there.
@@ -245,6 +255,12 @@ container. Use the VS Code terminal while the bottom-left says *Dev Container*.
 
 **Apple Silicon vs Intel Macs.** Both work: the image builds natively for your chip (arm64 or amd64). Install the
 Docker Desktop build that matches your Mac. The first build on Apple Silicon may take a little longer.
+
+**WSL: `could not read Username for 'https://github.com'`.** Git in WSL has no GitHub login yet: run the
+`git config --global credential.helper ...` command from step 2, then try again.
+
+**Windows: Reopen in Container fails for a repo inside WSL.** Docker Desktop → Settings → Resources →
+WSL integration → turn on **Ubuntu** → Apply & restart.
 
 **Windows: slow file access or a slow build.** Clone the repo inside WSL 2 (`\\wsl$\Ubuntu\home\<you>\dev\fin556`)
 instead of `C:\...`, and keep it out of OneDrive. Open it with `code .` from the WSL terminal, then *Reopen in Container*.
