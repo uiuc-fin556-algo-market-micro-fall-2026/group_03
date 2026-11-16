@@ -49,3 +49,8 @@ files = ["harness"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+# pyarrow ships no type information; its objects are typed as Any in harness code.
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
