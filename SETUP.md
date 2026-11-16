@@ -1,0 +1,257 @@
+# Setup guide
+
+This gets you from nothing to a working setup, step by step. You don't need to have used dev containers before.
+Everything runs inside a **dev container**: a small Linux machine (in Docker) that has the right Python, tools,
+Claude Code and a locked-down network. Everyone on the team uses the same one, so "works on my machine" problems go away.
+
+It takes about 30–45 minutes the first time, most of it waiting for downloads.
+If a step doesn't show what this guide says you should see, jump to [9. Troubleshooting](#9-troubleshooting).
+
+---
+
+## 1. What you need first
+
+| You need | Where to get it | Check |
+|---|---|---|
+| **Docker Desktop** (Windows / macOS) or Docker Engine (Linux) | Windows: <https://docs.docker.com/desktop/setup/install/windows-install/> · macOS: <https://docs.docker.com/desktop/setup/install/mac-install/> (pick Apple Silicon or Intel to match your Mac) · Linux: <https://docs.docker.com/engine/install/> | Open Docker Desktop and **make sure it's running** (whale icon in the taskbar / menu bar, status "Engine running"). In a terminal, `docker info` prints details instead of an error. |
+| **VS Code** | <https://code.visualstudio.com/> | It opens. |
+| **Dev Containers extension** for VS Code | In VS Code: Extensions (Ctrl+Shift+X / Cmd+Shift+X) → search **Dev Containers** (by Microsoft, id `ms-vscode-remote.remote-containers`) → Install | A green/blue `><` button appears in the bottom-left corner of VS Code. |
+| **git** | Windows: <https://git-scm.com/download/win> · macOS: run `git --version` and accept the prompt to install · Linux: your package manager | `git --version` prints a version. |
+| **A GitHub account with access to the repo** | The repo is **private**. Ask the repo owner (**mnaylor2** on GitHub) to add your GitHub username under *Settings → Collaborators*, then accept the email invite. | You can open <https://github.com/mnaylor2/fin556> in your browser while logged in. |
+| **A Claude account with a subscription** (Pro or Max) | <https://claude.ai> | You can log in at claude.ai. |
+
+An Anthropic **API key is optional**. You only need one if you deliberately use the `api` LLM backend (see step 4).
+
+**Windows users:** Docker Desktop should use the **WSL 2 backend** (Docker Desktop → Settings → General →
+"Use the WSL 2 based engine", on by default). For speed, clone the repo **inside WSL** (step 2) or at least into a
+plain folder like `C:\dev`, **not** inside OneDrive, Dropbox or iCloud — those sync tools fight with git and Docker.
+
+---
+
+## 2. Get the code
+
+Open a terminal (Windows: preferably an **Ubuntu (WSL)** terminal; otherwise Git Bash or PowerShell; macOS/Linux: Terminal) and run:
+
+```
+mkdir -p ~/dev && cd ~/dev
+git clone https://github.com/mnaylor2/fin556.git
+cd fin556
+code .
+```
+
+**You should see:** git prints `Cloning into 'fin556'...` and finishes without errors, and VS Code opens the folder.
+
+- If git asks you to log in, a browser window opens: log in to GitHub there.
+- `Repository not found` means GitHub doesn't think you have access. Check you accepted the collaborator invite and
+  are logged in to git as the right GitHub account (see [Troubleshooting](#9-troubleshooting)).
+- `code: command not found`: open VS Code yourself and use *File → Open Folder…* to open `fin556`.
+
+---
+
+## 3. Open the container
+
+1. Make sure Docker Desktop is **running**.
+2. In VS Code, a popup may say *"Folder contains a Dev Container configuration file. Reopen in Container"* — click
+   **Reopen in Container**. No popup? Press **F1** (or Ctrl+Shift+P / Cmd+Shift+P), type
+   **Dev Containers: Reopen in Container**, press Enter.
+3. Wait. The **first build takes about 5–15 minutes** (it downloads Linux, Python, Node, Claude Code and the project's
+   Python packages). Click *"show log"* in the bottom-right notification if you want to watch. Later starts take seconds.
+
+**How to tell it worked:**
+- The bottom-left corner of VS Code shows **`Dev Container: Research Harness`**.
+- Open a terminal in VS Code (*Terminal → New Terminal*). The prompt shows you're in `/workspace`.
+- The startup log ends with lines like:
+  ```
+  Firewall verification passed - unable to reach https://example.com as expected
+  Firewall verification passed - able to reach https://api.github.com as expected
+  Firewall verification passed - able to reach https://pypi.org as expected
+  ```
+  The container blocks all internet traffic except an allowlist (GitHub, PyPI, Anthropic/Claude, VS Code).
+  That's on purpose: it limits what any code or AI agent in the container can reach.
+
+All commands from here on are typed **in the VS Code terminal inside the container**.
+
+---
+
+## 4. Your private settings (`.env`)
+
+```
+cp .env.example .env
+```
+
+Then open `.env` in VS Code. For now **you can leave every value empty** — the defaults are fine.
+
+| Variable | What it does |
+|---|---|
+| `HARNESS_LLM_BACKEND` | Which LLM the harness uses for real runs: `cli` (default when empty: uses your Claude login), `api` (Anthropic API key) or `fake` (no LLM). Tests always use a fake, whatever this says. |
+| `HARNESS_ANTHROPIC_API_KEY` | Only needed if you set `HARNESS_LLM_BACKEND=api`. Leave empty otherwise. |
+
+In plain words:
+- **`.env` stays on your computer only.** It is listed in `.gitignore`, so git never uploads it.
+- **Never paste anything from `.env` into a chat, issue, PR, commit message or screenshot.** Treat it like a password.
+- `.env.example` is the committed template. It must only ever contain *empty* values (a test checks this).
+- **Never add `ANTHROPIC_API_KEY`** (without the `HARNESS_` prefix) — see step 5.
+
+After editing `.env`, open a new terminal (the container loads `.env` into each new terminal).
+
+---
+
+## 5. Log in to Claude Code
+
+In the container terminal:
+
+```
+claude
+```
+
+Choose **log in with your Claude account** (your Pro/Max subscription — *not* "API key"). A link appears; open it in
+your browser, approve, and paste the code back if asked. Then type `/exit` to leave Claude Code.
+
+What to know:
+- **Everyone logs in with their own Claude account.** Cloning the repo never gives you anyone else's login, and you
+  never share yours: don't copy `~/.claude` folders, don't share tokens.
+- Your login is stored in a **Docker volume on your machine** (`claude-code-config-…`), not in the repo. It survives
+  *Rebuild Container*. A fresh clone on a new machine always asks you to log in.
+- The harness's real LLM runs (later phases) use **this same login** through the `claude` command.
+- **Do not set `ANTHROPIC_API_KEY` anywhere** — not in `.env`, not in your shell profile (`.bashrc`, `.zshrc`),
+  not in Windows environment variables. If it's set, Claude Code uses that key and **bills the API** instead of your
+  subscription. The harness only ever reads `HARNESS_ANTHROPIC_API_KEY`. `make doctor` checks this.
+- Subscriptions have **usage limits**. A long run can hit them and pause until the limit resets; that's expected.
+
+---
+
+## 6. Check everything
+
+```
+make doctor
+```
+
+**You should see** all ✅, for example:
+
+```
+✅ running inside the dev container
+✅ Python 3.12.x
+✅ uv on PATH
+✅ claude logged in as you@example.com (subscription: pro) — check it's you
+✅ .env exists
+✅ HARNESS_LLM_BACKEND is valid (empty → cli)
+✅ HARNESS_ANTHROPIC_API_KEY: not set (fine unless backend=api)
+✅ ANTHROPIC_API_KEY is not set (good: Claude uses your subscription)
+✅ pre-commit hook installed
+✅ firewall active (example.com blocked, pypi.org reachable)
+✅ no git-ignored files are tracked
+
+All checks passed.
+```
+
+**Check the `claude logged in as …` line shows *your* account.** Any ❌ line has a `fix:` hint under it.
+`make doctor` never prints a key's value, only "set" / "not set".
+
+Then:
+
+```
+make check
+```
+
+This runs the linter, the type checker, the tests, the secret scanner and the large-file guard.
+**You should see** ruff report no problems (`All checks passed!` and `N files already formatted`), mypy say
+`Success: no issues found`, pytest end with `N passed`, and every pre-commit hook say `Passed`, followed by gitleaks
+reporting `no leaks found`. The command exits without an error.
+
+You're set up. 🎉
+
+---
+
+## 7. Daily workflow
+
+1. **Pull** the latest: `git checkout main && git pull`.
+2. **Open the container** (VS Code usually reopens it automatically; otherwise *Reopen in Container*).
+3. **Make a branch** for your work, named after the phase step: `git checkout -b phase-1a-models`.
+4. **Work one phase at a time with Claude Code.** Start `claude` in the container terminal. It reads `CLAUDE.md`
+   (project rules) automatically. The current phase spec is in `docs/phases/`; Claude proposes a plan first and
+   waits for your OK.
+5. **Run `make check`** before every commit. Fix anything it reports.
+6. **Commit by file name** — never `git add .` or `git add -A` blindly:
+   ```
+   git status                     # look at what changed
+   git add harness/core/models.py tests/core/test_models.py
+   git commit -m "Add core object models with versioning base"
+   ```
+   The pre-commit hook scans the commit for secrets and files over 500 KB and blocks it if it finds any.
+   Commit **inside the container**: the hook is installed there, so commits from a terminal outside the container fail.
+7. **Push and open a pull request**: `git push -u origin phase-1a-models`, then open a PR on GitHub.
+   **A teammate reviews it** before it's merged into `main`.
+
+If you add a new setting, env var, tool or setup step, update this file in the same commit.
+
+---
+
+## 8. What never goes in git
+
+| Stays local only | Where it lives |
+|---|---|
+| API keys, tokens, passwords | `.env` (copied from the committed `.env.example`, which has empty values) |
+| Personal Claude Code settings and notes | `.claude/settings.local.json`, `CLAUDE.local.md`, `~/.claude` (container volume) |
+| Any dataset: synthetic output, downloaded real market / price / news data | `data/` |
+| Run outputs, LLM transcripts, logs, archives, SQLite files | `runs/`, `logs/`, `archive/`, `*.db`, `*.sqlite` |
+| Editor / OS clutter | `.vscode/settings.json` (personal), `.DS_Store`, etc. |
+
+All of these are in `.gitignore`, and `make check` fails if any of them is tracked. The only data in git is the
+small synthetic test fixture under `tests/fixtures/`. Real recorded data never goes in git, not even a small sample
+(it may have licensing limits).
+
+Personal tweaks to Claude Code permissions go in `.claude/settings.local.json` (ignored), not in the shared
+`.claude/settings.json`.
+
+**If you accidentally committed a secret** (even if you haven't pushed):
+1. **Tell the team** right away.
+2. **Revoke the key immediately** (e.g. Anthropic Console → API keys → delete it) and make a new one.
+   Assume it is compromised the moment it was committed.
+3. Then remove it from git history (ask a teammate for help; tools like `git filter-repo`). **Deleting the file in a
+   new commit is not enough** — the old commit still contains it.
+
+---
+
+## 9. Troubleshooting
+
+**Docker isn't running** — `Cannot connect to the Docker daemon`, `error during connect`, or *Reopen in Container*
+fails immediately. Start Docker Desktop and wait until it says "Engine running", then try again.
+
+**Build fails at the firewall step** (`postStartCommand`, `iptables` errors, `Operation not permitted`).
+The container needs the `NET_ADMIN` / `NET_RAW` capabilities, which `devcontainer.json` requests. Make sure Docker
+Desktop is up to date and (Windows) uses the WSL 2 engine. Then F1 → **Dev Containers: Rebuild Container**.
+If it says `Failed to resolve <domain>`, your network or DNS was down during startup: check your internet and rebuild.
+
+**`pypi.org` stops working after hours** (`uv sync` or `make install` hangs or fails, doctor says pypi.org not reachable).
+The firewall looks up the allowed sites' addresses when the container starts, and big sites change addresses.
+Rerun it: `sudo /usr/local/bin/init-firewall.sh`. If `uv sync` is blocked for a *new* site, that site isn't on the
+allowlist — ask the team before adding it to `.devcontainer/init-firewall.sh` (we don't loosen the firewall casually).
+
+**`claude` asks you to log in again.** This happens if the Docker volume was deleted (e.g. "remove volumes", Docker
+reset). Just log in again (step 5). A normal *Rebuild Container* keeps your login.
+
+**`make doctor` shows the wrong Claude account.** Run `claude auth logout`, then `claude` and log in as yourself.
+
+**`git clone` says `Repository not found`.** The repo is private. Either you haven't accepted the collaborator invite
+yet, or your computer is logged in to GitHub as a different account. On Windows: *Credential Manager → Windows
+Credentials →* remove `git:https://github.com`, then clone again and log in as the right account.
+On macOS: Keychain Access → search `github.com` → delete, then clone again.
+
+**`git commit` outside the container fails with `pre-commit not found` / `No such file`.** The hook is installed inside
+the container. Commit from the VS Code terminal inside the container.
+
+**`uv: command not found` / `make: command not found`.** You're in a terminal on your own computer, not in the
+container. Use the VS Code terminal while the bottom-left says *Dev Container*.
+
+**Apple Silicon vs Intel Macs.** Both work: the image builds natively for your chip (arm64 or amd64). Install the
+Docker Desktop build that matches your Mac. The first build on Apple Silicon may take a little longer.
+
+**Windows: slow file access or a slow build.** Clone the repo inside WSL 2 (`\\wsl$\Ubuntu\home\<you>\dev\fin556`)
+instead of `C:\...`, and keep it out of OneDrive. Open it with `code .` from the WSL terminal, then *Reopen in Container*.
+
+**Windows: `\r` errors** like `bash\r: No such file or directory`. A file got Windows line endings. The repo's
+`.gitattributes` prevents this on fresh clones; to fix an existing clone run `git add --renormalize . && git status`
+in the container and ask the team.
+
+**Anything else:** run `make doctor`, copy the output (it contains no secrets — but double-check before posting),
+and ask the team.
