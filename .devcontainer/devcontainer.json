@@ -1,0 +1,73 @@
+// Adapted from Anthropic's reference Claude Code dev container. See SETUP.md for how to use it.
+// Never add ANTHROPIC_API_KEY (or any secret) here: this file is committed. Secrets go in .env,
+// which every container shell loads (.devcontainer/load-env.sh).
+{
+  "name": "Research Harness",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": {
+      "TZ": "UTC",
+      "CLAUDE_CODE_VERSION": "latest",
+      "GIT_DELTA_VERSION": "0.18.2",
+      "ZSH_IN_DOCKER_VERSION": "1.2.0",
+      "GITLEAKS_VERSION": "8.30.1"
+    }
+  },
+  // The firewall (init-firewall.sh) needs these capabilities.
+  "runArgs": [
+    "--cap-add=NET_ADMIN",
+    "--cap-add=NET_RAW"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff",
+        "ms-toolsai.jupyter",
+        "eamodio.gitlens"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/home/node/.venv/bin/python",
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true,
+          "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+          }
+        },
+        "terminal.integrated.defaultProfile.linux": "zsh",
+        "terminal.integrated.profiles.linux": {
+          "bash": {
+            "path": "bash",
+            "icon": "terminal-bash"
+          },
+          "zsh": {
+            "path": "zsh"
+          }
+        }
+      }
+    }
+  },
+  "remoteUser": "node",
+  // Named volumes, one set per machine and container. The Claude login lives in claude-code-config-*,
+  // so it survives rebuilds and never touches the repo. Never replace it with a bind mount of a shared folder.
+  "mounts": [
+    "source=claude-code-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=harness-uv-cache-${devcontainerId},target=/home/node/.cache/uv,type=volume"
+  ],
+  "containerEnv": {
+    "NODE_OPTIONS": "--max-old-space-size=4096",
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "POWERLEVEL9K_DISABLE_GITSTATUS": "true"
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",
+  "workspaceFolder": "/workspace",
+  // Runs once when the container is created (before the firewall starts): install deps and the git hook.
+  "postCreateCommand": "git config --global --add safe.directory /workspace && make install",
+  // Runs on every start: lock down outbound network.
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
+  "waitFor": "postStartCommand"
+}

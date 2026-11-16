@@ -43,3 +43,32 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Options considered:** narrower patterns that skip `.env.example`.
 - **Reason:** Claude Code deny rules have no exceptions, so Claude Code cannot read or edit `.env.example`.
   This is the safe side; a human edits `.env.example` when a new variable is added (and updates SETUP.md).
+
+### 2026-11-16 — Dev container: Node 22 base, uv-managed Python 3.12, virtualenv outside the repo
+- **Phase:** 0
+- **Decision:** base image `node:22-bookworm` (reference uses `node:20`); Python 3.12 installed by `uv python install`
+  at build time; `UV_PYTHON_DOWNLOADS=never` at runtime; the virtualenv is `/home/node/.venv`
+  (`UV_PROJECT_ENVIRONMENT`), not `./.venv`. uv 0.13.6 and gitleaks 8.30.1 are pinned.
+- **Options considered:** `mcr.microsoft.com/devcontainers/python:3.12` + Claude Code feature; reference Dockerfile + uv.
+- **Reason:** stays closest to Anthropic's reference (firewall, sudoers, volumes) while adding Python. Node 20 is
+  end-of-life. Installing Python at build time means the firewall never has to allow interpreter downloads.
+  A venv on the bind mount is slow on Windows/macOS and gets synced by OneDrive/iCloud; inside the container it is fast
+  and is rebuilt by `make install`.
+
+### 2026-11-16 — Firewall additions to the reference allowlist
+- **Phase:** 0
+- **Decision:** add `pypi.org`, `files.pythonhosted.org` (required) and the Claude login domains `claude.ai`,
+  `console.anthropic.com`, `platform.claude.com`, `statsig.anthropic.com` (optional: a resolve failure is a warning).
+  Block IPv6 outbound when ip6tables is usable. Self-check also verifies `pypi.org` is reachable.
+  Kalshi / Polymarket / price-vendor domains are present but commented out until the real-data phase.
+- **Options considered:** reference list only; wildcard CDN ranges.
+- **Reason:** the default LLM backend is the `claude` CLI on a subscription login, which refreshes tokens via the
+  claude.ai / console domains. The reference script only filters IPv4, so IPv6 would bypass it.
+  Note: CDN IPs are resolved once at container start; if PyPI starts failing hours later, rerun the firewall (SETUP.md).
+
+### 2026-11-16 — `.env` is loaded by the container shell, not by Docker
+- **Phase:** 0
+- **Decision:** `.devcontainer/load-env.sh` is sourced by `.bashrc`/`.zshrc` and exports `/workspace/.env` if present.
+- **Options considered:** `runArgs: ["--env-file", ".env"]`; `initializeCommand` that creates an empty `.env`.
+- **Reason:** `--env-file` makes the container fail to start when `.env` doesn't exist yet, and creating `.env`
+  automatically hides whether someone has set it up. The harness code still loads `.env` itself via python-dotenv.
