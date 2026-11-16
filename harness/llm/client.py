@@ -8,10 +8,14 @@ back; it never knows which backend answered. Backends:
   in headless mode on the user's Claude subscription.
 - ``ClaudeAPIClient`` (:mod:`harness.llm.claude_api`): optional, the Anthropic API, keyed by
   ``HARNESS_ANTHROPIC_API_KEY`` only.
+
+:func:`get_llm_client` picks one from ``HARNESS_LLM_BACKEND`` (``cli`` when empty or unset,
+``api`` or ``fake``).
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Literal, Protocol, Self, runtime_checkable
 
@@ -19,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_MAX_TOKENS = 16_000
+BACKENDS = ("cli", "api", "fake")
 
 
 class _Frozen(BaseModel):
@@ -230,3 +235,32 @@ class FakeLLM:
         )
         check_tool_calls(resp.tool_calls, request.tools)
         return resp
+
+
+# ------------------------------------------------------------------ choosing a backend
+
+
+def get_llm_client(env: Mapping[str, str] | None = None) -> LLMClient:
+    """The backend named by ``HARNESS_LLM_BACKEND`` (``cli`` when empty or unset).
+
+    ``env`` defaults to the process environment after loading ``.env`` with python-dotenv
+    (existing environment variables win). ``fake`` returns a :class:`FakeLLM` with an empty script,
+    which fails on its first call: real runs never get fake answers by accident.
+    """
+    if env is None:
+        from dotenv import find_dotenv, load_dotenv
+
+        load_dotenv(find_dotenv(usecwd=True), override=False)
+        env = os.environ
+    backend = env.get("HARNESS_LLM_BACKEND", "").strip().lower() or "cli"
+    if backend == "cli":
+        from harness.llm.claude_cli import ClaudeCLIClient
+
+        return ClaudeCLIClient.from_env(env)
+    if backend == "api":
+        from harness.llm.claude_api import ClaudeAPIClient
+
+        return ClaudeAPIClient.from_env(env)
+    if backend == "fake":
+        return FakeLLM([])
+    raise ValueError(f"HARNESS_LLM_BACKEND must be one of {', '.join(BACKENDS)} (or empty)")
