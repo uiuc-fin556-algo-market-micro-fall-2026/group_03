@@ -44,5 +44,11 @@ research:
   min_target_score: 0.5      # target discovery: proposed targets below this are dropped
   horizon_days: 1            # one horizon for every estimate in the run
   # venue_of_record: VENUE_A # unset: first venue alphabetically (open question 16.1)
+  keep_recent_results: 3     # tool-result turns sent in full; older ones as short digests
+  role_token_shares:         # share of max_tokens_per_run per role kind, split over its instances
+    planner: 0.05
+    stance_researcher: 0.35
+    impact_analyst: 0.50
+    reporter: 0.05
 
 domain_tags: [us_politics, midterms_2026, synthetic]

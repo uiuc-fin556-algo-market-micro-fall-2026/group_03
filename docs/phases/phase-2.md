@@ -115,6 +115,19 @@ The only way agents touch data (CLAUDE.md rule 1).
 
 ---
 
+## 2e. Token growth (added after the first manual run)
+
+The first manual run stopped on the token cap before any analyst started (see the Phase 2 summary). Changes,
+based only on that run's budget and tool logs:
+
+- [x] Old tool results are shortened to code-written digests; only the last `keep_recent_results` are sent in full.
+- [x] Smaller tool results: search snippets 120 chars, default 5 results (max 20), result cap 4000 chars.
+- [x] Per-role token budget: `research.role_token_shares`, split over each kind's instances; status
+      `role_budget_exhausted`; a runtime "save your work" note near a cap.
+- [x] Stance researchers save their profile after each topic.
+- [x] Fuller tool log: `tool_calls` keep the result the model saw; `llm_calls` keep `attempts`.
+- [ ] Rerun with `--max-tokens 1000000 --max-llm-calls 150`; estimates compared with truth in the summary.
+
 ## Tests (all with `FakeLLM`)
 
 - **Scripted end-to-end run:** a `FakeLLM` script (in `tests/fixtures/scripts/`) drives every role through a

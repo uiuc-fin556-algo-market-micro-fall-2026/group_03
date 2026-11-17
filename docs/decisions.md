@@ -731,3 +731,35 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   sealed from every adapter, tool, agent and prompt (CLAUDE.md rule 3). Set by the user.
 - **Reason:** the observations need a comparison with the planted answers, and the evaluation must not
   leak into the system it evaluates.
+
+### 2026-11-17 — Session 2e: token growth
+- **Phase:** 2 (session 2e, asked for by the user after the first manual run)
+- **Evidence** (`run_20261117T014750Z_f64d6d`: budget and tool logs only, never truth):
+  - about 5k input tokens of fixed cost per call (system prompt plus tool schemas);
+  - every search result kept in the history and resent on each later step, so a researcher's input grew
+    to about 15k per call;
+  - news queries returned 11–25k chars and 6 of 8 were truncated at 8000;
+  - snippets of 300 chars nearly repeated 300–500 char documents;
+  - researchers used 41 of 46 calls, and no analyst started;
+  - one researcher hit the step cap without saving a stance;
+  - two CLI retries were invisible in the log.
+- **Decision:**
+  - **History:** older tool-results turns are replaced by a digest written by code (approved: no LLM
+    summary). It keeps call ids, tools, ok/error code and message, ids, titles cut to 60 chars, statuses
+    and tickers; it drops document text, snippets, quotes and rationales. The digest is delimited and
+    escaped like any tool result. The last `research.keep_recent_results` (default 3) stay in full, and
+    runtime notes are kept in both forms.
+  - **Result sizes:** search snippet 120 chars, default 5 results (max 20), registry result cap 4000
+    chars (placeholders, approved).
+  - **Per-role budget:**
+    - `research.role_token_shares` gives planner 0.05, stance researchers 0.35, impact analysts 0.50 and
+      the reporter 0.05, which must add up to at most 1; the rest is slack for calls already in flight.
+    - An instance's cap is its kind's share × `max_tokens_per_run`, divided by the number of instances
+      of that kind, worked out when the pass starts.
+    - The runner checks the role's own tokens before each call and stops with `role_budget_exhausted`.
+  - **Save note:** once, when two steps or less than 15% of the role's token cap are left, the runner
+    adds a fixed runtime note asking the role to save its work and finish.
+  - **Incremental saves:** the stance-researcher prompt says to update the profile after each topic.
+  - **Logs:** `tool_calls.result` and `truncated` hold exactly what the model saw; `llm_calls.attempts`
+    comes from the backend's `raw`.
+- **Reason:** the run budget was spent on resent history, and the roles that produce numbers never ran.

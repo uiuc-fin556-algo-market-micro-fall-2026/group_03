@@ -264,6 +264,11 @@ then `report check: ok`. If the check fails, the problems are listed, both repor
 command exits with status 1. To try the plumbing without any LLM call, put `HARNESS_LLM_BACKEND=fake` in front:
 every role then stops at once and the report shows everything as pending.
 
+How a run spends its budget is set in the scenario's `research:` section: `role_token_shares` splits
+`max_tokens_per_run` between the planner, the stance researchers, the impact analysts and the reporter (so a later
+role always gets some budget), and `keep_recent_results` sets how many recent tool results each role sees in full
+(older ones are shortened). The scenario YAML files in `scenarios/` explain each setting in a comment.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---
