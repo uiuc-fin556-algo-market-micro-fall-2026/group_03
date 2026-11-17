@@ -18,6 +18,7 @@ from harness.core.models import (
     Stance,
     VersionedModel,
 )
+from harness.store import LLMCallRecord, RunRecord, ToolCallRecord
 
 SCENARIO_ID = "scn_test"
 T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -117,3 +118,47 @@ def make_estimate(version: int = 1, created_at: datetime = T0, **kw: object) -> 
         method="analyst",
     )
     return ImpactEstimate.model_validate(base | kw)
+
+
+def sample_tool_call(**kw: object) -> ToolCallRecord:
+    base: dict[str, object] = dict(
+        run_id="run_1",
+        role="stance_researcher",
+        tool="news_feed_query",
+        args={"query": "t1", "limit": 5},
+        result_summary="3 documents",
+        as_of=T0,
+        latency_ms=12.5,
+        ok=True,
+        error=None,
+        created_at=T0,
+    )
+    return ToolCallRecord.model_validate(base | kw)
+
+
+def sample_llm_call(**kw: object) -> LLMCallRecord:
+    base: dict[str, object] = dict(
+        run_id="run_1",
+        role="planner",
+        backend="fake",
+        model="fake-model",
+        tokens_in=1200,
+        tokens_out=300,
+        latency_ms=850.0,
+        ok=True,
+        error=None,
+        created_at=T0,
+    )
+    return LLMCallRecord.model_validate(base | kw)
+
+
+def sample_run(**kw: object) -> RunRecord:
+    base: dict[str, object] = dict(
+        run_id="run_1",
+        scenario_id=SCENARIO_ID,
+        dataset_manifest={"dataset_id": "mini", "schema_version": "1.0", "seed": 7},
+        git_commit="0123456789abcdef0123456789abcdef01234567",
+        config_hash="a" * 64,
+        created_at=T0,
+    )
+    return RunRecord.model_validate(base | kw)

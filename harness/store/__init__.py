@@ -9,10 +9,15 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
+from harness.store.logs import CallLog, LLMCallRecord, RunRecord, ToolCallRecord
 from harness.store.objects import ObjectStore, StoreError, StoreView, VersionConflictError
 from harness.store.schema import Database
 
 __all__ = [
+    "CallLog",
+    "LLMCallRecord",
+    "RunRecord",
+    "ToolCallRecord",
     "ObjectStore",
     "RunStore",
     "StoreError",
@@ -22,11 +27,12 @@ __all__ = [
 
 
 class RunStore:
-    """Everything one run stores, in one file: the versioned core objects (``objects``)."""
+    """Everything one run stores in one file: core objects (``objects``), call logs (``logs``)."""
 
     def __init__(self, db: Database, scenario_id: str) -> None:
         self.db = db
         self.objects = ObjectStore(db, scenario_id)
+        self.logs = CallLog(db)
 
     @classmethod
     def open(cls, path: Path, *, scenario_id: str) -> RunStore:

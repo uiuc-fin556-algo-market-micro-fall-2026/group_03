@@ -6,16 +6,23 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from store_samples import SCENARIO_ID, sample_objects
+from store_samples import (
+    SCENARIO_ID,
+    sample_llm_call,
+    sample_objects,
+    sample_run,
+    sample_tool_call,
+)
 
 from harness.store import RunStore
-from harness.store.schema import ALL_TABLES
+from harness.store.schema import ALL_TABLES, LOG_TABLES, OBJECT_TABLES
 
 FORBIDDEN_API = {"update", "delete", "remove", "replace", "upsert", "save", "patch"}
 
 
 def test_api_has_no_update_or_delete(run_store: RunStore) -> None:
-    for obj in (run_store.objects, run_store.objects.as_of(sample_objects()[0].created_at)):
+    views = (run_store.objects, run_store.objects.as_of(sample_objects()[0].created_at))
+    for obj in (*views, run_store.logs):
         names = {n for n in dir(obj) if not n.startswith("_")}
         assert not names & FORBIDDEN_API, names & FORBIDDEN_API
 
@@ -26,6 +33,9 @@ def filled_db(tmp_path: Path) -> Path:
     with RunStore.open(path, scenario_id=SCENARIO_ID) as store:
         for obj in sample_objects():
             store.objects.put(obj)
+        store.logs.log_tool_call(sample_tool_call())
+        store.logs.log_llm_call(sample_llm_call())
+        store.logs.record_run(sample_run())
     return path
 
 
@@ -39,6 +49,7 @@ def _raw(path: Path) -> sqlite3.Connection:
 @pytest.mark.parametrize("table", ALL_TABLES)
 def test_raw_update_is_refused(filled_db: Path, table: str) -> None:
     conn = _raw(filled_db)
+    assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] > 0
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
         conn.execute(f"UPDATE {table} SET created_at = created_at")
     conn.close()
@@ -47,11 +58,10 @@ def test_raw_update_is_refused(filled_db: Path, table: str) -> None:
 @pytest.mark.parametrize("table", ALL_TABLES)
 def test_raw_delete_is_refused(filled_db: Path, table: str) -> None:
     conn = _raw(filled_db)
-    # A DELETE on an empty table touches no row, so no trigger fires; the tables with rows prove it.
     count_before = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-    if count_before:
-        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-            conn.execute(f"DELETE FROM {table}")
+    assert count_before > 0  # an empty table would fire no trigger and prove nothing
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        conn.execute(f"DELETE FROM {table}")
     assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == count_before
     conn.close()
 
@@ -74,3 +84,8 @@ def test_store_connection_refuses_replace_too(run_store: RunStore) -> None:
     marks = ", ".join("?" for _ in row)
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
         conn.execute(f"INSERT OR REPLACE INTO claims VALUES ({marks})", row)
+
+
+def test_all_tables_covers_objects_and_logs() -> None:
+    assert set(LOG_TABLES) == {"tool_calls", "llm_calls", "runs"}
+    assert set(ALL_TABLES) == set(OBJECT_TABLES) | set(LOG_TABLES)

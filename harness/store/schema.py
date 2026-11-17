@@ -105,7 +105,16 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
 SPEC_BY_MODEL: dict[type[VersionedModel], TableSpec] = {s.model: s for s in OBJECT_SPECS}
 SPEC_BY_PREFIX: dict[str, TableSpec] = {s.model.ID_PREFIX: s for s in OBJECT_SPECS}
 OBJECT_TABLES: tuple[str, ...] = tuple(s.table for s in OBJECT_SPECS)
-ALL_TABLES: tuple[str, ...] = OBJECT_TABLES
+
+# Call logs (phase-2.md §2a). Each row: indexed columns plus the validated record JSON (``body``).
+# ``seq`` is the insertion order, assigned inside the write transaction (ties on created_at are
+# common under a replay clock). Record ids are random; log rows are not core objects.
+LOG_COLUMNS: dict[str, tuple[str, ...]] = {
+    "tool_calls": ("run_id", "created_at", "role", "tool", "ok"),
+    "llm_calls": ("run_id", "created_at", "role", "backend", "ok"),
+}
+LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs")
+ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
 
 def _object_ddl(spec: TableSpec) -> list[str]:
@@ -155,11 +164,36 @@ BEGIN SELECT RAISE(ABORT, 'append-only table {table}: rows cannot be deleted'); 
 # ---------------------------------------------------------------- end of SQLite dialect
 
 
+def _log_ddl() -> list[str]:
+    stmts: list[str] = []
+    for table, cols in LOG_COLUMNS.items():
+        col_ddl = "".join(f",\n    {c} {'INTEGER' if c == 'ok' else 'TEXT'} NOT NULL" for c in cols)
+        stmts.append(
+            f"""CREATE TABLE IF NOT EXISTS {table} (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE{col_ddl},
+    body TEXT NOT NULL
+)"""
+        )
+        stmts.append(f"CREATE INDEX IF NOT EXISTS {table}_run_id ON {table} (run_id)")
+    stmts.append(
+        """CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    scenario_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    body TEXT NOT NULL
+)"""
+    )
+    return stmts
+
+
 def all_ddl() -> list[str]:
     stmts: list[str] = []
     for spec in OBJECT_SPECS:
         stmts += _object_ddl(spec)
-        stmts += _append_only_ddl(spec.table)
+    stmts += _log_ddl()
+    for table in ALL_TABLES:
+        stmts += _append_only_ddl(table)
     return stmts
 
 

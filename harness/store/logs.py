@@ -1,0 +1,166 @@
+"""Append-only call logs of a run: tool calls, LLM calls, and the run record itself.
+
+Tables (phase-2.md §2a):
+
+- ``tool_calls``: role, tool, args, result summary, as_of, latency, ok/error
+- ``llm_calls``: role, backend, tokens in/out, latency, error
+- ``runs``: run_id, scenario, dataset manifest, git commit, config hash
+
+Each record also carries ``run_id`` and ``created_at`` (from the run's clock). Prompts and
+replies are not stored here. The store records what it is given; computing the git commit or
+config hash is the caller's job.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Annotated, Any, ClassVar, Self
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from harness.core.models import NonBlankStr
+from harness.core.timeutils import UtcDatetime
+from harness.store.objects import StoreError
+from harness.store.schema import LOG_COLUMNS, Database, ts
+
+NonNegInt = Annotated[int, Field(ge=0)]
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class _CallRecord(_Record):
+    ID_PREFIX: ClassVar[str] = ""
+
+    id: str
+    run_id: NonBlankStr
+    role: NonBlankStr
+    latency_ms: float = Field(ge=0.0)
+    ok: bool
+    error: str | None = None
+    created_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _check_id_and_error(self) -> Self:
+        if not self.id.startswith(self.ID_PREFIX):
+            raise ValueError(f"id must start with {self.ID_PREFIX!r}")
+        if self.ok and self.error is not None:
+            raise ValueError("error must be empty when ok is true")
+        if not self.ok and not (self.error and self.error.strip()):
+            raise ValueError("error is required when ok is false")
+        return self
+
+
+class ToolCallRecord(_CallRecord):
+    """One tool call made by a role."""
+
+    ID_PREFIX: ClassVar[str] = "tcl_"
+
+    # ASSUMPTION: log rows get random ids; they are records, not versioned core objects.
+    id: str = Field(default_factory=lambda: f"tcl_{uuid4().hex}")
+
+    tool: NonBlankStr
+    args: dict[str, Any] = Field(default_factory=dict)
+    result_summary: str
+    as_of: UtcDatetime
+
+
+class LLMCallRecord(_CallRecord):
+    """One LLM call made for a role. Token counts are ``None`` when the backend reports none."""
+
+    ID_PREFIX: ClassVar[str] = "llc_"
+
+    id: str = Field(default_factory=lambda: f"llc_{uuid4().hex}")
+
+    backend: NonBlankStr
+    model: str | None = None
+    tokens_in: NonNegInt | None = None
+    tokens_out: NonNegInt | None = None
+
+
+class RunRecord(_Record):
+    """What a run ran on: scenario, dataset manifest, code version and config hash."""
+
+    run_id: NonBlankStr
+    scenario_id: NonBlankStr
+    dataset_manifest: dict[str, Any]
+    git_commit: str | None = None  # None when the run is not inside a git checkout
+    config_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]  # sha256 hex
+    created_at: UtcDatetime
+
+
+class CallLog:
+    """Write and read the call logs of one store file. Append-only: no update, no delete."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def _append(self, table: str, rec: _CallRecord) -> None:
+        cols = LOG_COLUMNS[table]
+        dumped = rec.model_dump()
+        values = [
+            ts(dumped[c]) if c == "created_at" else int(dumped[c]) if c == "ok" else dumped[c]
+            for c in cols
+        ]
+        names = ", ".join(("id", "seq", *cols, "body"))
+        marks = ", ".join("?" for _ in range(len(cols) + 3))
+        with self._db.write() as conn:
+            seq = conn.execute(f"SELECT COALESCE(MAX(seq), 0) + 1 FROM {table}").fetchone()[0]
+            try:
+                conn.execute(
+                    f"INSERT INTO {table} ({names}) VALUES ({marks})",
+                    (rec.id, seq, *values, rec.model_dump_json()),
+                )
+            except sqlite3.IntegrityError:
+                raise StoreError(f"{table}: id {rec.id} already logged") from None
+
+    def _read(self, table: str, filters: dict[str, Any]) -> list[str]:
+        where, params = ["1 = 1"], []
+        for name, value in sorted(filters.items()):
+            if value is not None:
+                where.append(f"{name} = ?")
+                params.append(int(value) if isinstance(value, bool) else value)
+        sql = f"SELECT body FROM {table} WHERE {' AND '.join(where)} ORDER BY seq"
+        return [row[0] for row in self._db.read(sql, tuple(params))]
+
+    def log_tool_call(self, rec: ToolCallRecord) -> None:
+        self._append("tool_calls", rec)
+
+    def log_llm_call(self, rec: LLMCallRecord) -> None:
+        self._append("llm_calls", rec)
+
+    def tool_calls(
+        self,
+        *,
+        run_id: str | None = None,
+        role: str | None = None,
+        tool: str | None = None,
+        ok: bool | None = None,
+    ) -> list[ToolCallRecord]:
+        """Logged tool calls matching every given filter, in insertion order."""
+        filters = {"run_id": run_id, "role": role, "tool": tool, "ok": ok}
+        return [ToolCallRecord.model_validate_json(b) for b in self._read("tool_calls", filters)]
+
+    def llm_calls(
+        self, *, run_id: str | None = None, role: str | None = None, ok: bool | None = None
+    ) -> list[LLMCallRecord]:
+        """Logged LLM calls matching every given filter, in insertion order."""
+        filters = {"run_id": run_id, "role": role, "ok": ok}
+        return [LLMCallRecord.model_validate_json(b) for b in self._read("llm_calls", filters)]
+
+    def record_run(self, rec: RunRecord) -> None:
+        """Write the run record. A run is recorded once; a second record for it raises."""
+        with self._db.write() as conn:
+            try:
+                conn.execute(
+                    "INSERT INTO runs (run_id, scenario_id, created_at, body) VALUES (?, ?, ?, ?)",
+                    (rec.run_id, rec.scenario_id, ts(rec.created_at), rec.model_dump_json()),
+                )
+            except sqlite3.IntegrityError:
+                raise StoreError(f"run {rec.run_id} already recorded") from None
+
+    def run(self, run_id: str) -> RunRecord | None:
+        rows = self._db.read("SELECT body FROM runs WHERE run_id = ?", (run_id,))
+        return RunRecord.model_validate_json(rows[0][0]) if rows else None
