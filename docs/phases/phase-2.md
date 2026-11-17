@@ -139,7 +139,7 @@ the code-level source rule), Bayesian combination, Monte Carlo, frontend, real d
 
 ## Acceptance checklist
 - [ ] Store is append-only with working `as_of` reads; all call logs written.
-- [ ] Tool layer enforces `as_of`, permissions and the claim source rule in code, with tests.
+- [x] Tool layer enforces `as_of`, permissions and the claim source rule in code, with tests.
 - [ ] Planner, stance researcher, impact analyst and reporter run through the one generic runner.
 - [ ] Target discovery works on the discovery scenario and the report gives the honest counts.
 - [ ] `make run-static` produces `report.md` and `report.json`; the report check passes.
