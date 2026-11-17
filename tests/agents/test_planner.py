@@ -184,3 +184,53 @@ def test_run_planner_without_a_plan_still_returns(tmp_path: Path, run_store: Run
     ctx = make_context(run_store, agent_id="planner#1")
     result, out = run_planner(cfg, s, llm=llm, registry=default_registry(), ctx=ctx)
     assert result.status == "done" and out.plan is None
+
+
+# ------------------------------------------------------------------ re-running (phase 3c)
+
+
+def test_apply_plan_can_run_again_and_keeps_existing_profiles(
+    tmp_path: Path, run_store: RunStore
+) -> None:
+    """A user edit re-runs the planner: existing profiles stay as they are, new ones are added."""
+    cfg, s = prepared(tmp_path, run_store)
+    first = apply_plan(plan_in(), cfg, s, data=DATA, store=run_store.objects, as_of=AS_OF)
+    assert first.new_actor_ids == ["act_ACT_SENATE_R", "act_ACT_SENATE_D"]
+    r = run_store.objects.get("act_ACT_SENATE_R")
+    assert isinstance(r, ActorProfile)
+    edited = r.next_version(created_at=AS_OF, name="kept by the researcher")
+    run_store.objects.put(edited)
+    later = plan_in(
+        actors=[*PLAN["actors"], {"entity_id": "ACT_HOUSE_D", "why": "new"}],  # type: ignore[misc]
+    )
+    again = apply_plan(later, cfg, s, data=DATA, store=run_store.objects, as_of=AS_OF)
+    assert again.new_actor_ids == ["act_ACT_HOUSE_D"]
+    assert [a.id for a in again.actor_profiles] == [
+        "act_ACT_SENATE_R",
+        "act_ACT_SENATE_D",
+        "act_ACT_HOUSE_D",
+    ]
+    assert again.actor_profiles[0] == edited  # the stored version, not a fresh v1
+    assert len(run_store.objects.history("act_ACT_SENATE_R")) == 2
+
+
+def test_discovery_can_run_again_without_rewriting_targets(
+    tmp_path: Path, run_store: RunStore
+) -> None:
+    cfg, s = prepared(tmp_path, run_store, targets=[])
+    plan = plan_in(proposed_targets=PROPOSED)
+    apply_plan(plan, cfg, s, data=DATA, store=run_store.objects, as_of=AS_OF)
+    again = apply_plan(plan, cfg, s, data=DATA, store=run_store.objects, as_of=AS_OF)
+    assert [t.ticker for t in again.targets] == ["SYN_ENRG", "SYN_XXUT"]
+    assert all(len(run_store.objects.history(t.id)) == 1 for t in again.targets)
+
+
+def test_run_planner_passes_orchestrator_notes(tmp_path: Path, run_store: RunStore) -> None:
+    cfg, s = prepared(tmp_path, run_store)
+    llm = FakeLLM([reply(("submit_plan", PLAN)), done("planned")])
+    ctx = make_context(run_store, agent_id="planner#2")
+    note = "User edit: also study <the governor>."
+    run_planner(cfg, s, llm=llm, registry=default_registry(), ctx=ctx, notes=[note])
+    system = llm.calls[0].system
+    assert "<orchestrator_notes>" in system and "\\u003cthe governor>" in system
+    assert "<the governor>" not in system  # quoted as data, never raw markup

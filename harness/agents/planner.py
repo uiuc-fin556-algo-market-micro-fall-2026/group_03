@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from harness.agents import prompts
+from harness.agents.roles import notes_block
 from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_role
 from harness.agents.setup import SetupResult, build_target, has_prices, scenario_block
 from harness.core.models import ActorProfile, ImpactTarget
@@ -56,6 +58,8 @@ class PlanOutcome:
     targets: list[ImpactTarget]  # what the analysts study: configured, or kept by discovery
     discovery: DiscoveryCounts | None
     notes: list[str] = field(default_factory=list)
+    # Profiles this call created; a re-run (phase 3, user edit) keeps existing ones as they are.
+    new_actor_ids: list[str] = field(default_factory=list)
 
 
 def actor_profile_id(entity_id: str) -> str:
@@ -79,11 +83,16 @@ def apply_plan(
         plan_actors, plan_tasks = plan.actors, plan.tasks
         plan_joint, proposals = plan.joint_outcomes, plan.proposed_targets
 
-    profiles = []
+    profiles: list[ActorProfile] = []
+    new_actor_ids: list[str] = []
     for choice in plan_actors:
         entity = data.entities.lookup(choice.entity_id, as_of=as_of)
         if entity is None:  # submit_plan checked this; the data cannot change within a run
             notes.append(f"actor {choice.entity_id}: unknown entity, skipped")
+            continue
+        existing = store.get(actor_profile_id(entity.entity_id))
+        if isinstance(existing, ActorProfile):  # a re-run: keep the profile and its stances
+            profiles.append(existing)
             continue
         profile = ActorProfile(
             id=actor_profile_id(entity.entity_id),
@@ -93,6 +102,7 @@ def apply_plan(
         )
         store.put(profile)
         profiles.append(profile)
+        new_actor_ids.append(profile.id)
     tasks: dict[str, list[str]] = {p.id: [] for p in profiles}
     for task in plan_tasks:
         tasks.setdefault(actor_profile_id(task.actor_id), []).append(task.question)
@@ -125,7 +135,8 @@ def apply_plan(
                 target = build_target(data, p.ticker, as_of, extra={"discovery": status})
                 dropped.append((p.ticker, reason))
                 log.info("target discovery: dropped %s: %s", p.ticker, reason)
-            store.put(target)
+            if store.get(target.id) is None:  # a re-run never rewrites a stored target
+                store.put(target)
         targets = kept
         discovery = DiscoveryCounts(proposed=len(proposals), accepted=len(kept), dropped=dropped)
 
@@ -137,6 +148,7 @@ def apply_plan(
         targets=targets,
         discovery=discovery,
         notes=notes,
+        new_actor_ids=new_actor_ids,
     )
 
 
@@ -163,8 +175,10 @@ def run_planner(
     ctx: ToolContext,
     max_role_tokens: int | None = None,
     keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
+    notes: Sequence[str] = (),
 ) -> tuple[RoleResult, PlanOutcome]:
-    system = prompts.render("planner", scenario=scenario_block(cfg, s), context=planner_context(s))
+    context = planner_context(s) + notes_block(notes)
+    system = prompts.render("planner", scenario=scenario_block(cfg, s), context=context)
     result = run_role(
         role="planner",
         system=system,
