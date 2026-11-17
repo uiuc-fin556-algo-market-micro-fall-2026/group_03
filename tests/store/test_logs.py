@@ -103,3 +103,11 @@ def test_tool_call_agent_id_and_requested_as_of(run_store: RunStore) -> None:
     assert run_store.logs.tool_calls(agent_id="stance_researcher#1") == [clipped]
     assert run_store.logs.tool_calls(agent_id="other#1") == []
     assert sample_tool_call(agent_id=None).agent_id is None
+
+
+def test_llm_call_agent_id(run_store: RunStore) -> None:
+    rec = sample_llm_call()
+    run_store.logs.log_llm_call(rec)
+    assert rec.agent_id == "planner#1"
+    assert run_store.logs.llm_calls(agent_id="planner#1") == [rec]
+    assert run_store.logs.llm_calls(agent_id="other#1") == []

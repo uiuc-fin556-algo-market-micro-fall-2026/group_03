@@ -147,6 +147,7 @@ def sample_llm_call(**kw: object) -> LLMCallRecord:
     base: dict[str, object] = dict(
         run_id="run_1",
         role="planner",
+        agent_id="planner#1",
         backend="fake",
         model="fake-model",
         tokens_in=1200,

@@ -76,6 +76,7 @@ class LLMCallRecord(_CallRecord):
 
     id: str = Field(default_factory=lambda: f"llc_{uuid4().hex}")
 
+    agent_id: NonBlankStr | None = None  # the role instance, e.g. "impact_analyst#2"
     backend: NonBlankStr
     model: str | None = None
     tokens_in: NonNegInt | None = None
@@ -147,10 +148,15 @@ class CallLog:
         return [ToolCallRecord.model_validate_json(b) for b in self._read("tool_calls", filters)]
 
     def llm_calls(
-        self, *, run_id: str | None = None, role: str | None = None, ok: bool | None = None
+        self,
+        *,
+        run_id: str | None = None,
+        role: str | None = None,
+        agent_id: str | None = None,
+        ok: bool | None = None,
     ) -> list[LLMCallRecord]:
         """Logged LLM calls matching every given filter, in insertion order."""
-        filters = {"run_id": run_id, "role": role, "ok": ok}
+        filters = {"run_id": run_id, "role": role, "agent_id": agent_id, "ok": ok}
         return [LLMCallRecord.model_validate_json(b) for b in self._read("llm_calls", filters)]
 
     def record_run(self, rec: RunRecord) -> None:

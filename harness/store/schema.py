@@ -116,7 +116,7 @@ OBJECT_TABLES: tuple[str, ...] = tuple(s.table for s in OBJECT_SPECS)
 # common under a replay clock). Record ids are random; log rows are not core objects.
 LOG_COLUMNS: dict[str, tuple[str, ...]] = {
     "tool_calls": ("run_id", "created_at", "role", "agent_id", "tool", "ok"),
-    "llm_calls": ("run_id", "created_at", "role", "backend", "ok"),
+    "llm_calls": ("run_id", "created_at", "role", "agent_id", "backend", "ok"),
 }
 NULLABLE = frozenset({"agent_id"})
 LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs")
