@@ -122,8 +122,8 @@ Frontend, real data, lead-lag and sentiment work, cross-scenario links, using ca
 ## Acceptance checklist
 - [x] Analysis tools with known-answer tests, including clock alignment.
 - [x] Attributor applies the three-condition rule and excludes confounded windows.
-- [ ] Bayesian combine + probability band + Monte Carlo, behind the `aggregation` flag.
-- [ ] Joint outcomes via the copula ASSUMPTION, logged in `docs/decisions.md`.
+- [x] Bayesian combine + probability band + Monte Carlo, behind the `aggregation` flag.
+- [x] Joint outcomes via the copula ASSUMPTION, logged in `docs/decisions.md`.
 - [ ] All verifier gates implemented and stored; revision loop and escalation work.
 - [ ] Math tier passes all four checks over ≥ 20 seeds.
 - [ ] Full-system tier run on ≥ 2 seeds and written up in the summary (pass or fail, honestly).

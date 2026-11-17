@@ -1113,3 +1113,136 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   move costs no LLM call unless some evidence passed"; market moves now produce a spawn/rerun of the
   attributor instead of a `noop`.
 - **Reason:** learn from price reactions without over-attributing: code decides, the LLM only words it.
+
+### 2026-11-17 — Bayesian combine
+- **Phase:** 4c
+- **Decision** (`harness/quant/combine.py`, `harness/quant/bayesian.py`; formulas in their
+  docstrings), approved by the user (plan Q1–Q6; Q4 changed by the user, see below):
+  - **Units.** Cells and forecasts: a simple return over the estimate horizon, measured from just
+    before the outcome is known (`EFFECT_UNITS`, the impact analyst's definition; `Forecast.units`).
+    Market beta: return per 1.00 change in probability (= 100 points). Gap: `mu_yes - mu_no` in the
+    same units as beta, because the two outcomes of a binary driver differ by exactly 1.00 in
+    probability, so **beta = gap**. ASSUMPTION: beta is measured on bar returns, so reading it as
+    the gap of a `horizon_days` return assumes the reaction is immediate and lasts the horizon.
+  - **Prior.** Phase 2's cell (evidence-score weighting) for each outcome, `(mu_yes, mu_no) ~
+    N(m, diag(sd_yes^2, sd_no^2))`. ASSUMPTION: the analysts' errors on the two outcomes are
+    independent.
+  - **Update.** Passed market evidence observes `mu_yes - mu_no` with noise `se`; a Gaussian (Kalman)
+    update of both cells. The gap's posterior is exactly design §9's precision-weighted formula; the
+    less certain cell takes more of the update; the posterior cells are correlated and are drawn
+    jointly. Only the **latest** `MarketEvidence` version per (target, driver) visible at `as_of`
+    counts, and only if it `passed`.
+  - **Q4 (user's change): null or missing cells.** When evidence passed but a cell is an analyst
+    null, pending or has no estimate, that cell gets a wide **neutral prior `N(0, 0.10^2)`**
+    (`analysis.neutral_prior_sd`, return; ASSUMPTION) and the cell's method is `market_led`, the
+    forecast's `bayesian_market_led`. Reason: an analyst null means "research found nothing", not
+    "the effect is exactly 0", so it must not pin the cell at 0 against passed market evidence. If
+    the evidence did not pass, a null stays null, and a pending cell keeps the forecast pending.
+  - **Minimum prior width (user's request, measured below):** `analysis.min_prior_sd` = **0.02**
+    (return) floors a research cell's sd when it is combined with passed evidence (never applied
+    without market evidence, never to a neutral prior). A proposal, set as the default because the
+    mis-specified-prior test fails without it; `null` turns it off.
+- **Options considered:** combining the gap only and splitting it evenly between the cells; skipping
+  evidence where a cell is null (the plan's Q4, replaced by the user); a floor relative to se.
+- **Reason:** design §9's formula for the gap, with a joint posterior the Monte Carlo can draw.
+
+### 2026-11-17 — Probability band
+- **Phase:** 4c
+- **Decision** (`harness/quant/band.py`, `probability_bands` in `harness/agents/probabilities.py`),
+  approved (Q3): band sd `sqrt((spread/2)^2 + gap^2)` in probability, with `spread` the venue of
+  record's latest ask − bid and `gap` the largest difference to another venue's latest mid (else
+  `last`), all at or before `as_of`. Empty book: fallback spread `analysis.band_fallback_spread`
+  0.10 (ASSUMPTION). A resolved driver (p = 0 or 1) has no band. Draws: normal on the logit scale
+  with the delta-method sd `sd / (p (1 - p))` (ASSUMPTION), so they stay inside (0, 1). Band draws
+  are independent across drivers; only the outcomes go through the copula. Each forecast records
+  `probability_band_sd`.
+- **Finding:** the band changes a central interval only where one of its ends sits near an
+  outcome's probability mass (e.g. the 80% interval at p ≈ 0.1); at 95% with both outcomes already
+  inside, it changes little. The tests check that width never shrinks and grows where it should.
+
+### 2026-11-17 — Joint outcomes: Gaussian copula
+- **Phase:** 4c
+- **Decision** (`harness/quant/joint.py`): ASSUMPTION for open question §16.5, as the spec says. The
+  drivers' outcomes are joined by a Gaussian copula; its correlation is the correlation of the
+  venue-of-record probability's hourly **logit changes** over `analysis.copula_lookback_days` (60)
+  up to `as_of`. A driver pair with fewer than `copula_min_obs` (48) paired changes is independent;
+  an estimate that is not positive definite is projected (eigenvalue floor, unit diagonal). Each
+  driver keeps its own P(yes). Behind the `JointOutcomeModel` interface (`IndependentOutcomes`,
+  `GaussianCopula`), so a later "price the combination directly" model can replace it. Driver
+  effects still add (ASSUMPTION kept from phase 2). `Forecast.joint_model` records which was used.
+- **Known limit:** the correlation of logit changes stands in for the correlation of the latent
+  outcome variables; they need not be equal. The combined coverage test below has one driver, so
+  multi-driver coverage is still untested (4e, `midterms_v1`).
+
+### 2026-11-17 — Monte Carlo forecast and the `aggregation` flag
+- **Phase:** 4c
+- **Decision** (`harness/quant/montecarlo.py`, `harness/quant/bayesian.py`, `aggregate()`), approved
+  (Q2, Q5):
+  - **Draws** (one seeded generator, fixed order): band probabilities, then joint outcomes, then
+    each driver's posterior cells, then `y = sum_d mu_{d, outcome_d}`. Reported: mean, sd, central
+    50 / 80 / 95% intervals; `ci_low`/`ci_high` are the 80% one. This is the **predictive**
+    interval of the target's return over the horizon (design §9: draws of the mixture).
+  - **Seed:** from the scenario id and the target id, **not** `as_of` (sha256, 4 bytes), so the same
+    inputs give the same numbers at every event: a new forecast version means the inputs changed,
+    never Monte Carlo noise. 20 000 draws by default (`analysis.mc_draws`).
+  - **Flag:** `analysis.aggregation: simple | bayesian`, default `simple` in code so phase 2/3 runs
+    and tests are unchanged; both committed midterms scenarios set `bayesian`. `Forecaster`,
+    `run_static` and the replay pass it through; the report's footnotes and notes describe the
+    method used.
+  - **`Forecast` fields (Q5):** `method` (`simple | bayesian | bayesian_market_led`), `units`, `sd`,
+    `intervals`, `mc_draws`, `mc_seed`, `joint_model`, `market_evidence_refs` (`mev_<...>@v<n>`),
+    `probability_band_sd`. All have defaults, so stored phase 2/3 forecasts read as `simple`;
+    `schema_version` unchanged (as for `TriggerRules`). They are part of the forecast's content, so a
+    change in any of them writes a new version. `material_change` uses the stored `sd` when present.
+  - **Deviation:** for the Monte Carlo methods the mean of a bimodal mixture may lie outside a
+    central interval, so `ci_low <= mean <= ci_high` is enforced only for `simple`; for the others
+    the validator checks that `ci_low`/`ci_high` are the `ci_level` entry of `intervals`.
+- **Reason:** the spec's Monte Carlo, behind a flag, with reproducible numbers that only move when
+  their inputs do.
+
+### 2026-11-17 — Combined interval coverage
+- **Phase:** 4c
+- **Decision** (`tests/quant/test_combined_coverage.py`), approved (Q1, plus the user's
+  mis-specified-prior test). Never reads `truth/`. 150 seeds of the 4b test world (one driver, one
+  debate jump and one macro shock per seed). `as_of` is one hour before the result is published;
+  attribution uses the history up to `as_of`; probability and band from the quotes at `as_of`.
+  **True value:** the planted beta (test config) × the probability jump at the reveal,
+  `beta (1[yes] - p_ref)`, with `p_ref` venue A's `last` at `as_of` and the outcome from the
+  dataset's published resolution. **Honest prior:** a simulated analyst, true cells + seeded
+  `N(0, 0.03^2)`, stated sd 0.03.
+
+  | target (planted beta) | 50% | **80%** | 95% | gap-only 80% | evidence passed |
+  |---|---|---|---|---|---|
+  | `SYN_ENRG` (−0.08) | 50.7% | **83.3%** | 97.3% | 74.0% | 96.0% |
+  | `SYN_NUL1` (0) | 56.7% | **82.0%** | 98.0% | 73.3% | 0.7% |
+
+  The test asserts the **80% combined interval in 75–85%** for both targets; the rest is reported.
+  The se method was not tuned (user instruction). The **gap-only** 80% coverage (posterior gap vs
+  planted beta) is 73–74%, just under 75%: consistent with 4b's borderline beta coverage (75.3%, at
+  a different `as_of`). The combined interval is within the band because the prior and the outcome
+  draw also carry uncertainty. **4e should check the gap separately**, and should watch it on
+  `midterms_v1`.
+
+  **Mis-specified prior** (means a quarter of the true cells, sd 0.005, like phase 2's analysts),
+  144 seeds where `SYN_ENRG`'s evidence passed. "Pull" = share of the way from the prior gap to the
+  planted beta:
+
+  | `min_prior_sd` (return) | median pull | lowest pull |
+  |---|---|---|
+  | none | 0.39 | 0.04 |
+  | 0.01 | 0.72 | 0.16 |
+  | **0.02 (default)** | **0.86** | 0.35 |
+  | 0.03 | 0.91 | 0.38 |
+
+  Without a floor, strong evidence (median se 0.0076) does **not** pull a narrow prior most of the
+  way: its gap sd (√2 × 0.005 ≈ 0.007) is as precise as the market. 0.01 already clears a median of
+  0.5 (0.72) but leaves some seeds at 16%; 0.02 lifts the median to 0.86 and the lowest to 0.35, and
+  still leaves an honest 0.03 prior untouched; 0.03 adds little more. The test
+  asserts median pull ≥ 0.5 at the default and that no floor does worse. **Open for the user:** the
+  value is a proposal; a floor relative to se is the alternative.
+- **For 4e (raised in the plan, Q6, not settled here):** the math tier's "fixed, deliberately
+  uninformative prior" leaves the cell levels unconstrained, so the forecast interval becomes very
+  wide and its coverage near 100% would be a hollow pass. 4e's coverage check should use the gap,
+  or a weakly informative prior.
+- **Runtime:** the module takes ~47 s on one worker (the 150 attributions dominate) and runs in
+  parallel with 4b's coverage test under `make test`.
