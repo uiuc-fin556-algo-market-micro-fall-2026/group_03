@@ -977,7 +977,10 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Degrading:** once the day's budget is used up, the rest of the day uses the rule orchestrator;
     `spawn`/`rerun` are rejected with "the LLM budget for the day is used up" (logged), the
     changelog reporter is skipped (code writes the why), re-weighting continues. Logged as a warning,
-    stored in `replay_days.degraded_at` and the manifest's `degraded_days`.
+    stored in `replay_days.degraded_at` and the manifest's `degraded_days`. When a **run** cap runs
+    out (calls or tokens), every remaining day degrades the same way, with the reason "the LLM budget
+    for the run is used up" (added after the manual runs: before, the rule fallback kept issuing
+    reruns that stopped at once with `budget_exhausted`).
   - **Days and checkpoints:** a simulated day ends after the step that reaches or passes midnight UTC:
     a `replay_days` row (events seen and handled, LLM calls and tokens, `degraded_at`), then a copy of
     the store (SQLite backup) to `checkpoints/<date>.sqlite`; the two most recent days are kept, plus

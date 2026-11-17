@@ -13,7 +13,8 @@ event runs at ``as_of = event time = now``.
 ``replay_days`` row is written, the store is copied to ``checkpoints/<date>.sqlite`` (the two most
 recent are kept, plus ``final.sqlite`` at the end) and the day budget resets. When the day's LLM
 budget runs out, the rest of that day runs with the rule orchestrator, no LLM roles and a
-code-written changelog (logged, and recorded in ``replay_days.degraded_at``).
+code-written changelog (logged, and recorded in ``replay_days.degraded_at``). When a run cap runs
+out, every remaining day runs that way (a new day brings no run budget back).
 
 **Resume.** ``resume=True`` restores the latest checkpoint over ``store.sqlite`` (dropping anything
 written after it) and continues from its clock time. The router, the executor's role registry and
@@ -83,6 +84,7 @@ log = logging.getLogger(__name__)
 
 KEEP_CHECKPOINTS = 2
 DEGRADED_REASON = "the LLM budget for the day is used up"
+RUN_DEGRADED_REASON = "the LLM budget for the run is used up"
 OrchestratorKind = Literal["rule", "llm"]
 
 
@@ -404,18 +406,24 @@ class ReplayRunner:
             else _Day(now.date())
         )
 
+        degraded_reason = DEGRADED_REASON
+
         def handler_for(t: datetime) -> ForecastingHandler:
-            if day.degraded_at is None and meter.day_exhausted:
+            nonlocal degraded_reason
+            if day.degraded_at is None and (meter.run_exhausted or meter.day_exhausted):
                 day.degraded_at = t
+                run_out = meter.run_exhausted
+                degraded_reason = RUN_DEGRADED_REASON if run_out else DEGRADED_REASON
                 log.warning(
-                    "%s: %s at %s; rule orchestrator, no LLM roles until the next day",
+                    "%s: %s at %s; rule orchestrator, no LLM roles until %s",
                     self.run_id,
-                    DEGRADED_REASON,
+                    degraded_reason,
                     iso(t),
+                    "the end of the run" if run_out else "the next day",
                 )
             if day.degraded_at is not None:
-                executor.roles_disabled = DEGRADED_REASON
-                changelog.reporter_disabled = DEGRADED_REASON
+                executor.roles_disabled = degraded_reason
+                changelog.reporter_disabled = degraded_reason
                 return degraded
             executor.roles_disabled = None
             changelog.reporter_disabled = None

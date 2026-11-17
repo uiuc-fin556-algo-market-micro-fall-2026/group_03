@@ -152,3 +152,13 @@ def test_concurrent_reservations_never_pass_the_event_cap() -> None:
     for t in threads:
         t.join()
     assert sum(got) == 4
+
+
+def test_run_exhausted_is_separate_from_the_day() -> None:
+    m = meter()
+    m.start_day(D1)
+    spend(m, 5)
+    assert m.day_exhausted and not m.run_exhausted
+    m.start_day(D2)
+    spend(m, 5)
+    assert m.run_exhausted and not m.day_exhausted  # 8 run calls; 3 today

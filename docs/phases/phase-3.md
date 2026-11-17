@@ -183,10 +183,10 @@ scoring against the synthetic truth (phase 4); frontend and API (phase 5); real 
 parallel event handling.
 
 **Known gaps:**
-- **Run-cap exhaustion does not degrade:** degrade mode starts only when the *day's* budget is used
-  up. When the run cap runs out first (the LLM run), the rule fallback keeps issuing reruns that stop at
-  once with `budget_exhausted`. No LLM call is made, but the logs are noisy. Small fix: treat run-cap
-  exhaustion like day exhaustion.
+- **Fixed after the manual runs:** degrade mode started only when the *day's* budget was used up, so
+  when the run cap ran out first (the LLM run), the rule fallback kept issuing reruns that stopped at
+  once with `budget_exhausted`. A used-up run cap now degrades every remaining day too ("the LLM
+  budget for the run is used up"). The manual runs above were made before this fix.
 - **Probability-only events never reach the LLM** (3d Q1); phase 4 revisits this for the attributor.
 - **The spec's "reporter writes every material change" wording** is relaxed for probability-only
   material changes, which get code-written entries (3d Q2).

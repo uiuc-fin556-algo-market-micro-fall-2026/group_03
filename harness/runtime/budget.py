@@ -71,6 +71,12 @@ class LayeredBudgetMeter(BudgetMeter):
             self._event = None
 
     @property
+    def run_exhausted(self) -> bool:
+        """A run cap (calls or tokens) is used up: no fresh day brings budget back."""
+        with self._lock:
+            return super()._reason() is not None
+
+    @property
     def day_exhausted(self) -> bool:
         with self._lock:
             return self._day_reason() is not None

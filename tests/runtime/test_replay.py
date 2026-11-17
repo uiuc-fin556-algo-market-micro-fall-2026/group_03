@@ -285,3 +285,18 @@ def test_an_llm_replay_falls_back_on_bad_output(tmp_path: Path) -> None:
     assert fallbacks and all(
         "fell back" in r.result["fallback_reason"] for r in fallbacks if r.round == 1
     )
+
+
+def test_an_exhausted_run_cap_degrades_every_remaining_day(tmp_path: Path) -> None:
+    """When the run cap runs out (not the day's), no LLM role is launched for nothing."""
+    cfg = config(max_llm_calls_per_run=20)
+    result = replay(tmp_path / "run", cfg=cfg, orchestrator="llm")
+    assert result.llm_calls == 20 and result.days[-1].clock_time == END
+    assert result.degraded_days == ["2026-11-02", "2026-11-03", "2026-11-04"]
+    with open_store(result) as s:
+        after = [r for r in s.logs.directives(run_id=RUN) if r.source != "setup"]
+        runs = [r for r in after if r.kind in ("spawn", "rerun")]
+        assert runs and all(r.status == "rejected" for r in runs)
+        assert {e for r in runs for e in r.errors} == {"the LLM budget for the run is used up"}
+        assert {r.source for r in after} == {"rule"}  # no LLM orchestrator call, no fallback noise
+        assert all(r.created_at == START for r in s.logs.llm_calls(run_id=RUN))
