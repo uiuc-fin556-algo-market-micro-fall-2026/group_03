@@ -25,3 +25,22 @@ def reply(*calls: tuple[str, dict[str, Any]], text: str | None = None) -> LLMRes
 
 def done(summary: str = "finished") -> LLMResponse:
     return reply(("declare_done", {"summary": summary}))
+
+
+def mini_scenario(tmp_path: Any, *, targets: list[str] | None = None, research: str = "") -> Any:
+    """A ScenarioConfig on the committed mini fixture (fixed targets, or discovery if [])."""
+    from tools_samples import AS_OF, FIXTURE, SCENARIO_ID
+
+    from harness.core.scenario_config import load_scenario
+
+    tickers = ["SYN_ENRG", "SYN_NUL1"] if targets is None else targets
+    text = (
+        f"id: {SCENARIO_ID}\n"
+        "question: If X happens, what happens to Y?\n"
+        f"dataset: {FIXTURE}\n"
+        "drivers: [HOUSE_D, SENATE_D, GOV_XX]\n"
+        f"targets: [{', '.join(tickers)}]\n" + research
+    )
+    path = tmp_path / "scenario.yaml"
+    path.write_text(text)
+    return load_scenario(path, created_at=AS_OF)
