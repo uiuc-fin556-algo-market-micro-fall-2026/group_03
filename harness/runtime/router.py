@@ -265,6 +265,16 @@ class Router:
         }
 
 
+def estimates_citing(view: StoreView, about: set[str]) -> list[ImpactEstimate]:
+    """Current estimates that cite a claim about any of ``about`` (actor profile or entity ids).
+
+    The code-only link from an actor to the estimates that rest on it (router context, and the
+    rule orchestrator's "analysts whose actors changed").
+    """
+    claims = {c.id for c in view.query(Claim) if about & set(c.about)}
+    return [e for e in view.query(ImpactEstimate) if claims & set(e.claim_ids)]
+
+
 def _targets_citing(view: StoreView, estimates: list[ImpactEstimate], about: set[str]) -> list[str]:
     """Targets of current estimates that cite a claim about any of ``about``."""
     claims = {c.id for c in view.query(Claim) if about & set(c.about)}

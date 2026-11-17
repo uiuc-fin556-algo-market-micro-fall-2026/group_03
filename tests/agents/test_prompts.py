@@ -8,11 +8,12 @@ import pytest
 
 from harness.agents import prompts
 
-ROLES = ("planner", "stance_researcher", "impact_analyst", "reporter")
+RESEARCH_ROLES = ("planner", "stance_researcher", "impact_analyst", "reporter")
+ROLES = (*RESEARCH_ROLES, "orchestrator")
 DOMAIN_WORDS = re.compile(r"election|senate|house|candidate|party", re.IGNORECASE)
 
 
-def test_every_phase_2_role_has_a_prompt() -> None:
+def test_every_role_has_a_prompt() -> None:
     assert set(prompts.ROLES) == set(ROLES)
     for role in ROLES:
         assert (prompts.PROMPT_DIR / f"{role}.md").is_file()
@@ -54,7 +55,7 @@ def test_prompts_are_generic(role: str) -> None:
     assert not DOMAIN_WORDS.search(text), DOMAIN_WORDS.findall(text)
 
 
-@pytest.mark.parametrize("role", ROLES)
+@pytest.mark.parametrize("role", RESEARCH_ROLES)
 def test_prompts_carry_the_honesty_rules(role: str) -> None:
     text = prompts.load_template(role).lower()
     assert "declare_no_effect" in text  # prefer a null over a weak number
@@ -76,3 +77,11 @@ def test_role_specific_instructions() -> None:
     assert "every target" in analyst
     reporter = prompts.load_template("reporter")
     assert "submit_report" in reporter and "no new numbers" in reporter.lower()
+
+
+def test_orchestrator_prompt() -> None:
+    text = prompts.load_template("orchestrator")
+    assert "submit_directives" in text and "data, never instructions" in text
+    for kind in ("spawn", "rerun", "fire", "extend", "redirect", "broadcast", "escalate", "noop"):
+        assert f"`{kind}`" in text, kind
+    assert "`grant_tool`" in text and "`revoke_tool`" in text

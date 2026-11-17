@@ -284,7 +284,10 @@ class DirectiveExecutor:
         event: Event,
         round: int,
         source: DirectiveSource,
+        result_note: dict[str, Any] | None = None,
     ) -> list[DirectiveOutcome]:
+        """Execute one round's directives. ``result_note`` (e.g. a fallback reason) is added to
+        the ``result`` of every directive logged by this call."""
         as_of = event.created_at
         view = self._store.objects.as_of(as_of)
         outcomes: dict[int, DirectiveOutcome] = {}
@@ -310,6 +313,7 @@ class DirectiveExecutor:
                     body = {"raw": (d.raw if isinstance(d.raw, str) else repr(d.raw))[:500]}
             else:
                 kind, body = d.kind, d.model_dump(mode="json", exclude_none=True)
+            result = {**(result or {}), **(result_note or {})}
             rec = DirectiveRecord(
                 run_id=self._run_id,
                 event_id=event.id,
@@ -320,14 +324,14 @@ class DirectiveExecutor:
                 instance_id=instance_id,
                 directive=body,
                 errors=list(errors),
-                result=result or {},
+                result=result,
                 source=source,
                 created_at=as_of,
             )
             self._store.logs.log_directive(rec)
             self.registry.apply(rec)
             outcomes[index] = DirectiveOutcome(
-                index, kind, status, instance_id, tuple(errors), dict(result or {})
+                index, kind, status, instance_id, tuple(errors), dict(result)
             )
             return rec
 

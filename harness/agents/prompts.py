@@ -11,7 +11,13 @@ import re
 from pathlib import Path
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
-ROLES: tuple[str, ...] = ("planner", "stance_researcher", "impact_analyst", "reporter")
+ROLES: tuple[str, ...] = (
+    "planner",
+    "stance_researcher",
+    "impact_analyst",
+    "reporter",
+    "orchestrator",  # phase 3: directives only, no research tools
+)
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _REQUIRED = ("scenario", "context")
 
