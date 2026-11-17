@@ -41,6 +41,14 @@ def normalise(text: str) -> str:
     return " ".join(text.split())
 
 
+ANALYST_ROLES = frozenset({"impact_analyst", "independent_analyst"})
+VERIFIER = frozenset({"independent_analyst", "reasoning_reviewer"})
+
+
+def _role(agent_id: str | None) -> str | None:
+    return agent_id.split("#", 1)[0] if agent_id else None
+
+
 def agent_slug(agent_id: str) -> str:
     """``impact_analyst#2`` -> ``impact_analyst-2``: safe inside an object id."""
     return re.sub(r"[^A-Za-z0-9_]+", "-", agent_id).strip("-") or "agent"
@@ -320,6 +328,15 @@ def query_claims(args: QueryClaimsIn, ctx: ToolContext, as_of: datetime) -> Quer
     if args.created_by is not None:
         filters["created_by"] = args.created_by
     found = ctx.store.objects.as_of(as_of).query(Claim, **filters)
+    if _role(ctx.agent_id) == "independent_analyst":
+        # Phase 4d: the independent double estimate sees the shared evidence (researchers'
+        # and the attributor's claims), never what analysts wrote (docs/decisions.md
+        # "Verifier panel").
+        found = [
+            c
+            for c in found
+            if c.created_by == ctx.agent_id or _role(c.created_by) not in ANALYST_ROLES
+        ]
     if args.about is not None:
         found = [c for c in found if args.about in c.about]
     if args.contains is not None:
@@ -401,8 +418,16 @@ def read_sibling_trail(args: SiblingTrailIn, ctx: ToolContext, as_of: datetime) 
         filters["outcome_id"] = args.outcome_id
     if args.target_id is not None:
         filters["target_id"] = args.target_id
-    claims = [c for c in view.query(Claim) if other(c.created_by)]
-    estimates = [e for e in view.query(ImpactEstimate, **filters) if other(e.created_by)]
+    # Phase 4d: the verifier panel's own instances are not siblings (an analyst revising its
+    # estimate must not see, or copy, the independent double estimate).
+    claims = [
+        c for c in view.query(Claim) if other(c.created_by) and _role(c.created_by) not in VERIFIER
+    ]
+    estimates = [
+        e
+        for e in view.query(ImpactEstimate, **filters)
+        if other(e.created_by) and _role(e.created_by) not in VERIFIER
+    ]
     return SiblingTrailOut(
         claims=[ClaimRow.of(c) for c in claims],
         estimates=[EstimateRow.of(e) for e in estimates],

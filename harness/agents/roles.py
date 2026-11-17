@@ -161,3 +161,40 @@ def run_impact_analyst(
         max_role_tokens=max_role_tokens,
         keep_recent_results=keep_recent_results,
     )
+
+
+def run_independent_analyst(
+    cfg: ScenarioConfig,
+    s: SetupResult,
+    outcome: Outcome,
+    target: ImpactTarget,
+    *,
+    llm: LLMClient,
+    registry: Registry,
+    ctx: ToolContext,
+    max_role_tokens: int | None = None,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
+) -> RoleResult:
+    """The independent double estimate (phase 4d) for one cell.
+
+    Its context is the same code-built context as an analyst's (outcome, target, actor profiles:
+    the shared evidence) and nothing else: no estimates, forecasts, changelog, report or notes,
+    since those derive from the first analyst's estimate (docs/decisions.md "Verifier panel").
+    """
+    profiles = ctx.store.objects.as_of(ctx.as_of).query(ActorProfile)
+    system = prompts.render(
+        "independent_analyst",
+        scenario=scenario_block(cfg, s),
+        context=analyst_context(outcome, [target], profiles, cfg.research.horizon_days),
+    )
+    return run_role(
+        role="independent_analyst",
+        system=system,
+        task="Estimate the effect of your outcome on the target now, then declare_done.",
+        llm=llm,
+        registry=registry,
+        ctx=ctx,
+        max_steps=ctx.budget.max_steps_per_role,
+        max_role_tokens=max_role_tokens,
+        keep_recent_results=keep_recent_results,
+    )

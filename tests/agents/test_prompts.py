@@ -9,7 +9,14 @@ import pytest
 from harness.agents import prompts
 
 RESEARCH_ROLES = ("planner", "stance_researcher", "impact_analyst", "reporter")
-ROLES = (*RESEARCH_ROLES, "orchestrator", "reporter_changelog", "market_attributor")
+ROLES = (
+    *RESEARCH_ROLES,
+    "orchestrator",
+    "reporter_changelog",
+    "market_attributor",
+    "independent_analyst",  # phase 4d
+    "reasoning_reviewer",  # phase 4d
+)
 DOMAIN_WORDS = re.compile(r"election|senate|house|candidate|party", re.IGNORECASE)
 
 

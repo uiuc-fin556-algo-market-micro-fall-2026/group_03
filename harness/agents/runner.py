@@ -223,8 +223,12 @@ def run_role(
     max_tokens: int = DEFAULT_MAX_TOKENS,
     keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
     max_role_tokens: int | None = None,
+    finish_on: frozenset[str] = frozenset({"declare_done"}),
 ) -> RoleResult:
-    """Run one role instance to completion. Never raises for model or tool misbehaviour."""
+    """Run one role instance to completion. Never raises for model or tool misbehaviour.
+
+    The run ends when a tool in ``finish_on`` succeeds (``declare_done`` by default; the
+    reasoning reviewer ends on its verdict, phase 4d, so a review costs one call)."""
     if max_steps < 1:
         raise ValueError("max_steps must be at least 1")
     tools = registry.list_tools(role)
@@ -328,9 +332,10 @@ def run_role(
                 written_id = res.result.get(WRITTEN_ID_KEYS.get(call.name, ""))
                 if isinstance(written_id, str) and written_id not in written:
                     written.append(written_id)
-                if call.name == "declare_done":
+                if call.name in finish_on:
                     finished = True
-                    summary = res.result.get("summary")
+                    if call.name == "declare_done":
+                        summary = res.result.get("summary")
         history.append(_Turn("user", render_tool_results(results), digest=render_digest(results)))
         if finished:
             return finish("done")

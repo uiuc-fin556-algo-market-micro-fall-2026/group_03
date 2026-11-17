@@ -60,8 +60,16 @@ NEVER_GRANTABLE: frozenset[str] = frozenset(
         "submit_changelog",
         "submit_directives",
         "write_market_claim",  # 4b: only the attributor attaches claims to market numbers
+        "submit_verdict",  # 4d: only the reasoning reviewer gives verdicts
     }
 )
+# Per role (phase 4d): the independent double estimate must never see the first analyst's work
+# (design §10, docs/decisions.md "Directives and orchestrators" and "Verifier panel").
+ROLE_NEVER_GRANTABLE: dict[str, frozenset[str]] = {
+    "independent_analyst": frozenset({"read_sibling_trail"}),
+}
+# Instances run by the verifier panel: the orchestrator may fire them, nothing else.
+VERIFIER_ROLES: frozenset[str] = frozenset({"independent_analyst", "reasoning_reviewer"})
 
 
 def _short(value: str) -> str:
@@ -500,6 +508,52 @@ class DirectiveExecutor:
         self._store.logs.log_directive(rec)
         self.registry.apply(rec)
 
+    def register_verifier(
+        self,
+        instance_id: str,
+        role: str,
+        *,
+        outcome_id: str,
+        target_id: str,
+        at: datetime,
+        event_id: str,
+        reason: str,
+    ) -> None:
+        """Record an instance the verifier panel runs (phase 4d), source ``verifier``.
+
+        It is registered like any instance, so the orchestrator sees it, but the executor rejects
+        every directive for it except ``fire``, and ``read_sibling_trail`` is never grantable to
+        an independent analyst (:data:`ROLE_NEVER_GRANTABLE`).
+        """
+        if role not in VERIFIER_ROLES:
+            raise ValueError(f"{role} is not a verifier role")
+        if self.registry.get(instance_id) is not None:
+            raise ValueError(f"{instance_id} is already registered")
+        rec = DirectiveRecord(
+            run_id=self._run_id,
+            event_id=event_id,
+            round=1,
+            index=0,
+            kind="spawn",
+            status="executed",
+            instance_id=instance_id,
+            directive={
+                "kind": "spawn",
+                "role": role,
+                "outcome_id": outcome_id,
+                "target_ids": [target_id],
+                "reason": reason[:MAX_REASON_CHARS],
+            },
+            result={
+                "tools": sorted(t.name for t in self._tools.list_tools(role)),
+                "token_cap": self._budget.per_event,
+            },
+            source="verifier",
+            created_at=at,
+        )
+        self._store.logs.log_directive(rec)
+        self.registry.apply(rec)
+
     # ------------------------------------------------------------------ checks
 
     def _next_id(self, role: str, reserved: dict[str, RoleInstance]) -> str:
@@ -582,7 +636,9 @@ class DirectiveExecutor:
         self, d: Rerun, view: StoreView, as_of: datetime
     ) -> tuple[str | None, list[str], list[str]]:
         if d.instance_id is not None:
-            _, errs = self._live(d.instance_id)
+            inst, errs = self._live(d.instance_id)
+            if inst is not None and inst.role in VERIFIER_ROLES:
+                errs = [*errs, f"{inst.instance_id} is run by the verifier panel, not rerun"]
             return d.instance_id, errs, []
         assert d.estimate_id is not None
         est = view.get(d.estimate_id) if d.estimate_id.startswith("est_") else None
@@ -618,6 +674,16 @@ class DirectiveExecutor:
                     f"extend would raise {inst.instance_id}'s per-run token cap to {new}, "
                     f"past the per_day budget {self._budget.per_day}"
                 ]
+        if isinstance(d, GrantTool) and d.tool in ROLE_NEVER_GRANTABLE.get(inst.role, ()):
+            return [
+                f"{d.tool} is never grantable to a {inst.role} (it would break the "
+                "independence of the double estimate)"
+            ]
+        if inst.role in VERIFIER_ROLES and not isinstance(d, Fire):
+            return [
+                f"{inst.instance_id} is run by the verifier panel; "
+                "the orchestrator may only fire it"
+            ]
         if isinstance(d, GrantTool):
             if d.tool in NEVER_GRANTABLE:
                 return [f"{d.tool} is never grantable (a role-exclusive output)"]

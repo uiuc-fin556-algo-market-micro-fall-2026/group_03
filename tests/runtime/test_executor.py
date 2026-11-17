@@ -611,3 +611,72 @@ def test_the_attributor_runs_on_degraded_days(store: RunStore) -> None:
     )
     assert [o.status for o in out] == ["executed", "rejected"]
     assert [i.role for i, _, _ in fl.calls] == ["market_attributor", "market_attributor"]
+
+
+# ------------------------------------------------------------------ verifier instances (4d)
+
+
+def register_independent(ex: DirectiveExecutor, iid: str = "independent_analyst#1") -> None:
+    ex.register_verifier(
+        iid,
+        "independent_analyst",
+        outcome_id="out_C_yes",
+        target_id="tgt_a",
+        at=T0,
+        event_id=EVENT.id,
+        reason="independent double estimate",
+    )
+
+
+def test_read_sibling_trail_is_never_grantable_to_an_independent_analyst(store: RunStore) -> None:
+    from harness.runtime.directives import ROLE_NEVER_GRANTABLE
+
+    assert "read_sibling_trail" in ROLE_NEVER_GRANTABLE["independent_analyst"]
+    ex = executor(store)
+    register_independent(ex)
+    inst = ex.registry.get("independent_analyst#1")
+    assert inst is not None and "read_sibling_trail" not in inst.tools
+    [out] = run(
+        ex, [GrantTool(instance_id="independent_analyst#1", tool="read_sibling_trail", **R())]
+    )
+    assert out.status == "rejected"
+    assert "never grantable to a independent_analyst" in out.errors[0]
+    inst = ex.registry.get("independent_analyst#1")
+    assert inst is not None and "read_sibling_trail" not in inst.tools
+
+
+def test_the_orchestrator_may_only_fire_a_verifier_instance(store: RunStore) -> None:
+    ex = executor(store)
+    register_independent(ex)
+    outs = run(
+        ex,
+        [
+            GrantTool(instance_id="independent_analyst#1", tool="web_search", **R()),
+            Redirect(instance_id="independent_analyst#1", instructions="look at x", **R()),
+            Rerun(instance_id="independent_analyst#1", **R()),
+        ],
+    )
+    assert [o.status for o in outs] == ["rejected"] * 3
+    assert all("verifier panel" in o.errors[0] for o in outs)
+    [fired] = run(ex, [Fire(instance_id="independent_analyst#1", **R())], rnd=2)
+    assert fired.status == "executed"
+
+
+def test_read_sibling_trail_stays_grantable_to_an_ordinary_analyst(store: RunStore) -> None:
+    ex = executor(store)
+    run(ex, [SPAWN_CELL])
+    iid = "impact_analyst#1"
+    run(ex, [RevokeTool(instance_id=iid, tool="read_sibling_trail", **R())], rnd=2)
+    [out] = run(ex, [GrantTool(instance_id=iid, tool="read_sibling_trail", **R())], rnd=3)
+    assert out.status == "executed"
+
+
+def test_registered_verifier_instances_survive_a_rebuild(store: RunStore) -> None:
+    from harness.runtime.instances import RoleRegistry
+
+    ex = executor(store)
+    register_independent(ex)
+    again = RoleRegistry.from_store(store, RUN)
+    inst = again.get("independent_analyst#1")
+    assert inst is not None and inst.role == "independent_analyst"
+    assert again.live_for_cell("out_C_yes", "tgt_a") is None  # never mistaken for the analyst

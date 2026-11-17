@@ -7,6 +7,7 @@ no write tools: its plan comes back through ``submit_plan`` (validated, stores n
 runtime code stores it (2c). See docs/decisions.md "Tool layer: permissions".
 Phase 3 adds grant/revoke. Phase 4a: the impact analyst gets ``event_study``; ``factor_regression``,
 ``placebo_test`` and ``bootstrap_ci`` go to the market attributor in 4b (grantable until then).
+Phase 4d adds the verifier roles ``independent_analyst`` and ``reasoning_reviewer``.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "submit_plan",
     "submit_report",
     "submit_changelog",
+    # verification (4d)
+    "submit_verdict",
     # control
     "propose_estimate",
     "declare_no_effect",
@@ -109,4 +112,24 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "reporter": frozenset(
         {"query_claims", "read_sibling_trail", "submit_report", "submit_changelog", "declare_done"}
     ),
+    # Phase 4d, the verifier panel's two LLM roles (docs/decisions.md "Verifier panel").
+    # The independent double estimate: the impact analyst's tools without read_sibling_trail
+    # (and never grantable to it) and without report_to_orchestrator; its query_claims hides
+    # claims written by analysts. It never sees forecasts, the changelog or the report.
+    "independent_analyst": frozenset(
+        {
+            "analog_search",
+            "event_study",
+            "query_claims",
+            "write_claim",
+            "fetch_page",
+            "get_price_history",
+            "get_factor_returns",
+            "company_lookup",
+            "propose_estimate",
+            "declare_no_effect",
+            "declare_done",
+        }
+    ),
+    "reasoning_reviewer": frozenset({"query_claims", "submit_verdict"}),
 }

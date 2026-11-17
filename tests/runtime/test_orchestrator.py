@@ -510,3 +510,32 @@ def test_the_handler_reports_what_the_event_wrote(store: RunStore) -> None:
     assert [(r.round, r.source) for r in result.rounds] == [(1, "rule"), (2, "rule")]
     assert result.written() == ["clm_7", "act_alice"]
     assert [(rnd, o.kind) for rnd, o in result.executed()] == [(1, "spawn"), (2, "noop")]
+
+
+def test_the_llm_orchestrator_cannot_grant_the_sibling_trail_to_the_independent_analyst(
+    store: RunStore,
+) -> None:
+    """Phase 4d: whatever the LLM asks for, the independent double estimate stays independent."""
+    ex = executor(store)
+    ex.register_verifier(
+        "independent_analyst#1",
+        "independent_analyst",
+        outcome_id="out_D_yes",
+        target_id="tgt_b",
+        at=T0,
+        event_id=NEW_DOC.id,
+        reason="independent double estimate",
+    )
+    grant = {
+        "kind": "grant_tool",
+        "instance_id": "independent_analyst#1",
+        "tool": "read_sibling_trail",
+        "reason": "let it compare notes",
+    }
+    llm = FakeLLM([submit([grant]), submit([grant], 2)])
+    handle(OrchestratedHandler(make_llm_orch(store, llm, ex), ex), routed(NEW_DOC, ALICE))
+    recs = [r for r in store.logs.directives(event_id=NEW_DOC.id) if r.kind == "grant_tool"]
+    assert recs and all(r.status == "rejected" and r.source == "llm" for r in recs)
+    assert "never grantable" in recs[0].errors[0]
+    inst = ex.registry.get("independent_analyst#1")
+    assert inst is not None and "read_sibling_trail" not in inst.tools

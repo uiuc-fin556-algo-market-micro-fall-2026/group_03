@@ -13,6 +13,7 @@ from harness.tools import (
     reporting,
     research,
     target,
+    verify,
 )
 from harness.tools.context import ToolContext
 from harness.tools.permissions import ROLE_PERMISSIONS
@@ -27,6 +28,7 @@ ALL_TOOLS: tuple[Tool, ...] = (
     *reporting.TOOLS,
     *control.TOOLS,
     *analysis.TOOLS,  # phase 4a
+    *verify.TOOLS,  # phase 4d
 )
 
 

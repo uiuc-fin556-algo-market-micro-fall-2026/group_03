@@ -14,6 +14,8 @@ def test_roles() -> None:
         "impact_analyst",
         "reporter",
         "market_attributor",  # phase 4b
+        "independent_analyst",  # phase 4d
+        "reasoning_reviewer",  # phase 4d
     }
 
 
@@ -23,7 +25,10 @@ def test_every_permission_names_a_phase_2_tool() -> None:
 
 
 def test_every_role_can_finish() -> None:
-    assert all("declare_done" in tools for tools in ROLE_PERMISSIONS.values())
+    # the reasoning reviewer finishes on its verdict (phase 4d: one call per review)
+    for role, tools in ROLE_PERMISSIONS.items():
+        finish = "submit_verdict" if role == "reasoning_reviewer" else "declare_done"
+        assert finish in tools, role
 
 
 def test_planner_and_reporter_write_nothing() -> None:
@@ -31,10 +36,25 @@ def test_planner_and_reporter_write_nothing() -> None:
     assert not ROLE_PERMISSIONS["reporter"] & WRITE_TOOLS
 
 
-def test_only_the_impact_analyst_estimates() -> None:
+def test_only_the_analysts_estimate() -> None:
     for role, tools in ROLE_PERMISSIONS.items():
         holds = bool(tools & {"propose_estimate", "declare_no_effect"})
-        assert holds == (role == "impact_analyst"), role
+        assert holds == (role in ("impact_analyst", "independent_analyst")), role
+
+
+def test_the_independent_analyst_cannot_see_other_work() -> None:
+    """Phase 4d: no sibling trail, nothing that reads forecasts, the changelog or the report."""
+    tools = ROLE_PERMISSIONS["independent_analyst"]
+    assert tools == ROLE_PERMISSIONS["impact_analyst"] - {
+        "read_sibling_trail",
+        "report_to_orchestrator",
+    }
+    assert not tools & {"read_sibling_trail", "submit_report", "submit_changelog", "submit_verdict"}
+
+
+def test_only_the_reviewer_gives_verdicts() -> None:
+    for role, tools in ROLE_PERMISSIONS.items():
+        assert ("submit_verdict" in tools) == (role == "reasoning_reviewer"), role
 
 
 def test_stance_researcher_builds_profiles_from_sources() -> None:
@@ -107,6 +127,20 @@ def test_exact_table() -> None:
             "submit_changelog",  # phase 3d
             "declare_done",
         },
+        "independent_analyst": {  # phase 4d
+            "analog_search",
+            "event_study",
+            "query_claims",
+            "write_claim",
+            "fetch_page",
+            "get_price_history",
+            "get_factor_returns",
+            "company_lookup",
+            "propose_estimate",
+            "declare_no_effect",
+            "declare_done",
+        },
+        "reasoning_reviewer": {"query_claims", "submit_verdict"},  # phase 4d
     }
     assert expected == ROLE_PERMISSIONS
 

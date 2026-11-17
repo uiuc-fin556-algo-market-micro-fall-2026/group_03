@@ -138,6 +138,7 @@ def test_never_grantable_is_the_role_exclusive_outputs() -> None:
                 "submit_changelog",
                 "submit_directives",
                 "write_market_claim",
+                "submit_verdict",  # phase 4d
             }
         )
         == NEVER_GRANTABLE
