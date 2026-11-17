@@ -48,6 +48,7 @@ NUDGE = (
     "complete, call declare_done."
 )
 MAX_ERROR_CHARS = 300
+DEFAULT_KEEP_RECENT_RESULTS = 3  # ASSUMPTION (2e): see docs/decisions.md "Session 2e"
 
 # Which field of a write tool's result names the object it wrote.
 WRITTEN_ID_KEYS: dict[str, str] = {
@@ -102,6 +103,89 @@ def render_tool_results(results: Sequence[tuple[str, str, ToolResult]]) -> str:
     return "<tool_results>\n" + "\n".join(blocks) + "\n</tool_results>"
 
 
+DIGEST_NOTE = (
+    "older results, shortened by the runtime: ids, titles and errors only; "
+    "call the tool again if you need the full result"
+)
+_DIGEST_TEXT = 80
+_DIGEST_ITEMS = 10
+_DIGEST_TITLE = 60
+
+
+def _keep_in_item(key: str) -> bool:
+    return key in ("id", "title", "status", "ticker") or key.endswith("_id")
+
+
+def _digest_value(value: Any, *, in_item: bool = False) -> Any:
+    """Keep what identifies things: ids, titles (cut), statuses and short scalars; drop text.
+
+    Inside list items only id-like keys, ``title``, ``status`` and ``ticker`` are kept.
+    """
+    if isinstance(value, bool | int | float) or value is None:
+        return value
+    if isinstance(value, str):
+        if in_item:
+            return value if len(value) <= _DIGEST_TITLE else value[: _DIGEST_TITLE - 1] + "…"
+        return value if len(value) <= _DIGEST_TEXT else None
+    if isinstance(value, list):
+        kept = [_digest_value(v, in_item=True) for v in value[:_DIGEST_ITEMS]]
+        if len(value) > _DIGEST_ITEMS:
+            kept.append(f"... {len(value) - _DIGEST_ITEMS} more")
+        return kept
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if k in ("text", "snippet", "quoted_span", "rationale", "notice"):
+                continue
+            if in_item and not _keep_in_item(k):
+                continue
+            d = _digest_value(v, in_item=in_item)
+            if d is not None and d != [] and d != {}:
+                out[k] = d
+        return out
+    return None
+
+
+def render_digest(results: Sequence[tuple[str, str, ToolResult]]) -> str:
+    """The shortened form of an old tool-results turn (session 2e). Still delimited data."""
+    lines = []
+    for call_id, name, res in results:
+        entry: dict[str, Any] = {"id": call_id, "tool": name, "ok": res.ok}
+        if res.error is not None:
+            entry["error"] = {"code": res.error.code, "message": res.error.message[:120]}
+        elif res.result is not None:
+            entry["result"] = _digest_value(res.result)
+        lines.append(_json_data(entry))
+    return (
+        f'<tool_results_digest note="{DIGEST_NOTE}">\n'
+        + "\n".join(lines)
+        + "\n</tool_results_digest>"
+    )
+
+
+@dataclass
+class _Turn:
+    """One turn of the conversation. A tool-results turn also carries its shortened digest;
+    runtime notes added to a user turn are kept in both forms."""
+
+    role: Literal["user", "assistant"]
+    full: str
+    digest: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def _view(history: Sequence[_Turn], keep_recent: int) -> list[Message]:
+    """Messages for the next call: the last ``keep_recent`` tool-results turns in full, older
+    ones as digests."""
+    with_digest = [i for i, t in enumerate(history) if t.digest is not None]
+    short = set(with_digest[:-keep_recent]) if len(with_digest) > keep_recent else set()
+    out = []
+    for i, t in enumerate(history):
+        body = t.digest if i in short and t.digest is not None else t.full
+        out.append(Message(role=t.role, content="\n\n".join([body, *t.notes])))
+    return out
+
+
 def render_runtime_error(code: str, message: str) -> str:
     payload = _json_data({"error": {"code": code, "message": message[:MAX_ERROR_CHARS]}})
     return f"<runtime_error>\n{payload}\n</runtime_error>"
@@ -130,12 +214,15 @@ def run_role(
     ctx: ToolContext,
     max_steps: int,
     max_tokens: int = DEFAULT_MAX_TOKENS,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
 ) -> RoleResult:
     """Run one role instance to completion. Never raises for model or tool misbehaviour."""
     if max_steps < 1:
         raise ValueError("max_steps must be at least 1")
     tools = registry.list_tools(role)
-    messages: list[Message] = [Message(role="user", content=task)]
+    if keep_recent_results < 1:
+        raise ValueError("keep_recent_results must be at least 1")
+    history: list[_Turn] = [_Turn("user", task)]
     steps = tokens_in = tokens_out = n_tool_calls = 0
     written: list[str] = []
     last_results: dict[str, dict[str, Any]] = {}
@@ -176,11 +263,11 @@ def run_role(
 
     def tell(text: str) -> None:
         """Add runtime text to the conversation, merged into a trailing user turn."""
-        last = messages[-1]
+        last = history[-1]
         if last.role == "user":
-            messages[-1] = Message(role="user", content=f"{last.content}\n\n{text}")
+            last.notes.append(text)
         else:
-            messages.append(Message(role="user", content=text))
+            history.append(_Turn("user", text))
 
     while steps < max_steps:
         if not ctx.budget.try_acquire_call():
@@ -189,6 +276,7 @@ def run_role(
         started = time.perf_counter()
         metadata = {"run_id": ctx.run_id, "role": role, "agent_id": ctx.agent_id, "step": steps}
         try:
+            messages = _view(history, keep_recent_results)
             resp = llm.complete(system, messages, tools, max_tokens=max_tokens, metadata=metadata)
         except LLMResponseFormatError as exc:
             ctx.budget.record_usage(None, None)
@@ -205,10 +293,10 @@ def run_role(
         tokens_in += resp.usage.input_tokens or 0
         tokens_out += resp.usage.output_tokens or 0
         log_llm(resp, started, None)
-        messages.append(Message(role="assistant", content=render_assistant(resp)))
+        history.append(_Turn("assistant", render_assistant(resp)))
 
         if not resp.tool_calls:
-            messages.append(Message(role="user", content=NUDGE))
+            history.append(_Turn("user", NUDGE))
             continue
         results: list[tuple[str, str, ToolResult]] = []
         finished = False
@@ -224,7 +312,7 @@ def run_role(
                 if call.name == "declare_done":
                     finished = True
                     summary = res.result.get("summary")
-        messages.append(Message(role="user", content=render_tool_results(results)))
+        history.append(_Turn("user", render_tool_results(results), digest=render_digest(results)))
         if finished:
             return finish("done")
     return finish("step_cap")
