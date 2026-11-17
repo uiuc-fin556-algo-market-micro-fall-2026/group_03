@@ -138,14 +138,14 @@ Events, router, orchestrator, directives, the market attributor and analysis too
 the code-level source rule), Bayesian combination, Monte Carlo, frontend, real data.
 
 ## Acceptance checklist
-- [ ] Store is append-only with working `as_of` reads; all call logs written.
+- [x] Store is append-only with working `as_of` reads; all call logs written.
 - [x] Tool layer enforces `as_of`, permissions and the claim source rule in code, with tests.
-- [ ] Planner, stance researcher, impact analyst and reporter run through the one generic runner.
-- [ ] Target discovery works on the discovery scenario and the report gives the honest counts.
+- [x] Planner, stance researcher, impact analyst and reporter run through the one generic runner.
+- [x] Target discovery works on the discovery scenario and the report gives the honest counts.
 - [ ] `make run-static` produces `report.md` and `report.json`; the report check passes.
-- [ ] Scripted end-to-end test passes with `FakeLLM`; `make check` is green with no network.
+- [x] Scripted end-to-end test passes with `FakeLLM`; `make check` is green with no network.
 - [ ] One manual real-LLM run done and its observations written in the summary.
-- [ ] `CLAUDE.md` layout and `SETUP.md` updated for new folders and make targets.
+- [x] `CLAUDE.md` layout and `SETUP.md` updated for new folders and make targets.
 
 ## Phase 2 summary
 _(Claude Code fills this in when the phase is done.)_

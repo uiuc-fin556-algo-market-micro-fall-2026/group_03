@@ -640,3 +640,94 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     The planner reads its plan from the last `submit_plan`.
 - **Reason:** the same loop for every role, nothing that can crash a run, and an audit trail of every
   call.
+
+### 2026-11-17 — Aggregator: v1 rules
+- **Phase:** 2d
+- **Decision** (`harness/quant/aggregate.py`, formulas in its docstring), approved by the user:
+  - **Evidence score** of an estimate = (distinct sources) × (mean confidence of what it cites). The
+    sources are the distinct `source_id`s of the cited claims plus the distinct price windows. A price
+    window counts as one source with confidence 0.5 (ASSUMPTION). Claims not in the store add nothing.
+  - **Cell** (outcome × target):
+    - Its `estimated` estimates are combined with weights score/Σscore: weighted mean, and weighted
+      mixture variance for `sd`.
+    - Nulls in a numeric cell are listed but don't move the number.
+    - Otherwise the cell is `no_detectable_effect` if any estimate says so (a conclusion beats a gap),
+      else `pending`. That includes no estimate at all, and estimates that carry no evidence weight.
+  - **Driver:** the design §9 step 1 binary mixture with p = P(yes). A null cell enters that math as
+    μ = 0, σ = 0, and is never stored or shown as 0. A pending cell gives no mixture.
+  - **Target:** driver means and variances add (ASSUMPTION for open question §16.5: effects are additive
+    and independent, so correlated drivers make the interval too narrow until phase 4). The interval is
+    normal at 80% (ASSUMPTION: matches the coverage check in design §15).
+    - Any pending cell or missing probability makes the forecast `pending`.
+    - All cells null gives `no_detectable_effect` with no number.
+    - Otherwise `estimated`. Forecast id `fct_<target id>`.
+  - **Driver probability:** the mid of the latest quote on the venue of record at `as_of`, or `last` when a
+    side is missing (ASSUMPTION for open question §16.1, logged at INFO). With no price, it's none and the
+    forecasts are pending. Venues are never blended.
+- **Options considered:** treating nulls as excluded drivers; a joint distribution now (phase 4); Monte
+  Carlo intervals (phase 4).
+- **Reason:** the simplest weighting the spec allows, with every simplification written down and flagged
+  in each report's notes.
+
+### 2026-11-17 — Report: code renders numbers, the LLM writes prose
+- **Phase:** 2d
+- **Decision:** code renders every table, every number and every footnote of `report.md`, plus the
+  discovery counts, notes and evidence list, from the stored objects (and the probability quotes of the
+  run). `report.json` is the same content, structured (`ReportData`). **The reporter LLM writes prose
+  only**: a `summary` and a `reading` of the evidence, through the reporter-only `submit_report` tool.
+  - `submit_report` is bound to the draft's footnote ids, validates, and stores nothing.
+  - It refuses headings, tables, footnote definitions, references the draft doesn't define, more than
+    300 words per section, and decimals or percentages without a footnote.
+  - The reporter sees the draft as delimited data.
+  - Footnotes: `[^pN]` probability (its quote), `[^fN]` forecast (its cells and probabilities), `[^cN]`
+    cell (estimate ids, claim ids, source URLs, quoted spans, price windows). Null and pending cells get
+    footnotes too, with their reasons.
+- **Options considered:** the LLM writing the whole Markdown, tables included, with the check catching
+  mistakes. Closer to the letter of "Reporter (LLM): writes report.md", but more likely to fail on real
+  runs.
+- **Reason:** the v1 criterion "every number traces to a source" then holds by construction, with the
+  check as a second guard. Chosen by the user.
+
+### 2026-11-17 — Report check rules
+- **Phase:** 2d
+- **Decision** (`harness/agents/report_check.py`, number rules in `harness/core/footnotes.py`). The run
+  fails if:
+  - any cell of the probability, forecast or matrix table contains a number but no footnote reference.
+    The row label (first column) and the header row are exempt.
+  - a sentence in a prose section contains a decimal or a percentage but no footnote reference. Dates
+    and whole-number counts are exempt (added by the user).
+  - a footnote reference has no definition, or a footnote is defined twice.
+  - a footnote definition names a `clm_`, `est_` or `fct_` id that isn't in the store.
+
+  Numbers inside names (`SYN_NUL1`, `agent-2`), footnote labels and ISO dates are not numbers. A failed
+  check still writes both files; `report.json` lists the problems, and `scripts/run_static.py` exits 1.
+- **Reason:** makes the v1 criterion testable. The probability table and the prose rules go beyond the
+  spec's forecast and matrix tables, as approved.
+
+### 2026-11-17 — Static run and `make run-static`
+- **Phase:** 2d
+- **Decision:**
+  - One budget meter and one clock (fixed at `as_of`) for the whole run, reporter included.
+    `run_research_pass` accepts both.
+  - Run id is `run_<UTC wall time>_<6 hex>`. Run ids are not replayed objects.
+  - The `runs` row gets `created_at = as_of`. `git_commit` is HEAD, with `+dirty` when the tree has
+    changes, or none outside git.
+  - `--max-llm-calls` / `--max-tokens` override the scenario budget for one run. They are recorded in
+    `report.json` (`run_info.overrides`), and the config hash covers the file plus the overrides.
+  - The CLI refuses to run when `ANTHROPIC_API_KEY` is set (as `llm_ping.py` does). It loads `.env` with
+    python-dotenv and reads `HARNESS_LLM_MAX_CONCURRENCY` (default 2).
+  - Each report's notes list the budget exhaustion, the pending cells, roles that didn't start or stopped
+    early, setup and plan notes, missing probabilities, joint outcomes deferred to phase 4, a missing
+    reporter submission, and the two standing assumptions.
+  - Scripted test fixtures (`tests/fixtures/scripts/*.yaml`) are synthetic only. A pseudo-tool `null_rest`
+    in the test helper expands to `declare_no_effect` for an analyst's remaining targets.
+- **Reason:** the spec's CLI, with every run reproducible from its record.
+
+### 2026-11-17 — Manual real-LLM run: when truth may be read
+- **Phase:** 2d
+- **Decision:** for the phase 2 manual run (`--max-llm-calls 60`, real `claude` CLI backend), Claude Code
+  may read the sealed `truth.json` by hand, only after the run has finished, and only to write the
+  observations in the phase 2 summary. No prompt or code change may be made based on it. Truth stays
+  sealed from every adapter, tool, agent and prompt (CLAUDE.md rule 3). Set by the user.
+- **Reason:** the observations need a comparison with the planted answers, and the evaluation must not
+  leak into the system it evaluates.
