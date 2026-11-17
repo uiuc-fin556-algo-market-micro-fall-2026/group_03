@@ -1,0 +1,41 @@
+# 2026 US midterms, synthetic replay (phase 2). All companies, people and the state "XX" are fictional.
+# Drivers and tickers must match the generator config `midterms_v1` (harness/synthetic/configs.py);
+# tests/core/test_scenario_config.py checks this. Generate the dataset with `make synth`.
+
+id: scn_midterms_2026_synthetic
+question: >-
+  How would control of the House, the Senate and the XX governorship affect these companies?
+dataset: data/synthetic/midterms_v1
+
+# Driver contract ids in the dataset. Each one becomes one DriverMarket (mkt_<id>) covering both venues.
+drivers:
+  - HOUSE_D   # Democrats win the House in 2026
+  - SENATE_D  # Democrats win the Senate in 2026
+  - GOV_XX    # Democrat wins the 2026 XX governor race
+
+# Target tickers in the dataset. Each one becomes one ImpactTarget (tgt_<ticker>).
+targets:
+  - SYN_ENRG  # Synthetic Petroleum Corp
+  - SYN_DEFN  # Synthetic Aerospace & Defense
+  - SYN_HLTH  # Synthetic Health Plans
+  - SYN_XXUT  # XX Power & Light
+  - SYN_WEAK  # Synthetic Building Materials
+  - SYN_NUL1  # Synthetic Consumer Brands
+  - SYN_NUL2  # Synthetic Cloud Software
+  - SYN_NUL3  # Synthetic Water Services
+
+# Defaults written out. Placeholders for open questions 16.2 and 16.3 (docs/decisions.md).
+trigger_rules:
+  min_move_pts: 5.0     # probability points, 0-100
+  window: PT1H          # ISO 8601 duration
+  debounce: PT30M
+  liquidity_floor: 0.0
+
+budget:
+  per_event: 50000        # tokens; used from phase 3
+  per_day: 1000000        # tokens; used from phase 3
+  max_llm_calls_per_run: 100
+  max_tokens_per_run: 500000
+  max_steps_per_role: 12
+
+domain_tags: [us_politics, midterms_2026, synthetic]

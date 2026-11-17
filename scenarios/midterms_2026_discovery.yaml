@@ -1,0 +1,34 @@
+# 2026 US midterms, synthetic replay, target discovery (phase 2): same drivers, no targets.
+# All companies, people and the state "XX" are fictional.
+# Drivers must match the generator config `midterms_v1` (harness/synthetic/configs.py);
+# tests/core/test_scenario_config.py checks the synthetic file. Generate the dataset with `make synth`.
+
+id: scn_midterms_2026_discovery
+question: >-
+  Which companies would control of the House, the Senate and the XX governorship affect, and how?
+dataset: data/synthetic/midterms_v1
+
+# Driver contract ids in the dataset. Each one becomes one DriverMarket (mkt_<id>) covering both venues.
+drivers:
+  - HOUSE_D   # Democrats win the House in 2026
+  - SENATE_D  # Democrats win the Senate in 2026
+  - GOV_XX    # Democrat wins the 2026 XX governor race
+
+# Empty: the planner runs target discovery and proposes the candidates.
+targets: []
+
+# Defaults written out. Placeholders for open questions 16.2 and 16.3 (docs/decisions.md).
+trigger_rules:
+  min_move_pts: 5.0     # probability points, 0-100
+  window: PT1H          # ISO 8601 duration
+  debounce: PT30M
+  liquidity_floor: 0.0
+
+budget:
+  per_event: 50000        # tokens; used from phase 3
+  per_day: 1000000        # tokens; used from phase 3
+  max_llm_calls_per_run: 100
+  max_tokens_per_run: 500000
+  max_steps_per_role: 12
+
+domain_tags: [us_politics, midterms_2026, synthetic, discovery]

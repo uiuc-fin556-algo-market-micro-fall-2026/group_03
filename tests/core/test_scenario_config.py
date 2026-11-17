@@ -1,0 +1,142 @@
+"""Scenario YAML files load into a validated ``Scenario`` (phase-2.md §2a)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+
+from harness.core.scenario_config import ScenarioConfigError, load_scenario
+from harness.synthetic.configs import MIDTERMS_V1
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SYNTHETIC = REPO_ROOT / "scenarios" / "midterms_2026_synthetic.yaml"
+DISCOVERY = REPO_ROOT / "scenarios" / "midterms_2026_discovery.yaml"
+T0 = datetime(2026, 10, 15, tzinfo=UTC)
+
+MINIMAL = """\
+id: scn_example
+question: If X happens, what happens to Y?
+dataset: data/example
+drivers: [C1, C2]
+targets: [AAA]
+"""
+
+
+def write(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "scenario.yaml"
+    path.write_text(text)
+    return path
+
+
+# ------------------------------------------------------------------ the committed scenarios
+
+
+def test_synthetic_scenario_loads() -> None:
+    cfg = load_scenario(SYNTHETIC, created_at=T0)
+    sc = cfg.scenario
+    assert sc.id == "scn_midterms_2026_synthetic"
+    assert sc.version == 1 and sc.created_at == T0
+    assert "the XX governorship" in sc.question
+    assert cfg.dataset == Path("data/synthetic/midterms_v1")
+    assert cfg.driver_contract_ids == ("HOUSE_D", "SENATE_D", "GOV_XX")
+    assert sc.driver_market_ids == ["mkt_HOUSE_D", "mkt_SENATE_D", "mkt_GOV_XX"]
+    assert len(cfg.target_tickers) == 8
+    assert sc.target_ids == [f"tgt_{t}" for t in cfg.target_tickers]
+
+
+def test_synthetic_scenario_matches_the_generator_config() -> None:
+    """The scenario names exactly the drivers and tickers that `make synth` generates."""
+    cfg = load_scenario(SYNTHETIC, created_at=T0)
+    assert list(cfg.driver_contract_ids) == [d.contract_id for d in MIDTERMS_V1.drivers]
+    assert list(cfg.target_tickers) == [t.ticker for t in MIDTERMS_V1.targets]
+
+
+def test_synthetic_scenario_budget_and_trigger_rules() -> None:
+    sc = load_scenario(SYNTHETIC, created_at=T0).scenario
+    assert sc.budget.max_llm_calls_per_run > 0
+    assert sc.budget.max_tokens_per_run > 0
+    assert sc.budget.max_steps_per_role > 0
+    assert sc.trigger_rules.window == timedelta(hours=1)
+    assert sc.trigger_rules.debounce == timedelta(minutes=30)
+
+
+def test_discovery_scenario_has_same_drivers_and_no_targets() -> None:
+    synth = load_scenario(SYNTHETIC, created_at=T0)
+    disc = load_scenario(DISCOVERY, created_at=T0)
+    assert disc.scenario.id == "scn_midterms_2026_discovery"
+    assert disc.driver_contract_ids == synth.driver_contract_ids
+    assert disc.scenario.driver_market_ids == synth.scenario.driver_market_ids
+    assert disc.target_tickers == ()
+    assert disc.scenario.target_ids == []
+    assert disc.dataset == synth.dataset
+
+
+def test_config_hash_is_sha256_of_the_file() -> None:
+    cfg = load_scenario(SYNTHETIC, created_at=T0)
+    assert cfg.source_path == SYNTHETIC
+    assert cfg.config_hash == sha256(SYNTHETIC.read_bytes()).hexdigest()
+
+
+# ------------------------------------------------------------------ loader rules
+
+
+def test_minimal_file_uses_model_defaults(tmp_path: Path) -> None:
+    cfg = load_scenario(write(tmp_path, MINIMAL), created_at=T0)
+    assert cfg.scenario.budget.per_event == 50_000
+    assert cfg.scenario.trigger_rules.min_move_pts == 5.0
+    assert cfg.scenario.domain_tags == []
+
+
+def test_same_file_gives_same_scenario(tmp_path: Path) -> None:
+    path = write(tmp_path, MINIMAL)
+    assert load_scenario(path, created_at=T0) == load_scenario(path, created_at=T0)
+
+
+def test_created_at_must_be_aware(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="naive"):
+        load_scenario(write(tmp_path, MINIMAL), created_at=datetime(2026, 10, 15))
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        (MINIMAL + "surprise: 1\n", "surprise"),
+        (MINIMAL.replace("question: If X happens, what happens to Y?\n", ""), "question"),
+        (MINIMAL.replace("question: If X happens, what happens to Y?", "question: '  '"), "empty"),
+        (MINIMAL.replace("drivers: [C1, C2]", "drivers: []"), "drivers"),
+        (MINIMAL.replace("drivers: [C1, C2]", "drivers: [C1, C1]"), "duplicate"),
+        (MINIMAL.replace("targets: [AAA]", "targets: [AAA, AAA]"), "duplicate"),
+        (MINIMAL.replace("targets: [AAA]", "targets: ['A B']"), "whitespace"),
+        (MINIMAL.replace("id: scn_example", "id: example"), "prefix"),
+        (MINIMAL + "budget: {per_event: 0}\n", "per_event"),
+        (MINIMAL + "budget: {max_steps_per_role: '5'}\n", "max_steps_per_role"),
+        (MINIMAL + "budget: {surprise: 5}\n", "surprise"),
+        (MINIMAL + "trigger_rules: {window: 1:00:00}\n", "window"),  # YAML reads 3600
+        (MINIMAL + "trigger_rules: {window: PT0S}\n", "window"),
+        (MINIMAL + "starts: 2026-10-01T12:00:00\n", "timestamp"),  # unquoted -> naive datetime
+        (MINIMAL + "id: scn_again\n", "duplicate key"),
+        ("- just\n- a list\n", "mapping"),
+        ("", "mapping"),
+        ("id: [unclosed\n", "YAML"),
+    ],
+)
+def test_bad_files_are_rejected(tmp_path: Path, text: str, match: str) -> None:
+    with pytest.raises(ScenarioConfigError, match=match):
+        load_scenario(write(tmp_path, text), created_at=T0)
+
+
+def test_error_names_the_file(tmp_path: Path) -> None:
+    path = write(tmp_path, MINIMAL + "surprise: 1\n")
+    with pytest.raises(ScenarioConfigError, match="scenario.yaml"):
+        load_scenario(path, created_at=T0)
+
+
+def test_iso_duration_strings_are_accepted(tmp_path: Path) -> None:
+    text = MINIMAL + "trigger_rules: {window: PT2H, debounce: PT15M, min_move_pts: 3}\n"
+    rules = load_scenario(write(tmp_path, text), created_at=T0).scenario.trigger_rules
+    assert rules.window == timedelta(hours=2)
+    assert rules.debounce == timedelta(minutes=15)
+    assert rules.min_move_pts == 3.0

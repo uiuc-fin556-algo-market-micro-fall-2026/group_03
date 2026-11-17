@@ -1,0 +1,178 @@
+"""Load a Scenario config file (YAML) into a validated ``Scenario``.
+
+File layout (unknown keys are rejected)::
+
+    id: scn_<name>             # the Scenario id
+    question: ...              # one sentence
+    dataset: data/...          # dataset directory, as written (relative to the working directory)
+    drivers: [CONTRACT_ID, ...]  # driver contract ids in the dataset, at least one
+    targets: [TICKER, ...]     # may be empty: target discovery
+    trigger_rules: {...}       # optional, TriggerRules fields; durations as ISO 8601 ("PT1H")
+    budget: {...}              # optional, Budget fields
+    domain_tags: [...]         # optional
+
+The YAML is converted to JSON and validated in Pydantic's strict JSON mode, so YAML's implicit
+typing cannot slip through: ``1:00:00`` (which YAML reads as the integer 3600) is not a duration,
+and an unquoted timestamp (which YAML reads as a naive datetime) is an error.
+
+Domain words belong in the YAML files, never in this module.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import date, datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import Annotated, Any, Self
+
+import yaml
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from harness.core.models import (
+    Budget,
+    DriverMarket,
+    ImpactTarget,
+    NonBlankStr,
+    Scenario,
+    TriggerRules,
+)
+from harness.core.timeutils import ensure_utc
+
+
+class ScenarioConfigError(ValueError):
+    """A scenario file that cannot be read or does not validate. The message names the file."""
+
+
+def _token(value: str) -> str:
+    if not value or any(ch.isspace() for ch in value):
+        raise ValueError(f"{value!r} must be non-empty with no whitespace")
+    return value
+
+
+Token = Annotated[str, AfterValidator(_token)]
+
+
+def _unique(name: str, values: list[str]) -> None:
+    seen = {v for v in values if values.count(v) > 1}
+    if seen:
+        raise ValueError(f"duplicate {name}: {sorted(seen)}")
+
+
+class _ScenarioFile(BaseModel):
+    """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    id: NonBlankStr
+    question: NonBlankStr
+    dataset: NonBlankStr
+    drivers: list[Token] = Field(min_length=1)
+    targets: list[Token] = Field(default_factory=list)
+    trigger_rules: TriggerRules = Field(default_factory=TriggerRules)
+    budget: Budget = Field(default_factory=Budget)
+    domain_tags: list[NonBlankStr] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _no_duplicates(self) -> Self:
+        _unique("drivers", self.drivers)
+        _unique("targets", self.targets)
+        return self
+
+
+@dataclass(frozen=True)
+class ScenarioConfig:
+    """A loaded scenario file: the ``Scenario`` object plus the run settings next to it."""
+
+    scenario: Scenario
+    dataset: Path
+    driver_contract_ids: tuple[str, ...]
+    target_tickers: tuple[str, ...]
+    source_path: Path
+    config_hash: str  # sha256 hex of the file bytes, for the runs table
+
+
+def driver_market_id(contract_id: str) -> str:
+    """The DriverMarket id of a dataset contract.
+
+    ASSUMPTION: one DriverMarket per contract, covering every venue that quotes it; which venue's
+    price counts is the venue-of-record ASSUMPTION (open question §16.1). See docs/decisions.md
+    "Scenario config: driver and target ids".
+    """
+    return f"{DriverMarket.ID_PREFIX}{contract_id}"
+
+
+def target_id(ticker: str) -> str:
+    """The ImpactTarget id of a dataset ticker."""
+    return f"{ImpactTarget.ID_PREFIX}{ticker}"
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """A safe loader that refuses duplicate mapping keys (plain ``safe_load`` keeps the last)."""
+
+
+def _construct_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    keys = [loader.construct_object(k, deep=True) for k, _ in node.value]
+    dupes = sorted({str(k) for k in keys if keys.count(k) > 1})
+    if dupes:
+        raise ScenarioConfigError(f"duplicate key(s) {dupes}")
+    return loader.construct_mapping(node, deep=True)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping,
+)
+
+
+def _to_json(data: Any) -> str:
+    def reject(value: Any) -> Any:
+        if isinstance(value, datetime | date):
+            raise ScenarioConfigError(
+                f"unquoted timestamp {value!r}: YAML reads it without a time zone; quote it"
+            )
+        raise ScenarioConfigError(f"unsupported YAML value {value!r}")
+
+    return json.dumps(data, default=reject)
+
+
+def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
+    """Read and validate the scenario file at ``path``.
+
+    ``created_at`` comes from the caller's clock (never the wall clock inside), so loading the
+    same file twice gives equal objects. Raises ``ScenarioConfigError`` for any bad file.
+    """
+    created_at = ensure_utc(created_at)
+    raw = path.read_bytes()
+    try:
+        try:
+            data = yaml.load(raw, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+        except yaml.YAMLError as exc:
+            raise ScenarioConfigError(f"not valid YAML: {exc}") from None
+        if not isinstance(data, dict):
+            raise ScenarioConfigError("top level must be a mapping of keys to values")
+        try:
+            spec = _ScenarioFile.model_validate_json(_to_json(data))
+            scenario = Scenario(
+                id=spec.id,
+                created_at=created_at,
+                question=spec.question,
+                driver_market_ids=[driver_market_id(c) for c in spec.drivers],
+                target_ids=[target_id(t) for t in spec.targets],
+                trigger_rules=spec.trigger_rules,
+                budget=spec.budget,
+                domain_tags=spec.domain_tags,
+            )
+        except ValidationError as exc:
+            raise ScenarioConfigError(str(exc)) from None
+    except ScenarioConfigError as exc:
+        raise ScenarioConfigError(f"{path}: {exc}") from None
+    return ScenarioConfig(
+        scenario=scenario,
+        dataset=Path(spec.dataset),
+        driver_contract_ids=tuple(spec.drivers),
+        target_tickers=tuple(spec.targets),
+        source_path=path,
+        config_hash=sha256(raw).hexdigest(),
+    )
