@@ -140,7 +140,7 @@ def test_the_rule_loop_is_deterministic(tmp_path: Path, store: RunStore) -> None
         assert [r.model_dump() for r in other.logs.directives(run_id=RUN)] == first
 
 
-def test_the_llm_loop_calls_once_per_handled_event_when_it_says_noop(store: RunStore) -> None:
+def test_the_llm_loop_calls_once_per_research_event_when_it_says_noop(store: RunStore) -> None:
     def script(req: LLMRequest) -> LLMResponse:
         return LLMResponse(
             tool_calls=[
@@ -159,9 +159,9 @@ def test_the_llm_loop_calls_once_per_handled_event_when_it_says_noop(store: RunS
     bus.publish(events())
     asyncio.run(bus.drain())
     handled = [r.event_id for r in store.logs.routes(run_id=RUN, status="handled")]
-    assert len(handled) == 4 and len(llm.calls) == 4
+    assert len(handled) == 4 and len(llm.calls) == 3  # the market move needs no LLM (3d)
     recs = store.logs.directives(run_id=RUN)
     assert [(r.event_id, r.kind, r.source) for r in recs if r.source != "setup"] == [
-        (e, "noop", "llm") for e in handled
+        (e, "noop", "rule" if e.startswith("evt_market_move") else "llm") for e in handled
     ]
     assert launcher.calls == []

@@ -322,7 +322,7 @@ def noop(reason: str = "nothing to do") -> dict[str, Any]:
 def test_a_good_llm_output_is_executed(store: RunStore) -> None:
     llm = FakeLLM([submit([noop()])])
     ex = executor(store)
-    event = move("C", 10, 0.40, 0.46)
+    event = beat(24)  # a research event (moves skip the LLM, 3d)
     handle(
         OrchestratedHandler(make_llm_orch(store, llm, ex), ex),
         routed(event, "aggregator:tgt_a", as_of="x"),
@@ -403,10 +403,8 @@ def test_llm_errors_fall_back_too(store: RunStore) -> None:
 
     llm = FakeLLM(broken)
     ex = executor(store)
-    event = move("C", 10, 0.40, 0.46)
-    handle(
-        OrchestratedHandler(make_llm_orch(store, llm, ex), ex), routed(event, "aggregator:tgt_a")
-    )
+    event = beat(24)  # a research event (moves skip the LLM, 3d)
+    handle(OrchestratedHandler(make_llm_orch(store, llm, ex), ex), routed(event))
     assert len(llm.calls) == 2
     calls = store.logs.llm_calls(run_id=RUN)
     assert [c.ok for c in calls] == [False, False] and "backend down" in (calls[0].error or "")
@@ -420,8 +418,8 @@ def test_no_llm_budget_means_no_llm_call(store: RunStore) -> None:
     orch = make_llm_orch(store, llm, ex, Budget(max_llm_calls_per_run=1))
     orch._budget.try_acquire_call()  # use up the only call
     orch._budget.record_usage(1, 1)
-    event = move("C", 10, 0.40, 0.46)
-    handle(OrchestratedHandler(orch, ex), routed(event, "aggregator:tgt_a"))
+    event = beat(24)  # a research event (moves skip the LLM, 3d)
+    handle(OrchestratedHandler(orch, ex), routed(event))
     assert llm.calls == []
     [rec] = store.logs.directives(event_id=event.id)
     assert rec.source == "rule_fallback" and "budget" in rec.result["fallback_reason"]
@@ -467,3 +465,25 @@ def test_the_context_shows_instances_budget_and_previous_round(store: RunStore) 
     assert [i["instance_id"] for i in payload["instances"]] == ["impact_analyst#1"]
     assert payload["previous_round"][0]["errors"] == ["unknown instance ghost#1"]
     assert payload["budget"]["calls_remaining"] == Budget().max_llm_calls_per_run
+
+
+@pytest.mark.parametrize(
+    "event", [move("C", 10, 0.40, 0.46), resolution("C", 20)], ids=["move", "resolution"]
+)
+def test_probability_only_events_never_call_the_llm(store: RunStore, event: Event) -> None:
+    """Phase 3d: re-weighting is code; phase 4 revisits this for the market attributor."""
+    llm = FakeLLM([])  # any call would fail
+    ex = executor(store)
+    orch = make_llm_orch(store, llm, ex)
+    handle(OrchestratedHandler(orch, ex), routed(event, "aggregator:tgt_a"))
+    assert llm.calls == [] and store.logs.llm_calls() == []
+    [rec] = store.logs.directives(event_id=event.id)
+    assert (rec.kind, rec.source) == ("noop", "rule")
+
+
+def test_the_handler_reports_what_the_event_wrote(store: RunStore) -> None:
+    ex = executor(store, FakeLauncher(written=["clm_7", "act_alice"]))
+    result = OrchestratedHandler(RuleOrchestrator(store), ex).handle(routed(NEW_DOC, ALICE))
+    assert [(r.round, r.source) for r in result.rounds] == [(1, "rule"), (2, "rule")]
+    assert result.written() == ["clm_7", "act_alice"]
+    assert [(rnd, o.kind) for rnd, o in result.executed()] == [(1, "spawn"), (2, "noop")]

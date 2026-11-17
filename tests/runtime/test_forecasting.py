@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -9,9 +10,21 @@ from statistics import NormalDist
 from typing import Any
 
 import pytest
-from runtime_samples import T0, StubData, StubMarkets, beat, contract, doc, hour, move
+from runtime_samples import (
+    T0,
+    FakeLauncher,
+    StubData,
+    StubMarkets,
+    beat,
+    contract,
+    doc,
+    hour,
+    move,
+)
 
+from harness.core.budget import BudgetMeter
 from harness.core.models import (
+    Budget,
     Claim,
     DriverMarket,
     Forecast,
@@ -20,9 +33,19 @@ from harness.core.models import (
     Outcome,
     TriggerRules,
 )
-from harness.runtime.forecasting import Forecaster, material_change
+from harness.llm.client import FakeLLM, LLMResponse, ToolCall, Usage
+from harness.runtime.directives import DirectiveExecutor
+from harness.runtime.forecasting import (
+    Changelog,
+    ChangelogReporter,
+    Forecaster,
+    ForecastingHandler,
+    material_change,
+)
+from harness.runtime.orchestrator import LLMOrchestrator, OrchestratedHandler, RuleOrchestrator
 from harness.runtime.router import RoutedEvent
 from harness.store import RunStore
+from harness.tools import default_registry
 
 Z80 = NormalDist().inv_cdf(0.9)
 
@@ -296,3 +319,200 @@ def test_affected_targets(fstore: RunStore) -> None:
     nd = RoutedEvent(doc("d", 10, ["x"]), "handled", tags=())
     assert f.affected(nd, ["clm_9", "est_bn", "act_x"]) == ["tgt_b"]  # estimates written
     assert f.affected(nd, []) == []
+
+
+# ------------------------------------------------------------------ handler + changelog
+
+
+class EstimateLauncher:
+    """A role 'run' that writes a new version of one estimate at the event's time."""
+
+    def __init__(self, store: RunStore, est_id: str, mean: float) -> None:
+        self.store, self.est_id, self.mean = store, est_id, mean
+
+    def launch(self, inst: Any, notes: Any, as_of: datetime) -> dict[str, Any]:
+        est = self.store.objects.get(self.est_id)
+        assert isinstance(est, ImpactEstimate)
+        self.store.objects.put(
+            est.next_version(created_at=as_of, mean=self.mean, created_by=inst.instance_id)
+        )
+        return {"status": "done", "summary": "re-estimated", "written": [self.est_id]}
+
+
+def pipeline(
+    store: RunStore,
+    tmp_path: Path,
+    *,
+    kind: str = "rule",
+    llm: FakeLLM | None = None,
+    launcher: Any = None,
+) -> tuple[ForecastingHandler, FakeLLM]:
+    llm = llm or FakeLLM([])
+    ex = DirectiveExecutor(
+        store,
+        run_id="run_f",
+        launcher=launcher or FakeLauncher(),
+        registry=default_registry(),
+        budget=Budget(per_event=10_000, per_day=50_000),
+    )
+    rule = RuleOrchestrator(store)
+    orch: Any = rule
+    meter = BudgetMeter(Budget())
+    if kind == "llm":
+        orch = LLMOrchestrator(
+            llm=llm, store=store, run_id="run_f", budget=meter, rule=rule, scenario="Question: q"
+        )
+    reporter = ChangelogReporter(
+        store=store,
+        data=StubData(markets()),  # type: ignore[arg-type]
+        llm=llm,
+        budget=meter,
+        run_id="run_f",
+        scenario_id="scn_test",
+        scenario="Question: q",
+        max_role_tokens=10_000,
+    )
+    changelog = Changelog(
+        store,
+        run_id="run_f",
+        scenario_id="scn_test",
+        path=tmp_path / "changelog.md",
+        reporter=reporter,
+    )
+    handler = ForecastingHandler(OrchestratedHandler(orch, ex), forecaster(store), changelog)
+    return handler, llm
+
+
+def seed(store: RunStore) -> None:
+    forecaster(store).update(["tgt_a", "tgt_b"], hour(10))
+
+
+MOVE = RoutedEvent(
+    move("C", 40, 0.70, 0.80), "handled", tags=("aggregator:tgt_a", "aggregator:tgt_b")
+)
+
+
+@pytest.mark.parametrize("kind", ["rule", "llm"])
+def test_a_probability_only_event_versions_forecasts_with_zero_llm_calls(
+    fstore: RunStore, tmp_path: Path, kind: str
+) -> None:
+    seed(fstore)
+    handler, llm = pipeline(fstore, tmp_path, kind=kind)  # FakeLLM([]): any call fails
+    asyncio.run(handler(MOVE))
+    assert llm.calls == [] and fstore.logs.llm_calls() == []
+    a = fstore.objects.get("fct_tgt_a")
+    assert isinstance(a, Forecast) and a.version == 2 and a.as_of == hour(40)
+    [entry] = fstore.logs.changelog(run_id="run_f")
+    assert entry.id == f"chg_{MOVE.event.id}" and entry.material and entry.written_by == "code"
+    assert entry.why.startswith("Probability-only change")
+    assert [(c.target_id, c.kind) for c in entry.changes] == [
+        ("tgt_a", "material"),
+        ("tgt_b", "minor"),
+    ]
+    assert "C 0.700 -> 0.800" in entry.trigger["summary"]
+    assert entry.links["events"] == [MOVE.event.id] and entry.links["forecasts"] == [
+        "fct_tgt_a",
+        "fct_tgt_b",
+    ]
+
+
+def test_a_research_change_gets_one_reporter_entry_with_links(
+    fstore: RunStore, tmp_path: Path
+) -> None:
+    seed(fstore)
+    why = "The rerun estimate est_ay now rests on clm_1 alone."
+    llm = FakeLLM(
+        [
+            LLMResponse(
+                tool_calls=[ToolCall(id="r1", name="submit_changelog", arguments={"why": why})],
+                model="fake",
+                usage=Usage(input_tokens=5, output_tokens=5),
+            ),
+            LLMResponse(
+                tool_calls=[ToolCall(id="r2", name="declare_done", arguments={"summary": "ok"})],
+                model="fake",
+                usage=Usage(input_tokens=5, output_tokens=5),
+            ),
+        ]
+    )
+    handler, _ = pipeline(
+        fstore, tmp_path, llm=llm, launcher=EstimateLauncher(fstore, "est_ay", 0.08)
+    )
+    hb = RoutedEvent(beat(11), "handled", tags=("impact_analyst:est_ay",))
+    asyncio.run(handler(hb))
+    [entry] = fstore.logs.changelog(event_id=hb.event.id)
+    assert entry.material and entry.why == why and entry.written_by == "reporter#1"
+    assert entry.links["estimates"] == ["est_ay"] and entry.links["claims"] == ["clm_1"]
+    assert entry.links["directives"] == ["1.0"]  # round 1, the spawn
+    reporters = {c.agent_id for c in fstore.logs.llm_calls() if c.role == "reporter"}
+    assert reporters == {"reporter#1"}
+    assert "tgt_a: v1 -> v2" in entry.what_changed
+
+
+def test_a_reporter_that_gives_up_leaves_a_code_why(fstore: RunStore, tmp_path: Path) -> None:
+    seed(fstore)
+    llm = FakeLLM(
+        [
+            LLMResponse(
+                tool_calls=[ToolCall(id="r", name="declare_done", arguments={"summary": "no"})],
+                model="fake",
+            )
+        ]
+    )
+    handler, _ = pipeline(
+        fstore, tmp_path, llm=llm, launcher=EstimateLauncher(fstore, "est_ay", 0.08)
+    )
+    asyncio.run(handler(RoutedEvent(beat(11), "handled", tags=("impact_analyst:est_ay",))))
+    [entry] = fstore.logs.changelog()
+    assert entry.written_by == "code" and "reporter gave no accepted text" in entry.why
+    assert "est_ay" in entry.why
+
+
+def test_minor_changes_get_a_one_line_code_entry(fstore: RunStore, tmp_path: Path) -> None:
+    seed(fstore)
+    handler, llm = pipeline(fstore, tmp_path)
+    small = RoutedEvent(move("C", 12, 0.50, 0.52), "handled", tags=("aggregator:tgt_a",))
+    asyncio.run(handler(small))
+    [entry] = fstore.logs.changelog()
+    assert not entry.material and entry.written_by == "code" and llm.calls == []
+    assert entry.why.startswith("Minor update") and "\n" not in entry.why
+
+
+def test_events_that_change_no_forecast_write_no_entry(fstore: RunStore, tmp_path: Path) -> None:
+    seed(fstore)
+    handler, _ = pipeline(fstore, tmp_path)
+    asyncio.run(handler(RoutedEvent(doc("d", 10, ["x"]), "handled", tags=())))
+    same = RoutedEvent(move("C", 10, 0.4, 0.5), "handled", tags=("aggregator:tgt_a",))
+    asyncio.run(handler(same))  # same time and p as the seed: nothing changed
+    assert fstore.logs.changelog() == []
+    assert not (tmp_path / "changelog.md").exists()
+
+
+def test_the_markdown_file_gets_one_section_per_entry(fstore: RunStore, tmp_path: Path) -> None:
+    seed(fstore)
+    handler, _ = pipeline(fstore, tmp_path)
+    asyncio.run(handler(MOVE))
+    asyncio.run(
+        handler(RoutedEvent(move("C", 41, 0.79, 0.81), "handled", tags=("aggregator:tgt_a",)))
+    )
+    text = (tmp_path / "changelog.md").read_text(encoding="utf-8")
+    assert text.count("\n## ") + text.startswith("## ") == 2
+    assert f"market_move `{MOVE.event.id}` (material)" in text
+    assert "Why (code): Probability-only change" in text and "tgt_a: v1 -> v2" in text
+
+
+def test_two_runs_give_identical_changelogs(tmp_path: Path) -> None:
+    outs = []
+    for name in ("a", "b"):
+        with RunStore.open(tmp_path / name / "s.sqlite", scenario_id="scn_test") as s:
+            one_driver_world(s)
+            seed(s)
+            handler, _ = pipeline(s, tmp_path / name)
+            asyncio.run(handler(MOVE))
+            outs.append(
+                (
+                    [e.model_dump() for e in s.logs.changelog()],
+                    (tmp_path / name / "changelog.md").read_text(),
+                )
+            )
+    assert outs[0] == outs[1]

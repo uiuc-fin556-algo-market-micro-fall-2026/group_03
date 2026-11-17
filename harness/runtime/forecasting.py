@@ -18,18 +18,29 @@ whose venue of record has published its result counts as certain (p = 1 or 0). A
 ``Forecast`` version is written only when its status, numbers, probabilities or input estimates
 differ from the latest one. Affected targets: the router's ``aggregator:`` tags, the targets of
 estimates written during the event, and every target on a heartbeat.
+**Changelog** (:class:`Changelog`): after an event that wrote forecast versions, one entry
+``chg_<event id>``, stored and appended to ``runs/<run_id>/changelog.md``. Code writes what
+changed. The "why" is written by the reporter only for a material change caused by research
+(an estimate written during the event is an input of a materially changed forecast); a material
+change caused by probabilities alone, a minor change and an initial version get a code-written
+"why" and no LLM call (docs/decisions.md: a deviation from the spec's wording, approved).
 See docs/decisions.md "Forecast versioning and changelog".
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import asyncio
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from statistics import NormalDist
-from typing import Literal
+from typing import Any, Literal
 
+from harness.agents.changelog import run_changelog_reporter
 from harness.agents.probabilities import driver_probabilities
+from harness.core.budget import BudgetMeter
+from harness.core.clock import ReplayClock
 from harness.core.models import (
     Claim,
     DriverMarket,
@@ -41,9 +52,13 @@ from harness.core.models import (
 )
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
+from harness.llm.client import LLMClient
 from harness.quant.aggregate import DEFAULT_CI_LEVEL, Cell, Driver, aggregate
+from harness.runtime.orchestrator import EventResult, OrchestratedHandler
 from harness.runtime.router import RoutedEvent
-from harness.store import RunStore, StoreView
+from harness.runtime.sources import iso
+from harness.store import ChangelogRecord, RunStore, StoreView, TargetChange
+from harness.tools.context import ToolContext
 
 _CONTENT = (
     "status",
@@ -219,3 +234,277 @@ class Forecaster:
             m = material_change(old, new, self._rules.material_mean_change)
             updates.append(ForecastUpdate(fresh.target_id, old, new, m))
         return ReweightResult(at, updates, unchanged, probs, agg.cells)
+
+
+# ================================================================== changelog
+
+
+def _numbers(f: Forecast) -> dict[str, Any]:
+    return {
+        "version": f.version,
+        "status": f.status,
+        "mean": f.mean,
+        "ci_low": f.ci_low,
+        "ci_high": f.ci_high,
+        "ci_level": f.ci_level,
+    }
+
+
+def _fmt(f: Forecast) -> str:
+    if f.status == "estimated":
+        assert f.mean is not None and f.ci_low is not None and f.ci_high is not None
+        level = round((f.ci_level or 0) * 100)
+        return f"mean {f.mean:.4f} [{f.ci_low:.4f}, {f.ci_high:.4f}] at {level}%"
+    return "no detectable effect" if f.status == "no_detectable_effect" else "pending"
+
+
+def _line(u: ForecastUpdate) -> str:
+    if u.old is None:
+        return f"{u.target_id}: v{u.new.version} (initial): {_fmt(u.new)}"
+    why = f": {'; '.join(u.materiality.reasons)}" if u.materiality.reasons else ""
+    return (
+        f"{u.target_id}: v{u.old.version} -> v{u.new.version}: "
+        f"{_fmt(u.old)} -> {_fmt(u.new)} ({u.materiality.kind}{why})"
+    )
+
+
+def trigger_summary(routed: RoutedEvent) -> dict[str, Any]:
+    e = routed.event
+    p = e.payload
+    if e.kind == "market_move":
+        text = f"{p['contract_id']} {p['p_before']:.3f} -> {p['p_after']:.3f} on {p['venue']}"
+    elif e.kind == "resolution":
+        text = f"{p['contract_id']} resolved {p['value']} on {p['venue']}"
+    elif e.kind == "new_source":
+        text = f"new document {p['doc_id']}: {str(p.get('title', ''))[:120]}"
+    elif e.kind == "heartbeat":
+        text = f"scheduled sweep at {p.get('scheduled_at', iso(e.occurred_at))}"
+    else:
+        text = f"user edit: {str(p.get('description', ''))[:120]}"
+    return {"kind": e.kind, "summary": text}
+
+
+class ChangelogReporter:
+    """Runs the reporter role for one entry (agent ids ``reporter#<n>``, n per run)."""
+
+    def __init__(
+        self,
+        *,
+        store: RunStore,
+        data: DataSource,
+        llm: LLMClient,
+        budget: BudgetMeter,
+        run_id: str,
+        scenario_id: str,
+        scenario: str | Callable[[datetime], str],
+        max_role_tokens: int | None = None,
+    ) -> None:
+        self._store = store
+        self._data = data
+        self._llm = llm
+        self._budget = budget
+        self._run_id = run_id
+        self._scenario_id = scenario_id
+        self._scenario = scenario
+        self._max_role_tokens = max_role_tokens
+
+    def write(
+        self,
+        at: datetime,
+        trigger: dict[str, Any],
+        what_changed: str,
+        links: dict[str, list[str]],
+    ) -> tuple[str | None, str, str | None]:
+        """(why or None, agent id, note when there is no why)."""
+        done = [
+            e
+            for e in self._store.logs.changelog(run_id=self._run_id)
+            if e.written_by.startswith("reporter#")
+        ]
+        agent_id = f"reporter#{len(done) + 1}"
+        ctx = ToolContext(
+            as_of=at,
+            run_id=self._run_id,
+            scenario_id=self._scenario_id,
+            agent_id=agent_id,
+            data=self._data,
+            store=self._store,
+            budget=self._budget,
+            clock=ReplayClock(start=at, end=at),
+        )
+        scenario = self._scenario(at) if callable(self._scenario) else self._scenario
+        result, why = run_changelog_reporter(
+            scenario=scenario,
+            trigger=trigger,
+            what_changed=what_changed,
+            links=links,
+            llm=self._llm,
+            ctx=ctx,
+            max_role_tokens=self._max_role_tokens,
+        )
+        if why is None:
+            return None, agent_id, f"the reporter gave no accepted text (status {result.status})"
+        return why, agent_id, None
+
+
+class Changelog:
+    def __init__(
+        self,
+        store: RunStore,
+        *,
+        run_id: str,
+        scenario_id: str,
+        path: Path | None,
+        reporter: ChangelogReporter | None = None,
+    ) -> None:
+        self._store = store
+        self._run_id = run_id
+        self._scenario_id = scenario_id
+        self._path = path
+        self._reporter = reporter
+
+    def record(
+        self, routed: RoutedEvent, result: EventResult, rw: ReweightResult
+    ) -> ChangelogRecord:
+        event = routed.event
+        at = event.created_at
+        view = self._store.objects.as_of(at)
+        trigger = trigger_summary(routed)
+        written = set(result.written())
+        material = [u for u in rw.updates if u.materiality.material]
+        new_inputs = sorted(
+            {e for u in rw.updates for e in u.new.input_estimate_ids if e in written}
+        )
+        claims: dict[str, None] = {}
+        for eid in new_inputs:
+            est = view.get(eid)
+            if isinstance(est, ImpactEstimate):
+                claims.update(dict.fromkeys(est.claim_ids))
+        links = {
+            "events": [event.id],
+            "directives": [f"{rnd}.{o.index}" for rnd, o in result.executed() if o.kind != "noop"],
+            "estimates": new_inputs,
+            "claims": list(claims),
+            "forecasts": [u.new.id for u in rw.updates],
+        }
+        probs = ", ".join(
+            f"{c} {p:.3f}" if p is not None else f"{c} none"
+            for c, p in sorted(rw.probabilities.items())
+        )
+        what = "\n".join([*(_line(u) for u in rw.updates), f"probabilities used: {probs}"])
+        research = bool(material) and any(set(u.new.input_estimate_ids) & written for u in material)
+        written_by = "code"
+        if material and research:
+            note = "no reporter configured"
+            why: str | None = None
+            if self._reporter is not None:
+                why, agent, note_or_none = self._reporter.write(at, trigger, what, links)
+                if why is not None:
+                    written_by = agent
+                note = note_or_none or ""
+            if why is None:
+                cited = ", ".join(new_inputs) or "none"
+                why = (
+                    f"Code summary ({note}): new estimate(s) {cited} changed the forecast; "
+                    f"claims: {', '.join(claims) or 'none'}."
+                )
+        elif material:
+            moved = []
+            for u in material:
+                if u.old is not None:
+                    for oid, p in sorted(u.new.probabilities_used.items()):
+                        before = u.old.probabilities_used.get(oid)
+                        if before is not None and before != p:
+                            moved.append(f"{oid} {before:.3f} -> {p:.3f}")
+            why = (
+                "Probability-only change: the estimates did not change; the outcome "
+                f"probabilities moved ({', '.join(dict.fromkeys(moved)) or 'see above'})."
+            )
+        elif all(u.old is None for u in rw.updates):
+            why = "Initial forecast version(s): " + ", ".join(u.target_id for u in rw.updates) + "."
+        else:
+            why = (
+                "Minor update: "
+                + "; ".join(f"{u.target_id} v{u.new.version}" for u in rw.updates)
+                + " (no material change)."
+            )
+        rec = ChangelogRecord(
+            id=f"chg_{event.id}",
+            run_id=self._run_id,
+            scenario_id=self._scenario_id,
+            event_id=event.id,
+            trigger=trigger,
+            changes=[
+                TargetChange(
+                    target_id=u.target_id,
+                    forecast_id=u.new.id,
+                    from_version=u.old.version if u.old is not None else None,
+                    to_version=u.new.version,
+                    kind=u.materiality.kind,
+                    reasons=list(u.materiality.reasons),
+                    old=_numbers(u.old) if u.old is not None else None,
+                    new=_numbers(u.new),
+                )
+                for u in rw.updates
+            ],
+            unchanged=list(rw.unchanged),
+            material=bool(material),
+            what_changed=what,
+            why=why,
+            written_by=written_by,
+            links=links,
+            created_at=at,
+        )
+        self._store.logs.log_changelog(rec)
+        if self._path is not None:
+            self._append(rec)
+        return rec
+
+    def _append(self, rec: ChangelogRecord) -> None:
+        assert self._path is not None
+        head = f"## {iso(rec.created_at)} — {rec.trigger['kind']} `{rec.event_id}`"
+        head += " (material)" if rec.material else ""
+        links = "; ".join(f"{k}: {', '.join(v)}" for k, v in rec.links.items() if v)
+        body = [
+            head,
+            "",
+            str(rec.trigger["summary"]),
+            "",
+            *(f"- {line}" for line in rec.what_changed.splitlines()),
+            "",
+            f"Why ({rec.written_by}): {rec.why}",
+            "",
+            f"Links: {links}",
+            "",
+        ]
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        prefix = "\n" if self._path.exists() and self._path.stat().st_size else ""
+        with self._path.open("a", encoding="utf-8") as fh:
+            fh.write(prefix + "\n".join(body))
+
+
+# ================================================================== the bus handler
+
+
+class ForecastingHandler:
+    """The bus handler of the loop: orchestrate (3c), then re-weight and log the change (3d)."""
+
+    def __init__(
+        self, orchestrated: OrchestratedHandler, forecaster: Forecaster, changelog: Changelog
+    ) -> None:
+        self._orchestrated = orchestrated
+        self._forecaster = forecaster
+        self._changelog = changelog
+
+    async def __call__(self, routed: RoutedEvent) -> None:
+        await asyncio.to_thread(self.handle, routed)
+
+    def handle(self, routed: RoutedEvent) -> ChangelogRecord | None:
+        result = self._orchestrated.handle(routed)
+        targets = self._forecaster.affected(routed, result.written())
+        if not targets:
+            return None
+        rw = self._forecaster.update(targets, routed.event.created_at)
+        if not rw.updates:
+            return None
+        return self._changelog.record(routed, result, rw)

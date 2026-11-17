@@ -53,6 +53,10 @@ from harness.store.logs import DirectiveSource
 log = logging.getLogger(__name__)
 
 DEFAULT_MAX_ROUNDS = 3  # ASSUMPTION (approved, Q1): rounds per event
+# Events whose only effect is a probability change: the forecast is re-weighted in code (3d), so
+# even the LLM orchestrator hands them to the rules without an LLM call. Phase 4 revisits this
+# when the market attributor gives a market_move research to do.
+PROBABILITY_ONLY: frozenset[str] = frozenset({"market_move", "resolution"})
 LLM_ATTEMPTS = 2  # bad outputs in a row before the fallback
 ORCHESTRATOR_MAX_TOKENS = 4_000
 SUBMIT_TOOL = "submit_directives"
@@ -246,6 +250,8 @@ class LLMOrchestrator:
     # ------------------------------------------------------------------ decide
 
     def decide(self, state: OrchestrationState) -> Decision:
+        if state.routed.event.kind in PROBABILITY_ONLY:
+            return self._rule.decide(state)  # source "rule": no LLM call (3d)
         if state.fallen_back:
             return replace(self._rule.decide(state), source="rule_fallback")
         bad = state.bad_rounds
@@ -395,6 +401,31 @@ def _render(resp: LLMResponse) -> str:
 # ================================================================== the bus handler
 
 
+@dataclass(frozen=True)
+class RoundResult:
+    round: int
+    source: DirectiveSource
+    outcomes: list[DirectiveOutcome]
+
+
+@dataclass(frozen=True)
+class EventResult:
+    """What the orchestration of one event did, for the forecast step (3d)."""
+
+    rounds: list[RoundResult]
+
+    def executed(self) -> list[tuple[int, DirectiveOutcome]]:
+        return [(r.round, o) for r in self.rounds for o in r.outcomes if o.status == "executed"]
+
+    def written(self) -> list[str]:
+        """Ids written by the role runs of this event, in order, no repeats."""
+        out: dict[str, None] = {}
+        for _, o in self.executed():
+            for w in o.result.get("run", {}).get("written", []) or []:
+                out[w] = None
+        return list(out)
+
+
 class OrchestratedHandler:
     """Handles one routed event: rounds of decide -> execute, up to ``max_rounds``."""
 
@@ -416,8 +447,9 @@ class OrchestratedHandler:
     async def __call__(self, routed: RoutedEvent) -> None:
         await asyncio.to_thread(self.handle, routed)
 
-    def handle(self, routed: RoutedEvent) -> None:
+    def handle(self, routed: RoutedEvent) -> EventResult:
         event = routed.event
+        rounds: list[RoundResult] = []
         previous: list[DirectiveOutcome] = []
         previous_source: DirectiveSource | None = None
         rule_rounds = bad_rounds = 0
@@ -444,6 +476,7 @@ class OrchestratedHandler:
             outcomes = self._executor.execute(
                 decision.items, event=event, round=rnd, source=decision.source, result_note=note
             )
+            rounds.append(RoundResult(rnd, decision.source, outcomes))
             fallen_back = fallen_back or decision.source == "rule_fallback"
             if decision.source in ("rule", "rule_fallback"):
                 rule_rounds += 1
@@ -454,3 +487,4 @@ class OrchestratedHandler:
                 decision.source == "llm" and not executed
             ):
                 break
+        return EventResult(rounds)
