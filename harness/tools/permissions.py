@@ -3,8 +3,9 @@
 Design §8 names capabilities, not tools; this table is that mapping, approved in session 2b.
 ASSUMPTION: the impact analyst also holds the price tools, ``fetch_page`` and ``company_lookup``
 (beyond §8), so a price-data reference can be checked and a document quoted. The planner holds
-no write tools: its outcomes, targets and tasks come back as structured output that runtime code
-stores (2c). See docs/decisions.md "Tool layer: permissions". Phase 3 adds grant/revoke.
+no write tools: its plan comes back through ``submit_plan`` (validated, stores nothing) and
+runtime code stores it (2c). See docs/decisions.md "Tool layer: permissions".
+Phase 3 adds grant/revoke.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "query_claims",
     "update_actor_profile",
     "read_sibling_trail",
+    # planning (2c)
+    "submit_plan",
     # control
     "propose_estimate",
     "declare_no_effect",
@@ -46,6 +49,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "search_markets",
             "get_market_snapshot",
             "company_lookup",
+            "submit_plan",
             "declare_done",
         }
     ),

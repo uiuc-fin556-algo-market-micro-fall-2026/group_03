@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness.tools import control, knowledge, market, research, target
+from harness.tools import control, knowledge, market, planning, research, target
 from harness.tools.context import ToolContext
 from harness.tools.permissions import ROLE_PERMISSIONS
 from harness.tools.registry import DEFAULT_MAX_RESULT_CHARS, Registry, Tool, ToolResult
@@ -12,6 +12,7 @@ ALL_TOOLS: tuple[Tool, ...] = (
     *target.TOOLS,
     *research.TOOLS,
     *knowledge.TOOLS,
+    *planning.TOOLS,
     *control.TOOLS,
 )
 

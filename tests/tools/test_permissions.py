@@ -52,6 +52,7 @@ def test_exact_table() -> None:
             "search_markets",
             "get_market_snapshot",
             "company_lookup",
+            "submit_plan",
             "declare_done",
         },
         "stance_researcher": {
@@ -83,3 +84,8 @@ def test_exact_table() -> None:
         "reporter": {"query_claims", "read_sibling_trail", "declare_done"},
     }
     assert expected == ROLE_PERMISSIONS
+
+
+def test_only_the_planner_submits_a_plan() -> None:
+    for role, tools in ROLE_PERMISSIONS.items():
+        assert ("submit_plan" in tools) == (role == "planner"), role
