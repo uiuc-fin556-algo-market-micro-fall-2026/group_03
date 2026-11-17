@@ -916,3 +916,47 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   define them.
 - **Reason:** the orchestrator only ever produces directives; one executor acts on them the same way
   whichever orchestrator issued them, and replays stay deterministic with rules or a scripted LLM.
+
+### 2026-11-17 — Forecast versioning and changelog
+- **Phase:** 3d
+- **Decision** (`harness/runtime/forecasting.py`, `harness/agents/changelog.py`,
+  `harness/agents/prompts/reporter_changelog.md`, `submit_changelog` in `harness/tools/reporting.py`),
+  approved by the user (Q1–Q6 with the recommended defaults):
+  - **Handler:** the loop's bus handler is `ForecastingHandler`: the orchestration rounds (3c), then
+    the `Forecaster`, then the `Changelog`. `OrchestratedHandler.handle` now returns what the event
+    executed and wrote.
+  - **Re-weighting is code:** `aggregate()` over the affected targets, with the driver probabilities
+    and the store as they were at the event's step time. A driver whose venue of record has
+    published its result counts as p = 1 or 0. Affected targets: the router's `aggregator:` tags; the
+    targets of estimates written during the event; every target on a heartbeat (Q4).
+  - **Versions (Q3):** a new `Forecast` version (`next_version`, `created_at = as_of = event time`) only
+    when its status, numbers, `probabilities_used` or `input_estimate_ids` differ from the latest one.
+    A null target still gets a (minor) version when the probabilities it records move.
+  - **Material change (Q5):** the mean moved by more than `TriggerRules.material_mean_change`
+    (default 0.5, ASSUMPTION; a new field with a default, `schema_version` unchanged) times the old
+    forecast's sd, recovered from its interval and `ci_level` (any move counts after a zero-width
+    interval); or the status changed; or, both estimated, the interval started or stopped containing
+    zero. A target's first version is `initial`, not material.
+  - **Q1, probability-only events skip the LLM:** `market_move` and `resolution` go to the rule
+    orchestrator (a `noop`, source `rule`) even with the LLM orchestrator, so they cost no LLM call.
+    **Phase 4 revisits this** when the market attributor gives `market_move` events research to do.
+  - **Changelog storage (Q6):** an append-only `changelog` log table, one `ChangelogRecord` per event
+    that wrote forecast versions (id `chg_<event id>`; entries are never revised, so no version), also
+    appended to `runs/<run_id>/changelog.md`. Each holds the trigger, every target's version change
+    with its kind and reasons, the targets re-aggregated with no change, `what_changed` (written by
+    code: every number), `why`, `written_by`, and links: the event, the executed non-noop directives
+    (`<round>.<index>`), the estimates written in the event that feed a changed forecast, their
+    claims, the forecasts.
+  - **Who writes the why:** the reporter (`reporter#<n>`, through `submit_changelog`, one run per
+    event) only for a material change caused by research, meaning an estimate written during the
+    event is an input of a materially changed forecast. `submit_changelog` takes plain sentences with
+    no decimal numbers or percentages, citing at least one id from the entry's links and no other;
+    it is reporter-only and in `NEVER_GRANTABLE`. If the reporter gives no accepted text (failure,
+    budget, rejections), code writes the why and says so.
+  - **Deviation from the spec (Q2):** phase-3.md says the reporter writes a changelog entry on every
+    material change. Here a material change caused by probabilities alone gets a **code-written**
+    entry ("Probability-only change: …" with the probabilities before and after), because the cause is
+    fully known to code and the spec also requires zero LLM calls for probability-only events.
+    Minor changes and initial versions get a one-line code entry, as the spec says.
+- **Reason:** most events stay cheap and deterministic; the LLM is used only where a change needs
+  judgment to explain.
