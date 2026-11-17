@@ -32,8 +32,9 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "query_claims",
     "update_actor_profile",
     "read_sibling_trail",
-    # planning (2c)
+    # planning (2c) and reporting (2d)
     "submit_plan",
+    "submit_report",
     # control
     "propose_estimate",
     "declare_no_effect",
@@ -83,5 +84,5 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "declare_done",
         }
     ),
-    "reporter": frozenset({"query_claims", "read_sibling_trail", "declare_done"}),
+    "reporter": frozenset({"query_claims", "read_sibling_trail", "submit_report", "declare_done"}),
 }

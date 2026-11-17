@@ -8,7 +8,7 @@ import pytest
 
 from harness.agents import prompts
 
-ROLES = ("planner", "stance_researcher", "impact_analyst")
+ROLES = ("planner", "stance_researcher", "impact_analyst", "reporter")
 DOMAIN_WORDS = re.compile(r"election|senate|house|candidate|party", re.IGNORECASE)
 
 
@@ -72,3 +72,5 @@ def test_role_specific_instructions() -> None:
     analyst = prompts.load_template("impact_analyst")
     assert "propose_estimate" in analyst and "horizon_days" in analyst
     assert "every target" in analyst
+    reporter = prompts.load_template("reporter")
+    assert "submit_report" in reporter and "no new numbers" in reporter.lower()

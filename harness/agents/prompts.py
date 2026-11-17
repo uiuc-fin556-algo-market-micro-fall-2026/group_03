@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
-ROLES: tuple[str, ...] = ("planner", "stance_researcher", "impact_analyst")
+ROLES: tuple[str, ...] = ("planner", "stance_researcher", "impact_analyst", "reporter")
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _REQUIRED = ("scenario", "context")
 

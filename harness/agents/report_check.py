@@ -16,14 +16,14 @@ import re
 from dataclasses import dataclass, field
 
 from harness.agents.report import CHECKED_TABLES, PROSE_SECTIONS
+from harness.core.footnotes import DEFINITION as _DEF
+from harness.core.footnotes import REF as _REF
+from harness.core.footnotes import numbers_in, unfootnoted_prose_numbers
 from harness.store import StoreError, StoreView
 
-_REF = re.compile(r"\[\^([^\]\s]+)\](?!:)")
-_DEF = re.compile(r"^\[\^([^\]\s]+)\]:\s?(.*)$", re.M)
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?")
-_NUMBER = re.compile(r"(?<![\w.])[-+−]?\d+(?:\.\d+)?%?(?!\w|\.\d)")
+__all__ = ["CheckResult", "check_report", "numbers_in"]
+
 _IDS = re.compile(r"\b(?:clm|est|fct)_[\w-]+")
-_SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
 
 @dataclass(frozen=True)
@@ -33,13 +33,6 @@ class CheckResult:
     @property
     def ok(self) -> bool:
         return not self.problems
-
-
-def numbers_in(text: str) -> list[str]:
-    """Numbers in ``text``, ignoring footnote refs, dates and digits that are part of a name."""
-    text = _REF.sub(" ", text)
-    text = _DATE.sub(" ", text)
-    return _NUMBER.findall(text)
 
 
 def _sections(md: str) -> dict[str, str]:
@@ -76,11 +69,8 @@ def check_report(md: str, store: StoreView) -> CheckResult:
                     )
 
     for heading in PROSE_SECTIONS.values():
-        body = sections.get(heading, "")
-        for sentence in _SENTENCE.split(body):
-            nums = [n for n in numbers_in(sentence) if "." in n or n.endswith("%")]
-            if nums and not _REF.search(sentence):
-                problems.append(f"{heading}: '{sentence.strip()[:80]}' has {nums} with no footnote")
+        for sentence, nums in unfootnoted_prose_numbers(sections.get(heading, "")):
+            problems.append(f"{heading}: '{sentence[:80]}' has {nums} with no footnote")
 
     definitions: dict[str, str] = {}
     for fid, text in _DEF.findall(md):
