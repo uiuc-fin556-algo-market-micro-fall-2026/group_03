@@ -22,6 +22,7 @@ An instance's own trail (tool and LLM calls, the objects it wrote) stays in the 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -104,10 +105,11 @@ class RoleRegistry:
         found = [i for i in self.live() if i.role == "planner"]
         return found[0] if found else None
 
-    def next_id(self, role: str) -> str:
+    def next_id(self, role: str, also: Iterable[str] = ()) -> str:
+        """``<role>#<n>`` one past the highest used, counting ``also`` (ids reserved this round)."""
         used = [
             int(m["n"])
-            for k in self._by_id
+            for k in (*self._by_id, *also)
             if (m := _ID.match(k)) is not None and m["role"] == role
         ]
         return f"{role}#{max(used, default=0) + 1}"
