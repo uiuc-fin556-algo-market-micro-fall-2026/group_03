@@ -67,6 +67,9 @@ class ToolCallRecord(_CallRecord):
     result_summary: str
     as_of: UtcDatetime  # the as_of the tool ran with
     as_of_requested: UtcDatetime | None = None  # set when the agent asked for a later one (clipped)
+    # The result exactly as the model saw it (after truncation); None for a failed call.
+    result: dict[str, Any] | None = None
+    truncated: bool = False
 
 
 class LLMCallRecord(_CallRecord):
@@ -81,6 +84,7 @@ class LLMCallRecord(_CallRecord):
     model: str | None = None
     tokens_in: NonNegInt | None = None
     tokens_out: NonNegInt | None = None
+    attempts: Annotated[int, Field(ge=1)] | None = None  # backend tries (CLI retries a bad reply)
 
 
 class RunRecord(_Record):

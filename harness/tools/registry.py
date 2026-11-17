@@ -337,5 +337,7 @@ class Registry:
                 ok=res.ok,
                 error=error,
                 created_at=ctx.clock.now(),
+                result=res.result,
+                truncated=res.truncated,
             )
         )

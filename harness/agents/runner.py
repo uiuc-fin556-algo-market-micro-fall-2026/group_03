@@ -110,6 +110,11 @@ def render_runtime_error(code: str, message: str) -> str:
 # ------------------------------------------------------------------ the loop
 
 
+def _attempts(resp: LLMResponse | None) -> int | None:
+    n = resp.raw.get("attempts") if resp is not None else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else None
+
+
 def _backend(llm: LLMClient, resp: LLMResponse | None) -> str:
     named = resp.raw.get("backend") if resp is not None else None
     return named if isinstance(named, str) and named else type(llm).__name__
@@ -161,6 +166,7 @@ def run_role(
                 model=resp.model if resp is not None else None,
                 tokens_in=resp.usage.input_tokens if resp is not None else None,
                 tokens_out=resp.usage.output_tokens if resp is not None else None,
+                attempts=_attempts(resp),
                 latency_ms=(time.perf_counter() - started) * 1000.0,
                 ok=error is None,
                 error=error,

@@ -255,3 +255,26 @@ def test_clock_and_as_of_agree_in_the_context(run_store: RunStore) -> None:
 def test_max_steps_must_be_positive(run_store: RunStore, bad_steps: int) -> None:
     with pytest.raises(ValueError):
         run(FakeLLM([done()]), ctx_for(run_store), max_steps=bad_steps)
+
+
+# ------------------------------------------------------------------ attempts in llm_calls (2e)
+
+
+def test_attempts_are_logged_when_the_backend_reports_them(run_store: RunStore) -> None:
+    from harness.llm.client import LLMResponse, ToolCall, Usage
+
+    retried = LLMResponse(
+        tool_calls=[ToolCall(id="c1", name="declare_done", arguments={})],
+        model="m",
+        usage=Usage(input_tokens=20, output_tokens=2),
+        raw={"backend": "cli", "attempts": 2},
+    )
+    run(FakeLLM([retried]), ctx_for(run_store))
+    [rec] = run_store.logs.llm_calls()
+    assert rec.attempts == 2 and rec.backend == "cli"
+
+
+def test_attempts_unknown_is_none(run_store: RunStore) -> None:
+    run(FakeLLM([done()]), ctx_for(run_store))
+    [rec] = run_store.logs.llm_calls()
+    assert rec.attempts is None

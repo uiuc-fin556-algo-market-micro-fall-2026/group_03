@@ -300,3 +300,24 @@ def _walk(node: Any) -> list[Any]:
         for v in node:
             found += _walk(v)
     return found
+
+
+# ------------------------------------------------------------------ fuller tool log (2e)
+
+
+def test_log_keeps_the_result_the_model_saw(registry: Registry, ctx: ToolContext) -> None:
+    res = registry.call("alpha", "echo", {"text": "ab"}, ctx)
+    [rec] = calls(ctx)
+    assert rec.result == res.result and rec.truncated is False
+
+
+def test_log_keeps_the_truncated_result_and_flag(registry: Registry, ctx: ToolContext) -> None:
+    res = registry.call("alpha", "big", {}, ctx)
+    [rec] = calls(ctx)
+    assert rec.truncated is True and rec.result == res.result
+
+
+def test_log_of_a_failed_call_has_no_result(registry: Registry, ctx: ToolContext) -> None:
+    registry.call("alpha", "reject", {}, ctx)
+    [rec] = calls(ctx)
+    assert rec.result is None and rec.truncated is False
