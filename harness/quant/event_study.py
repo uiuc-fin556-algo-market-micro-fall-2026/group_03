@@ -2,9 +2,14 @@
 
 The factor model ``r = a + sum lam_f F_f`` is fitted by OLS on the ``estimation_bars`` bars just
 before the event window. The event window is the first ``event_bars`` bars stamped at or after
-the event time. Abnormal return ``AR_t = r_t - (a + lam . F_t)``; ``CAR`` is their sum, with
-``se = sd(residuals) * sqrt(event_bars)`` (ASSUMPTION: parameter uncertainty ignored) and a
-two-sided t-test with the estimation degrees of freedom. Returns are simple returns per bar.
+the event time. Abnormal return ``AR_t = r_t - (a + lam . F_t)``; ``CAR`` is their sum. Its
+variance includes the uncertainty of the fitted model (the prediction-error variance)::
+
+    Var(CAR) = s^2 * (k + 1' X0 (X'X)^-1 X0' 1)
+
+with ``s`` the residual sd, ``X`` the estimation design, ``X0`` the event window's design and ``k``
+its bars, so an event with factor moves far outside the estimation sample (a macro shock) gets a
+wider se. Two-sided t-test with the estimation degrees of freedom. Returns are simple returns.
 """
 
 from __future__ import annotations
@@ -74,11 +79,14 @@ def event_study(
         )
     est = before.iloc[-estimation_bars:]
     cols = list(factors.columns)
-    fit = sm.OLS(est["__r"], sm.add_constant(est[cols], has_constant="add")).fit()
-    pred = fit.predict(sm.add_constant(window[cols], has_constant="add"))
-    ar = window["__r"] - pred
+    x = sm.add_constant(est[cols], has_constant="add")
+    x0 = sm.add_constant(window[cols], has_constant="add")
+    fit = sm.OLS(est["__r"], x).fit()
+    ar = window["__r"] - fit.predict(x0)
     sd = float(np.std(np.asarray(fit.resid), ddof=len(cols) + 1))
-    se = sd * float(np.sqrt(event_bars))
+    ones = x0.to_numpy().sum(axis=0)  # 1' X0
+    xtx_inv = np.linalg.pinv(x.to_numpy().T @ x.to_numpy())
+    se = sd * float(np.sqrt(event_bars + ones @ xtx_inv @ ones))
     car = float(ar.sum())
     t = car / se if se > 0 else float("inf")
     p = float(2 * stats.t.sf(abs(t), df=estimation_bars - len(cols) - 1))
