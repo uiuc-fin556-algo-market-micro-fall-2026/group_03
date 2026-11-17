@@ -30,6 +30,7 @@ trigger_rules:
   window: PT1H          # ISO 8601 duration
   debounce: PT30M
   liquidity_floor: 0.0
+  heartbeat: PT24H          # scheduled sweep (phase 3)
 
 budget:
   per_event: 50000        # tokens; used from phase 3

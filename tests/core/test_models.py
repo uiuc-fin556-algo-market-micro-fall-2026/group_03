@@ -384,6 +384,13 @@ def test_scenario_needs_question_and_driver() -> None:
         make_scenario(driver_market_ids=[])
 
 
+def test_trigger_rules_heartbeat() -> None:
+    assert TriggerRules().heartbeat == timedelta(hours=24)
+    assert TriggerRules(heartbeat=timedelta(hours=6)).heartbeat == timedelta(hours=6)
+    with pytest.raises(ValidationError):
+        TriggerRules(heartbeat=timedelta(0))
+
+
 def test_trigger_rules_defaults_and_bounds() -> None:
     tr = TriggerRules()
     assert tr.min_move_pts == 5.0

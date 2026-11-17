@@ -111,12 +111,20 @@ class TriggerRules(_Frozen):
     window: timedelta = timedelta(hours=1)
     debounce: timedelta = timedelta(minutes=30)
     liquidity_floor: float = Field(default=0.0, ge=0.0)  # same units as quote volume
+    heartbeat: timedelta = timedelta(hours=24)  # scheduled sweep interval (phase 3)
 
     @field_validator("window")
     @classmethod
     def _positive_window(cls, value: timedelta) -> timedelta:
         if value <= timedelta(0):
             raise ValueError("window must be positive")
+        return value
+
+    @field_validator("heartbeat")
+    @classmethod
+    def _positive_heartbeat(cls, value: timedelta) -> timedelta:
+        if value <= timedelta(0):
+            raise ValueError("heartbeat must be positive")
         return value
 
     @field_validator("debounce")
