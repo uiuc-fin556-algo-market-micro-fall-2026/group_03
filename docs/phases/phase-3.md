@@ -114,8 +114,90 @@ frontend, real data, parallel event handling.
 - [x] `RuleOrchestrator` and `LLMOrchestrator` share one interface; fallback works.
 - [x] Forecast versions on every relevant event; probability-only updates use no LLM.
 - [x] Changelog entries only on material changes.
-- [ ] `make replay` with checkpoints and resume; deterministic with fake or rule components.
-- [ ] `make check` green; one manual LLM replay done and summarised.
+- [x] `make replay` with checkpoints and resume; deterministic with fake or rule components.
+- [x] `make check` green; one manual LLM replay done and summarised.
 
 ## Phase 3 summary
-_(Claude Code fills this in when the phase is done.)_
+
+**Built** (sessions 3a–3e; details in docs/decisions.md):
+- **Event sources (3a):** stateless market-move detector (move, persistence, liquidity floor, no
+  unwinding), new documents, heartbeats, resolutions on the venue of record, user-edit scripts.
+  Deterministic event ids; nothing read past the step time.
+- **Router and bus (3b):** debounce by move chains (overlapping windows, same direction, within one
+  threshold of the handled move), dedupe of documents and re-routed events, deterministic tags and
+  context, an `event_routes` log; an asyncio bus that stores every event first and handles one event
+  at a time. Router memory rebuilds from the store.
+- **Directives and orchestrators (3c):** ten directive models; an executor that validates and logs
+  every directive (`NEVER_GRANTABLE`: `submit_plan`, `submit_report`, `submit_changelog`,
+  `submit_directives`); a role registry folded from the directive log; `RuleOrchestrator` and
+  `LLMOrchestrator` behind one interface, with a fallback after two bad outputs or no budget; up to
+  three rounds per event; an escalation queue.
+- **Forecast versioning and changelog (3d):** re-weighting in code at event time (resolved drivers
+  at p = 1 or 0), a new version only when something changed, material-change rules, one changelog
+  entry per event (stored and in `changelog.md`), reporter-written only for research-driven material
+  changes. Probability-only events cost no LLM call, under both orchestrators.
+- **Replay runner (3e):** `make replay` with the research pass at `START`, per-event and per-day
+  budgets on calls and tokens, degrading to rules when a day's budget is gone, daily checkpoints,
+  resume, `run_manifest.json`, and a canonical store digest. Two runs, and a resumed run, give the same
+  digest.
+
+**Manual runs** (2026-11-17; `midterms_v1`, 2026-09-10 to 2026-09-24 around the first debate
+(2026-09-17 01:00 UTC), step 1h, `MAX_LLM_CALLS=150`, `MAX_TOKENS=1500000`, run one after the other;
+no `truth/` read):
+
+| | `ORCH=llm` (`replay_20261117T183100Z_33dca3`) | `ORCH=rule` (`replay_20261117T184521Z_364270`) |
+|---|---|---|
+| LLM calls / tokens | 147 / 1,503,031 | 150 / 1,473,301 |
+| of which the initial pass (day 1) | 101 calls | 97 calls |
+| by role | researchers 76, analysts 47, orchestrator 19, planner 5 | researchers 89, analysts 50, reporter 7, planner 4 |
+| budget used up at | 2026-09-17 09:00 (after the debate jump) | 2026-09-17 05:00 |
+| events handled | 40 (23 new sources, 14 heartbeats, 3 moves) | 40 (same) |
+| directives | LLM: 10 reruns, 10 noops; then 28 rule fallbacks ("LLM budget is used up") | 58 reruns, 39 noops |
+| rejected directives | 0 | 1 ("the LLM budget for the day is used up", day 1 degraded) |
+| escalations | 0 | 0 |
+| changelog | 16 entries, none material, all code-written | 16 entries, 2 material (1 reporter-written, 1 code after the reporter ran out of budget) |
+| final forecasts | 5 estimated, 3 no detectable effect, 0 pending estimates | same statuses, same signs, small differences in the means |
+
+Observations:
+- **The initial research pass takes most of the budget.** About two thirds of the 150 calls went to
+  the pass at `START`. In the rule run the pass also used up day 1's 1M-token budget, so day 1 degraded
+  at its first event. With these caps the second week (debate included) ran without LLM research in
+  both runs; only code re-weighting continued. A useful replay of the debate needs a larger run cap or
+  a cheaper start (for example a smaller research pass).
+- **The LLM orchestrator was cost-aware and sensible:** it routed new documents to the right actor's
+  researcher with narrow notes ("read only doc_0126; write a claim only if it's new"), refreshed the
+  oldest estimate on heartbeats, and chose `noop` for documents that repeated known pledges or had no
+  actor, citing the remaining budget. It never issued an invalid directive. It used fewer role
+  reruns than the rules (10 against 58).
+- **But each orchestrator call is expensive:** 19 calls used 249k tokens (about 13k each), mostly the
+  state summary (19 instances plus the router's context). Trimming it is the obvious saving.
+- **Changelog quality:** the one reporter-written entry (rule run, 2026-09-13 heartbeat) explained the
+  pending-to-estimated change with the right estimate and claim ids and flagged a single-source,
+  lower-confidence claim. Everything else was code-written, as designed.
+- **The rule orchestrator usefully finished the initial pass:** in the rule run the start pass ran
+  out of budget with analyst cells pending; heartbeat reruns of the oldest (pending) estimates
+  completed them on 2026-09-13 and 2026-09-14, which produced the two material entries.
+
+**Deferred:** market attributor, verifier panel, Bayesian combination and Monte Carlo intervals,
+scoring against the synthetic truth (phase 4); frontend and API (phase 5); real data (phase 7);
+parallel event handling.
+
+**Known gaps:**
+- **Run-cap exhaustion does not degrade:** degrade mode starts only when the *day's* budget is used
+  up. When the run cap runs out first (the LLM run), the rule fallback keeps issuing reruns that stop at
+  once with `budget_exhausted`. No LLM call is made, but the logs are noisy. Small fix: treat run-cap
+  exhaustion like day exhaustion.
+- **Probability-only events never reach the LLM** (3d Q1); phase 4 revisits this for the attributor.
+- **The spec's "reporter writes every material change" wording** is relaxed for probability-only
+  material changes, which get code-written entries (3d Q2).
+- **New documents that mention no profiled actor wake no role** (3b); a code-only fix could route by
+  ticker or company name.
+- **The structured `changes` of a user edit are not applied** (3c); only the description reaches the
+  planner.
+- **Determinism holds at concurrency 1** (the replay default); with more concurrent role runs, call
+  order and so the digest can differ.
+- **Budget defaults are placeholders** for open question §16.3 (`max_llm_calls_per_event` 20,
+  `max_llm_calls_per_day` 300, `per_event` 50k and `per_day` 1M tokens, a spawned instance's per-run cap =
+  `per_event`), as is `material_mean_change` 0.5.
+- **No changelog entry for the start**; forecast versions begin at the initial pass without one.
+- `harness/runtime/orchestrator.py` reuses two private helpers of `harness/agents/runner.py`.

@@ -960,3 +960,37 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     Minor changes and initial versions get a one-line code entry, as the spec says.
 - **Reason:** most events stay cheap and deterministic; the LLM is used only where a change needs
   judgment to explain.
+
+### 2026-11-17 — Replay runner, budgets and checkpoints
+- **Phase:** 3e
+- **Decision** (`harness/runtime/replay.py`, `harness/runtime/budget.py`, `harness/store/digest.py`,
+  `scripts/replay.py`, `make replay`), approved by the user (Q1–Q3 with the recommended defaults):
+  - **Start (Q1):** `set_up` plus the phase-2 research pass at `START`, charged to the first simulated
+    day (outside any event). Its planner, researchers and analysts are adopted by the executor
+    (`source: setup`, event id `evt_setup`), so later events rerun them; then every target gets its
+    first forecast version. No changelog entry is written for the start.
+  - **Budgets (Q2):** `LayeredBudgetMeter` (a `BudgetMeter`, so roles use it unchanged) checks the run
+    caps, then the simulated day (UTC date), then the event being handled, on calls and tokens. New
+    `Budget` fields `max_llm_calls_per_event` (20) and `max_llm_calls_per_day` (300), ASSUMPTIONs for
+    open question §16.3 next to the existing token caps; new fields with defaults, `schema_version`
+    unchanged. Run totals are rebuilt from `llm_calls` on resume.
+  - **Degrading:** once the day's budget is used up, the rest of the day uses the rule orchestrator;
+    `spawn`/`rerun` are rejected with "the LLM budget for the day is used up" (logged), the
+    changelog reporter is skipped (code writes the why), re-weighting continues. Logged as a warning,
+    stored in `replay_days.degraded_at` and the manifest's `degraded_days`.
+  - **Days and checkpoints:** a simulated day ends after the step that reaches or passes midnight UTC:
+    a `replay_days` row (events seen and handled, LLM calls and tokens, `degraded_at`), then a copy of
+    the store (SQLite backup) to `checkpoints/<date>.sqlite`; the two most recent days are kept, plus
+    `final.sqlite` for the last, partial day.
+  - **Resume:** `--resume <run_id>` needs the run's manifest and the same start, end, step and
+    orchestrator. It restores the latest day checkpoint over `store.sqlite` (dropping anything written
+    after it), continues from its clock time, and rebuilds `changelog.md` from the stored entries.
+    The router, the role registry and the forecasts already rebuild from the store.
+  - **Identical stores (Q3):** `store_digest` is a sha256 over every table in a fixed order, leaving out
+    only the random `tcl_`/`llc_` row ids and every `latency_ms`. Two runs, and a run resumed from a
+    checkpoint, end with the same digest (tested with concurrency 1, the replay CLI's default).
+  - **Manifest:** `run_manifest.json`: run id, dataset manifest, scenario hash, git commit, orchestrator,
+    budgets, trigger rules, start, end, step, user-edit file and its hash, resumes, degraded days, days,
+    the final digest.
+- **Reason:** a replay that can run for weeks of simulated time within fixed LLM budgets, survive a
+  crash, and be repeated exactly.
