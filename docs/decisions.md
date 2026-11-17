@@ -1045,3 +1045,71 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   strict for market-only evidence; 4c's combination with the research prior should help.
 - **Reason:** known-answer, unit-labelled quantitative building blocks for the attributor, with the
   confounding guard built in from the start.
+
+### 2026-11-17 — Market attributor
+- **Phase:** 4b
+- **Decision** (`harness/quant/attribution.py`, `harness/agents/attributor.py`,
+  `harness/agents/prompts/market_attributor.md`, `write_market_claim` in `harness/tools/knowledge.py`,
+  `MarketEvidence` in `harness/core/models.py`), approved by the user (Q1–Q5 with the recommended
+  defaults, plus a coverage test and a false-pass measurement):
+  - **Record (Q1):** `MarketEvidence`, a versioned core object (a tenth next to design §5's nine):
+    `mev_<target>_<driver>`, a new version per attribution, written by code. Status `passed` (all
+    three conditions; needs beta, se, placebo p), `no_detectable_market_evidence` (names a failed
+    condition; **not** "no effect"), or `insufficient_data` (needs a note). Beta and se are stored as
+    diagnostics whatever the status; only `passed` evidence may be cited (4b) or combined (4c).
+    `beta_units` is fixed to "return per 1.00 change in probability (= 100 points)". New store table
+    `market_evidence`. `schema_version` unchanged (a new table, no format change).
+  - **Three conditions (design §9 step 2):** (1) the triggering move `|delta_pts| >= min_move_pts`;
+    (2) the residual beta's `p < attribution_alpha` after factor controls, confounded bars excluded;
+    (3) the placebo is clear: the event-window statistic (4a's signed abnormal return) is extreme
+    against random windows, placebo `p < attribution_alpha`. Event windows: non-confounded bars whose
+    `|dp|` reaches the threshold. History: `[as_of - attribution_lookback_days, as_of]` (Q5: 60 days,
+    alpha 0.05; ASSUMPTIONs in `analysis:`).
+  - **Who decides (Q2, the phase 3 revisit):** a `market_move` wakes the driver's attributor by rule
+    (rerun, or spawn with scope `contract_id`, one instance per driver); the LLM orchestrator still
+    makes no call for it. `resolution` stays a `noop`.
+  - **LLM only when something passed (Q3):** the code step always runs (also on degraded days: the
+    executor exempts the attributor, and the budget meter refuses its LLM part). The wrapper writes
+    `write_market_claim` claims for passed records: words (no decimal numbers or percentages) and
+    flags from a fixed list (`thin_liquidity`, `sign_opposite_prior`, `few_windows`,
+    `confounded_nearby`, `large_cross_venue_gap`, `other`, appended to the claim text by code). Code
+    writes the quote (every number of the record), the source `mev_<id>@v<n>`, and the confidence
+    (ASSUMPTION: `1 - max(p, placebo p)`, capped at 0.99). `write_market_claim` is attributor-only and
+    in `NEVER_GRANTABLE`. The context gives the research prior's gap sign (`mean(yes) - mean(no)` of
+    current estimates) as a hint for `sign_opposite_prior`.
+  - **Dependent targets:** targets with a current estimate on an outcome of the driver, else all
+    targets (the router's rule, now shared as `dependent_targets`).
+- **Standard errors (Q4; coverage over 150 seeds of a test-only generator config, never `truth/`;
+  planted beta −0.08 and a zero-beta target; one debate jump and one macro shock per seed):**
+
+  | se method | 80% coverage, effect | 80% coverage, zero beta |
+  |---|---|---|
+  | Newey–West HAC (4a) | 58.7% | 60.0% |
+  | HAC with small-sample correction | 58.7% | 60.7% |
+  | HAC with 3x the lags | 56.0% | 60.0% |
+  | HC3 (leverage only, no lags) | 74.7% | 83.3% |
+  | **HAC on leverage-adjusted residuals `e/(1-h)` (chosen, `hac_hc3`)** | **75.3%** | **83.3%** |
+  | block bootstrap | 86.0% | 88.0% |
+
+  Under-coverage came from **leverage**, not autocorrelation (more lags made it worse): a few large
+  driver-jump bars dominate beta. `hac_hc3` was the first in the approved order to reach 75–85% and
+  is now `factor_regression`'s default (`se_method="hac"` kept); every result records its
+  `se_method`. **It is borderline for the effect target (75.3%)**: the errors still spread wider than
+  the se (sd of `(beta - planted)/se` 1.25 for the effect, 1.11 for the zero-beta target; mean +0.15,
+  a slight pull toward zero), probably measurement noise in `dp` on the jump bars. The block bootstrap
+  is the conservative alternative if a wider interval is preferred. The coverage test
+  (`tests/quant/test_attribution_coverage.py`) asserts 75–85% on these seeds, so any later change that
+  lowers coverage fails it.
+- **False passes (user request):** the zero-beta target passed all three conditions in **1 of 150
+  seeds (0.7%)**, below the 5% line, so no multiple-testing correction across targets is needed now.
+  The planted effect passed in 95.3% (power). The residual condition alone was "significant" at
+  alpha 0.05 for the zero-beta target in 14 of 150 seeds (9.3%, above the nominal 5%: heavier tails);
+  the placebo condition is what keeps false passes rare. 4e should watch this with more targets per
+  driver (more targets mean more chances for a false pass).
+- **4e must re-check beta coverage on the midterms seeds**, since the se method was chosen on the test
+  configs (one driver, one jump, one shock per seed) and may behave differently on `midterms_v1`'s
+  richer schedule (three debates, several shocks, correlated drivers).
+- **Changed phase 3 tests:** the 3d "probability-only events cost no LLM call" now reads "a market
+  move costs no LLM call unless some evidence passed"; market moves now produce a spawn/rerun of the
+  attributor instead of a `noop`.
+- **Reason:** learn from price reactions without over-attributing: code decides, the LLM only words it.
