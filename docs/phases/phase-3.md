@@ -108,7 +108,7 @@ Market attributor and analysis math, verifier panel, Bayesian combination, Monte
 frontend, real data, parallel event handling.
 
 ## Acceptance checklist
-- [ ] All five event kinds are produced from the dataset, with no future data.
+- [x] All five event kinds are produced from the dataset, with no future data.
 - [ ] Router debounce, dedupe, classify and context tests pass.
 - [ ] Directive executor validates and logs every directive; escalations are stored.
 - [ ] `RuleOrchestrator` and `LLMOrchestrator` share one interface; fallback works.

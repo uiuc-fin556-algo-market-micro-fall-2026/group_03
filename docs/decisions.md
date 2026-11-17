@@ -763,3 +763,38 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Logs:** `tool_calls.result` and `truncated` hold exactly what the model saw; `llm_calls.attempts`
     comes from the backend's `raw`.
 - **Reason:** the run budget was spent on resent history, and the roles that produce numbers never ran.
+
+### 2026-11-17 — Event sources and detector
+- **Phase:** 3a
+- **Decision** (`harness/runtime/sources.py`, `harness/runtime/detector.py`), approved by the user:
+  - **Steps:** every source turns one clock step `(prev, now]` into `Event` objects, read at
+    `as_of = now`. Events have `created_at = now`, and `occurred_at` is when the thing happened inside
+    the step. Payloads hold only JSON-native values (ISO strings for times), so stored events round-trip
+    exactly. `collect_events` orders by (occurred_at, kind, id).
+  - **Deterministic ids:** `evt_new_source_<doc_id>`, `evt_heartbeat_<time>`,
+    `evt_resolution_<contract>`, `evt_user_edit_<n>` (position in the file),
+    `evt_market_move_<contract>_<step time>`.
+  - **Market-move rule** at step time t (W = window, D = debounce, p = mid of the venue of record, or
+    `last` if a side is missing):
+    - (a) `|p(t−D) − p(t−D−W)| ≥ min_move_pts`;
+    - (b) `|p(t) − p(t−D−W)| ≥ min_move_pts`, in the same direction;
+    - (c) volume over `(t−D−W, t]` ≥ `liquidity_floor`;
+    - (d) not the unwinding of an unconfirmed move of the opposite sign over the window before
+      `t−D−W`.
+
+    Condition (d) was added while writing the tests, after the approval: without it, the fall back
+    after a dropped spike was reported as a fresh move.
+  - **Base price:** must exist and be at most 24h old (ASSUMPTION).
+  - **Stateless:** the detector keeps no memory between steps, so replays are deterministic and a
+    resume needs no detector state.
+  - **Repeats:** one jump on hourly quotes gives exactly one event. A gradual move seen through a long
+    window is reported on consecutive steps; the router (3b) merges these under its debounce.
+  - **Resolution:** one event per driver, when its venue of record publishes the result; other venues
+    are ignored. The detector stops for a driver once it is resolved.
+  - **Heartbeat:** every `TriggerRules.heartbeat` (default 24h, placeholder for open question §16.2)
+    after the replay start, never at the start itself. `schema_version` stays "1.0": it is a new field
+    with a default.
+  - **User-edit script:** a strict YAML list `{at: "<time with zone>", edit: {description, changes}}`.
+    It uses the scenario loader's YAML rules (no duplicate keys, quoted times). `changes` is free-form
+    until 3c gives it a meaning.
+- **Reason:** simple, testable, deterministic event production, with no read past the clock.
