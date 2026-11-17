@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -232,6 +232,18 @@ class Registry:
                 raise ValueError(f"permissions for {role!r} name unknown tool(s) {unknown}")
         self._permissions = dict(permissions)
         self.max_result_chars = max_result_chars
+
+    def with_permissions(self, role: str, names: Iterable[str]) -> Registry:
+        """A registry with the same tools in which ``role`` may call exactly ``names``.
+
+        Used for one role instance whose tools were granted or revoked (phase 3); the other
+        roles and this registry are unchanged. Unknown tool names raise ``ValueError``.
+        """
+        return Registry(
+            list(self._tools.values()),
+            {**self._permissions, role: frozenset(names)},
+            max_result_chars=self.max_result_chars,
+        )
 
     @property
     def tool_names(self) -> list[str]:
