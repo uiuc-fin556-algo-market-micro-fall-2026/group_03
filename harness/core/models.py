@@ -112,6 +112,8 @@ class TriggerRules(_Frozen):
     debounce: timedelta = timedelta(minutes=30)
     liquidity_floor: float = Field(default=0.0, ge=0.0)  # same units as quote volume
     heartbeat: timedelta = timedelta(hours=24)  # scheduled sweep interval (phase 3)
+    # A forecast change is material past this many sds of the old forecast (phase 3d).
+    material_mean_change: float = Field(default=0.5, ge=0.0)
 
     @field_validator("window")
     @classmethod

@@ -11,16 +11,49 @@ with the new one:
 - both estimated, and the interval started or stopped containing zero.
 
 The first version of a target is ``initial``, not material.
+
+**Re-weighting** (:class:`Forecaster`) is code, not LLM: the aggregator recomputes the affected
+targets with the driver probabilities and the store as they were at the event's time. A driver
+whose venue of record has published its result counts as certain (p = 1 or 0). A new
+``Forecast`` version is written only when its status, numbers, probabilities or input estimates
+differ from the latest one. Affected targets: the router's ``aggregator:`` tags, the targets of
+estimates written during the event, and every target on a heartbeat.
 See docs/decisions.md "Forecast versioning and changelog".
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from statistics import NormalDist
 from typing import Literal
 
-from harness.core.models import Forecast
+from harness.agents.probabilities import driver_probabilities
+from harness.core.models import (
+    Claim,
+    DriverMarket,
+    Forecast,
+    ImpactEstimate,
+    ImpactTarget,
+    Outcome,
+    TriggerRules,
+)
+from harness.core.timeutils import ensure_utc
+from harness.data.interfaces import DataSource
+from harness.quant.aggregate import DEFAULT_CI_LEVEL, Cell, Driver, aggregate
+from harness.runtime.router import RoutedEvent
+from harness.store import RunStore, StoreView
+
+_CONTENT = (
+    "status",
+    "mean",
+    "ci_low",
+    "ci_high",
+    "ci_level",
+    "input_estimate_ids",
+    "probabilities_used",
+)
 
 _EPS = 1e-12
 
@@ -70,3 +103,119 @@ def material_change(old: Forecast | None, new: Forecast, threshold: float) -> Ma
         elif now and not was:
             reasons.append("interval now contains zero")
     return Materiality("material" if reasons else "minor", reasons)
+
+
+# ================================================================== re-weighting
+
+
+@dataclass(frozen=True)
+class ForecastUpdate:
+    target_id: str
+    old: Forecast | None
+    new: Forecast
+    materiality: Materiality
+
+
+@dataclass(frozen=True)
+class ReweightResult:
+    at: datetime
+    updates: list[ForecastUpdate]
+    unchanged: list[str]  # affected targets whose forecast did not change
+    probabilities: dict[str, float | None]  # contract id -> p used
+    cells: dict[tuple[str, str], Cell]
+
+
+def _drivers(view: StoreView) -> tuple[list[DriverMarket], list[Driver]]:
+    markets = sorted(view.query(DriverMarket), key=lambda m: m.contract_id)
+    outcomes = view.query(Outcome)
+    drivers = []
+    for m in markets:
+        single = {
+            o.components[m.contract_id]: o.id
+            for o in outcomes
+            if list(o.components) == [m.contract_id]
+        }
+        yes = single.get(True, f"out_{m.contract_id}_yes")
+        no = single.get(False, f"out_{m.contract_id}_no")
+        drivers.append(Driver(m.contract_id, yes, no))
+    return markets, drivers
+
+
+class Forecaster:
+    def __init__(
+        self,
+        store: RunStore,
+        data: DataSource,
+        *,
+        scenario_id: str,
+        rules: TriggerRules,
+        ci_level: float = DEFAULT_CI_LEVEL,
+    ) -> None:
+        self._store = store
+        self._data = data
+        self._scenario_id = scenario_id
+        self._rules = rules
+        self._ci_level = ci_level
+
+    def affected(self, routed: RoutedEvent, written: Iterable[str]) -> list[str]:
+        """Target ids to re-aggregate after ``routed``, given the ids written while handling it."""
+        view = self._store.objects.as_of(routed.event.created_at)
+        out = {t.split(":", 1)[1] for t in routed.tags if t.startswith("aggregator:")}
+        if routed.event.kind == "heartbeat":
+            out |= {t.id for t in view.query(ImpactTarget)}
+        for oid in written:
+            if oid.startswith("est_"):
+                est = view.get(oid)
+                if isinstance(est, ImpactEstimate):
+                    out.add(est.target_id)
+        return sorted(out)
+
+    def probabilities(
+        self, markets: Sequence[DriverMarket], at: datetime
+    ) -> dict[str, float | None]:
+        probs = {k: v.p for k, v in driver_probabilities(self._data, markets, at).items()}
+        record = {(m.contract_id, m.venue) for m in markets}
+        for c in self._data.markets.list_contracts(as_of=at):
+            if (c.contract_id, c.venue) not in record or c.resolved_at is None:
+                continue
+            if c.resolved_at <= at and c.resolution is not None:
+                probs[c.contract_id] = 1.0 if c.resolution == "yes" else 0.0
+        return probs
+
+    def update(self, target_ids: Sequence[str], at: datetime) -> ReweightResult:
+        """Re-aggregate ``target_ids`` at ``at`` and store the forecasts that changed."""
+        at = ensure_utc(at)
+        view = self._store.objects.as_of(at)
+        wanted = set(target_ids)
+        targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
+        markets, drivers = _drivers(view)
+        probs = self.probabilities(markets, at)
+        agg = aggregate(
+            scenario_id=self._scenario_id,
+            as_of=at,
+            targets=targets,
+            drivers=drivers,
+            probabilities=probs,
+            estimates=view.query(ImpactEstimate),
+            claims={c.id: c for c in view.query(Claim)},
+            ci_level=self._ci_level,
+        )
+        updates: list[ForecastUpdate] = []
+        unchanged: list[str] = []
+        for fresh in sorted(agg.forecasts, key=lambda f: f.target_id):
+            old = view.get(fresh.id)
+            if old is not None and not isinstance(old, Forecast):
+                raise TypeError(f"{fresh.id} is not a Forecast")
+            if old is None:
+                new = fresh
+            elif all(getattr(old, k) == getattr(fresh, k) for k in _CONTENT):
+                unchanged.append(fresh.target_id)
+                continue
+            else:
+                new = old.next_version(
+                    created_at=at, as_of=at, **{k: getattr(fresh, k) for k in _CONTENT}
+                )
+            self._store.objects.put(new)
+            m = material_change(old, new, self._rules.material_mean_change)
+            updates.append(ForecastUpdate(fresh.target_id, old, new, m))
+        return ReweightResult(at, updates, unchanged, probs, agg.cells)
