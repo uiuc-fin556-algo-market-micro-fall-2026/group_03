@@ -810,3 +810,47 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   afterwards.
 - **Reason:** rule 3 was enforced only by convention for interactive sessions, and a planning command in
   session 3a tried to read `truth.json`; the permission system refused it, which is the behaviour wanted.
+
+### 2026-11-17 — Router and bus
+- **Phase:** 3b
+- **Decision** (`harness/runtime/router.py`, `harness/runtime/bus.py`), approved by the user (Q1–Q4 of
+  the session plan, with the recommended defaults):
+  - **Bus:** `publish` stores every event before queueing it; `drain` routes FIFO and awaits the
+    handler for handled events, one event at a time (a lock serialises racing drains). Re-publishing a
+    stored, identical event is allowed (the router drops it as already routed); a different event under
+    a stored id raises. A failing handler stops the drain and leaves the rest queued. No async test
+    plugin: tests use `asyncio.run`.
+  - **Debounce (Q1):** the spec's "inside the debounce window" cannot be literal: `debounce` is 30 min
+    and a step is 1 h, so the repeats 3a emits on consecutive steps would never merge. A `market_move` is
+    instead **merged** into the last handled move on the same driver when (1) its window
+    `[window_start, window_end]` overlaps the window of the chain's latest event (the handled move, or
+    a move already merged into it), (2) `delta_pts` has the same sign, and (3) its `p_after` is less
+    than `min_move_pts` from the handled move's `p_after`. A trend that goes a full threshold further is
+    handled again. The plan said "overlaps the last handled one"; the code uses the chain's latest
+    window so a long trend stays one chain (condition 3 still splits it every threshold).
+  - **Dedupe:** an event id routed before is dropped ("already routed"); a `new_source` whose `doc_id`
+    was already handled is dropped.
+  - **Where decisions go (Q2):** a new append-only log table `event_routes` (run, event, kind, status
+    `handled|merged|dropped`, `merged_into`, reason, tags, context as JSON). Rows have no id; `seq`
+    orders them, so replays log identical rows. `Event` objects stay at version 1. This is a store
+    table, not the canonical data format, so `schema_version` is unchanged.
+  - **Resume:** the router's memory (routed ids, handled documents, open move chains) is rebuilt from
+    `event_routes` and the stored events; a route whose event is missing from the store raises.
+  - **Classify:** sorted tags `<role or component>[:<scope id>]`:
+    `market_move`/`resolution` on D → `aggregator:<target>` (Q3: targets with a current estimate on an
+    outcome involving D; all targets when none, flagged `targets_fallback`); `new_source` →
+    `stance_researcher:<act_…>` for mentioned actors with a profile; `heartbeat` →
+    `impact_analyst:<est_…>` for the oldest current estimate (by `created_at`, then id);
+    `user_edit` → `planner`.
+  - **Context:** read at the event's `created_at` (the step time, never past the clock) from
+    `store.as_of(t)` and the data at that `as_of`: driver probabilities (phase-2 venue-of-record
+    rule), `delta_pts` per driver over the trigger window and over 24 h (Q4, ASSUMPTION), related actors
+    and targets, the latest visible `Forecast` (id, version, status, mean) per related target, and the
+    budget left from a caller-supplied `BudgetUsage` (per-event/day accounting is 3e). For
+    `new_source`, related targets are those whose current estimates cite a claim `about` a mentioned
+    actor (profile id or entity id).
+- **Known gap:** a `new_source` document that mentions no profiled actor (company news, commentary) is
+  handled with no tags, so in v1 it wakes no role; its entity ids are listed in `ignored_actors`. A
+  possible code-only fix later: route by ticker or company name in the title to that target's impact
+  analysts.
+- **Reason:** deterministic, testable routing that is safe to resume, with no LLM calls.
