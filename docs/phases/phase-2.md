@@ -142,10 +142,76 @@ the code-level source rule), Bayesian combination, Monte Carlo, frontend, real d
 - [x] Tool layer enforces `as_of`, permissions and the claim source rule in code, with tests.
 - [x] Planner, stance researcher, impact analyst and reporter run through the one generic runner.
 - [x] Target discovery works on the discovery scenario and the report gives the honest counts.
-- [ ] `make run-static` produces `report.md` and `report.json`; the report check passes.
+- [x] `make run-static` produces `report.md` and `report.json`; the report check passes.
 - [x] Scripted end-to-end test passes with `FakeLLM`; `make check` is green with no network.
-- [ ] One manual real-LLM run done and its observations written in the summary.
+- [x] One manual real-LLM run done and its observations written in the summary.
 - [x] `CLAUDE.md` layout and `SETUP.md` updated for new folders and make targets.
 
 ## Phase 2 summary
-_(Claude Code fills this in when the phase is done.)_
+
+**Built (sessions 2a–2d).**
+- **Store** (`harness/store/`): one SQLite file per run. One append-only table per core object type, with
+  `(id, version)` keys and `<table>_current` views. `put` accepts only latest + 1; `as_of(t)` reads are
+  read-only views; triggers refuse `UPDATE`, `DELETE` and `INSERT OR REPLACE`. The `tool_calls`,
+  `llm_calls` and `runs` tables record the agent instance on every call.
+- **Scenario config:** YAML files validated in strict mode, with a `research:` section for run settings.
+  `scenarios/midterms_2026_{synthetic,discovery}.yaml`.
+- **Tool layer** (`harness/tools/`):
+  - typed tools with schemas built from the input models; `as_of` injected, with look-back allowed and
+    later values clipped and logged; structured errors; truncation; per-role permissions.
+  - the claim source rule in code; estimate rules; `submit_plan` and `submit_report`, which validate and
+    store nothing.
+  - untrusted text marked as such, and passed to models as escaped, delimited data.
+- **Agents** (`harness/agents/`):
+  - one generic runner (budget checked before every call, unusable replies reported back);
+  - four generic prompts;
+  - setup by code; a planner with target discovery; stance researchers and impact analysts; the
+    fixed-order research pass with concurrency;
+  - runtime-written `pending` cells; the reporter (prose only); report rendering, the report check, and
+    `run_static`.
+- **Quant:** the v1 aggregator (`harness/quant/aggregate.py`), the per-run budget meter
+  (`harness/core/budget.py`), and `make run-static` / `scripts/run_static.py`.
+
+All of this is covered by `FakeLLM` tests (821 passing, no network), including the five end-to-end cases
+the spec lists.
+
+**Deferred, as the spec says.** Events, router, orchestrator, attributor, verifier panel, Bayesian
+combination, Monte Carlo, frontend, real data. Joint outcomes are listed by the planner but not modelled
+(open question §16.5).
+
+**Known gaps and assumptions** (all in `docs/decisions.md`):
+- **Probabilities:** venue of record = the first venue alphabetically, using the mid (open question §16.1).
+- **Drivers:** assumed additive and independent, so intervals are too narrow for correlated drivers.
+- **Placeholders:** the budget defaults, the 0.5 confidence given to a price window, the 80% interval
+  level, and the 12-character minimum quote.
+- **Tool log:** it keeps only the first 200 characters of a result, so it can't show everything a role saw.
+- **Reruns:** setup assumes a fresh store per run.
+
+**Manual run** (`run_20261117T014750Z_f64d6d`; `midterms_2026_synthetic.yaml`, `as_of` 2026-10-15T00:00Z,
+`--max-llm-calls 60`, real `claude` CLI backend). `truth.json` was read by hand only after the run, for
+these notes. Nothing in the code or prompts was changed because of it.
+1. **No numbers yet.** The run stopped cleanly on the **token** cap, not the call cap: 46 calls, 509,528
+   tokens in and 7,554 out, against 500k. The planner (5 calls) and four stance researchers (41 calls)
+   used all of it. Two researchers and all 12 analysts never started. Every forecast and cell is pending,
+   and the report says so. The report check passed. So the main question, whether the signs are
+   plausible, can't be answered from this run.
+2. **Cost is in the input.** Each call resends the whole conversation, so researchers averaged about
+   11,000 input tokens per call. Before the next real run, the token cap, per-role budgets or history
+   size need a look; this comes from the budget logs, not from truth.
+3. **The planner did well.** It chose both sides' actors for all three drivers (six actors) and listed
+   three sensible joint outcomes.
+4. **Claims are clean and point the right way.** All 10 claims passed the source rule, and none was
+   rejected. Every one matches the planted direction. A Democratic House tightening permits and
+   freezing defense growth agrees with SYN_ENRG −0.06 and SYN_DEFN −0.07. Its infrastructure grants
+   agree with SYN_WEAK +0.05. Senate subsidies agree with SYN_HLTH +0.09, and Senate drilling with
+   SYN_ENRG −0.08 (for a Democratic win).
+5. **The misleading documents didn't get in.** None of the ten misleading documents (all commentary,
+   all visible at `as_of`) was fetched or cited. The researchers preferred direct statements, and gave
+   lower confidence (0.5) to "analysts said" lines than to the actor's own words (0.85–0.9).
+6. **Some work was lost.** One researcher hit the 12-step cap after five good claims without ever
+   updating its profile, so those stances never reached a profile. Only one of six profiles got stances.
+   The prompt's "update last" ordering loses work at a cap.
+7. **The fake tools behaved.** Two researchers tried `voting_record`, got `not_available`, and carried on.
+8. **The reporter got no budget,** so the report has no prose. It is still a valid, fully footnoted,
+   all-pending report.
+
