@@ -7,15 +7,13 @@ in directive order. Most tests use a fake launcher; the last ones run real roles
 
 from __future__ import annotations
 
-import threading
-import time
 from collections.abc import Iterator, Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from runtime_samples import T0, H, beat, doc, hour, world
+from runtime_samples import T0, FakeLauncher, H, beat, doc, hour, world
 
 from harness.core.models import Budget, Event, ImpactEstimate
 from harness.runtime.directives import (
@@ -33,38 +31,11 @@ from harness.runtime.directives import (
     RevokeTool,
     Spawn,
 )
-from harness.runtime.instances import RoleInstance
 from harness.store import RunStore
 from harness.tools import default_registry
 
 RUN = "run_1"
 BUDGET = Budget(per_event=10_000, per_day=50_000)
-
-
-class FakeLauncher:
-    def __init__(self, written: Sequence[str] = (), fail: bool = False, delay: float = 0) -> None:
-        self.calls: list[tuple[RoleInstance, list[str], datetime]] = []
-        self.written = list(written)
-        self.fail = fail
-        self.delay = delay
-        self.active = 0
-        self.max_active = 0
-        self._lock = threading.Lock()
-
-    def launch(self, inst: RoleInstance, notes: Sequence[str], as_of: datetime) -> dict[str, Any]:
-        with self._lock:
-            self.calls.append((inst, list(notes), as_of))
-            self.active += 1
-            self.max_active = max(self.max_active, self.active)
-        try:
-            if self.delay:
-                time.sleep(self.delay)
-            if self.fail:
-                raise RuntimeError("role crashed")
-            return {"status": "done", "summary": f"ran {inst.instance_id}", "written": self.written}
-        finally:
-            with self._lock:
-                self.active -= 1
 
 
 @pytest.fixture
@@ -560,6 +531,7 @@ def test_real_roles_run_with_granted_tools_at_event_time(tmp_path: Path) -> None
         assert first.result["run"]["status"] == "done"
         assert first.result["run"]["summary"] == "nothing new"
         assert "doc_x is new" in llm.calls[0].system
+        assert f"Current time (as_of): {event_at.isoformat()}" in llm.calls[0].system
         offered = {t.name for t in llm.calls[0].tools or []}
         assert "get_market_snapshot" not in offered
         iid = first.instance_id

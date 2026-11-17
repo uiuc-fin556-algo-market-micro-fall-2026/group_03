@@ -10,6 +10,7 @@ calls, written objects) is stored under it.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -63,6 +64,7 @@ class RoleLauncher:
             clock=ReplayClock(start=as_of, end=as_of),
         )
         registry = self._registry.with_permissions(inst.role, inst.tools)
+        setup = replace(self._setup, as_of=as_of)  # the scenario block shows the event's time
         view = self._store.objects.as_of(as_of)
         common: dict[str, Any] = dict(
             llm=self._llm,
@@ -77,7 +79,7 @@ class RoleLauncher:
             profile = view.get(inst.actor_id or "")
             if not isinstance(profile, ActorProfile):
                 raise LookupError(f"actor profile {inst.actor_id} is not visible at {as_of}")
-            result = run_stance_researcher(self._cfg, self._setup, profile, [], **common)
+            result = run_stance_researcher(self._cfg, setup, profile, [], **common)
         elif inst.role == "impact_analyst":
             outcome = view.get(inst.outcome_id or "")
             group = [view.get(t) for t in inst.target_ids]
@@ -86,9 +88,9 @@ class RoleLauncher:
             ):
                 raise LookupError(f"the scope of {inst.instance_id} is not visible at {as_of}")
             targets = [t for t in group if isinstance(t, ImpactTarget)]
-            result = run_impact_analyst(self._cfg, self._setup, outcome, targets, **common)
+            result = run_impact_analyst(self._cfg, setup, outcome, targets, **common)
         elif inst.role == "planner":
-            result, plan = run_planner(self._cfg, self._setup, **common)
+            result, plan = run_planner(self._cfg, setup, **common)
             extra["new_actor_ids"] = list(plan.new_actor_ids)
         else:
             raise ValueError(f"role {inst.role!r} cannot be launched")

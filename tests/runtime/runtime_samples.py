@@ -9,6 +9,9 @@ asked for so tests can assert nothing was read past the clock.
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -281,3 +284,32 @@ def resolution(cid: str, at_h: float) -> Event:
         occurred_at=at,
         payload={"contract_id": cid, "venue": "VENUE_A", "value": "yes", "resolved_at": iso(at)},
     )
+
+
+# ------------------------------------------------------------------ a fake role launcher
+
+
+class FakeLauncher:
+    def __init__(self, written: Sequence[str] = (), fail: bool = False, delay: float = 0) -> None:
+        self.calls: list[tuple[Any, list[str], datetime]] = []
+        self.written = list(written)
+        self.fail = fail
+        self.delay = delay
+        self.active = 0
+        self.max_active = 0
+        self._lock = threading.Lock()
+
+    def launch(self, inst: Any, notes: Sequence[str], as_of: datetime) -> dict[str, Any]:
+        with self._lock:
+            self.calls.append((inst, list(notes), as_of))
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        try:
+            if self.delay:
+                time.sleep(self.delay)
+            if self.fail:
+                raise RuntimeError("role crashed")
+            return {"status": "done", "summary": f"ran {inst.instance_id}", "written": self.written}
+        finally:
+            with self._lock:
+                self.active -= 1
