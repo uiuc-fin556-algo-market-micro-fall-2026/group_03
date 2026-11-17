@@ -18,23 +18,33 @@ from pathlib import Path
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from runtime_samples import T0, H, StubData, StubMarkets, contract, hour
+from runtime_samples import (
+    T0,
+    H,
+    StubData,
+    StubMarkets,
+    beat,
+    contract,
+    doc,
+    edit,
+    hour,
+    markets_for_world,
+    move,
+    resolution,
+    world,
+)
 
 from harness.core.budget import BudgetUsage
 from harness.core.models import (
     ActorProfile,
-    Claim,
-    DriverMarket,
     Event,
     Forecast,
     ImpactEstimate,
-    ImpactTarget,
-    Outcome,
     TriggerRules,
 )
 from harness.runtime.detector import MarketMoveDetector
 from harness.runtime.router import Router
-from harness.runtime.sources import DriverRef, iso, stamp
+from harness.runtime.sources import DriverRef, iso
 from harness.store import RunStore
 
 RULES = TriggerRules()  # 5 points, window 1h, debounce 30m
@@ -42,96 +52,10 @@ RUN = "run_1"
 SCN = "scn_test"
 
 
-# ------------------------------------------------------------------ a small world in a store
-
-
-def _world(store: RunStore) -> None:
-    put = store.objects.put
-    for cid in ("C", "D", "E"):
-        put(
-            DriverMarket(
-                id=f"mkt_{cid}",
-                created_at=T0,
-                contract_id=cid,
-                venue="VENUE_A",
-                title=cid,
-                outcome_id=f"out_{cid}_yes",
-                resolves_at=T0 + timedelta(days=30),
-            )
-        )
-        for yes in (True, False):
-            put(
-                Outcome(
-                    id=f"out_{cid}_{'yes' if yes else 'no'}",
-                    created_at=T0,
-                    label=f"{cid} {yes}",
-                    components={cid: yes},
-                )
-            )
-    for t in ("a", "b", "c"):
-        put(ImpactTarget(id=f"tgt_{t}", created_at=T0, target_id=t, kind="asset", ticker=t))
-    put(ActorProfile(id="act_alice", created_at=T0, name="Alice", kind="person"))
-    put(
-        Claim(
-            id="clm_1",
-            created_at=T0,
-            text="Alice said so.",
-            source_id="doc_0",
-            source_url="synthetic://doc_0",
-            quoted_span="so",
-            retrieved_at=T0,
-            published_at=T0,
-            confidence=0.7,
-            about=["act_alice"],
-        )
-    )
-    est = dict(horizon=timedelta(days=1), method="test")
-    put(
-        ImpactEstimate(
-            id="est_1",
-            created_at=T0,
-            outcome_id="out_C_yes",
-            target_id="tgt_a",
-            status="estimated",
-            mean=0.01,
-            sd=0.01,
-            **est,  # type: ignore[arg-type]
-        )
-    )
-    put(
-        ImpactEstimate(
-            id="est_2",
-            created_at=T0 + H,
-            outcome_id="out_D_yes",
-            target_id="tgt_b",
-            status="no_detectable_effect",
-            claim_ids=["clm_1"],
-            **est,  # type: ignore[arg-type]
-        )
-    )
-    put(
-        ImpactEstimate(
-            id="est_3",
-            created_at=T0 + 2 * H,
-            outcome_id="out_C_no",
-            target_id="tgt_c",
-            status="pending",
-            **est,  # type: ignore[arg-type]
-        )
-    )
-
-
-def _markets() -> StubMarkets:
-    m = StubMarkets(contracts=[contract(c, "VENUE_A") for c in ("C", "D", "E")])
-    m.add_series("C", "VENUE_A", [0.40 + 0.01 * i for i in range(48)])
-    m.add_series("D", "VENUE_A", [0.60] * 48)
-    return m
-
-
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[RunStore]:
     s = RunStore.open(tmp_path / "store.sqlite", scenario_id=SCN)
-    _world(s)
+    world(s)
     try:
         yield s
     finally:
@@ -153,87 +77,10 @@ def router(
     route events the bus never stored; the rebuild test passes one run id and stores them."""
     return Router(
         store,
-        StubData(markets or _markets()),  # type: ignore[arg-type]
+        StubData(markets or markets_for_world()),  # type: ignore[arg-type]
         run_id=run_id or f"run_{next(_runs)}",
         rules=rules,
         **kw,  # type: ignore[arg-type]
-    )
-
-
-# ------------------------------------------------------------------ event builders
-
-
-def move(cid: str, end_h: float, p0: float, p1: float, *, span_h: float = 1.5) -> Event:
-    end = hour(end_h)
-    return Event(
-        id=f"evt_market_move_{cid}_{stamp(end)}",
-        created_at=end,
-        kind="market_move",
-        occurred_at=end,
-        payload={
-            "contract_id": cid,
-            "venue": "VENUE_A",
-            "p_before": p0,
-            "p_detected": p1,
-            "p_after": p1,
-            "delta_pts": round((p1 - p0) * 100, 4),
-            "window_start": iso(end - timedelta(hours=span_h)),
-            "detected_at": iso(end - timedelta(minutes=30)),
-            "window_end": iso(end),
-            "spread": 0.02,
-            "cross_venue_gap": None,
-            "volume": 100.0,
-        },
-    )
-
-
-def doc(doc_id: str, at_h: float, actors: list[str], *, event_id: str | None = None) -> Event:
-    at = hour(at_h)
-    return Event(
-        id=event_id or f"evt_new_source_{doc_id}",
-        created_at=at,
-        kind="new_source",
-        occurred_at=at,
-        payload={
-            "doc_id": doc_id,
-            "published_at": iso(at),
-            "actor_ids": actors,
-            "source_type": "news",
-            "title": doc_id,
-        },
-    )
-
-
-def beat(at_h: float) -> Event:
-    at = hour(at_h)
-    return Event(
-        id=f"evt_heartbeat_{stamp(at)}",
-        created_at=at,
-        kind="heartbeat",
-        occurred_at=at,
-        payload={"scheduled_at": iso(at)},
-    )
-
-
-def edit(at_h: float) -> Event:
-    at = hour(at_h)
-    return Event(
-        id="evt_user_edit_001",
-        created_at=at,
-        kind="user_edit",
-        occurred_at=at,
-        payload={"description": "x", "changes": {}, "at": iso(at)},
-    )
-
-
-def resolution(cid: str, at_h: float) -> Event:
-    at = hour(at_h)
-    return Event(
-        id=f"evt_resolution_{cid}",
-        created_at=at,
-        kind="resolution",
-        occurred_at=at,
-        payload={"contract_id": cid, "venue": "VENUE_A", "value": "yes", "resolved_at": iso(at)},
     )
 
 
@@ -365,14 +212,14 @@ def test_a_router_rebuilt_from_the_store_decides_the_same(tmp_path: Path) -> Non
     """Resume safety: the router's memory comes from the store, not from the Python object."""
     events = _sequence()
     with RunStore.open(tmp_path / "a.sqlite", scenario_id=SCN) as a:
-        _world(a)
+        world(a)
         r = router(a, run_id=RUN)
         for e in events:
             a.objects.put(e)
             r.route(e)
         straight = a.logs.routes()
     with RunStore.open(tmp_path / "b.sqlite", scenario_id=SCN) as b:
-        _world(b)
+        world(b)
         r = router(b, run_id=RUN)  # a fresh router after events 3 and 6
         for e in events[:3]:
             b.objects.put(e)
@@ -482,7 +329,7 @@ def test_classification_does_not_depend_on_input_order(actors: list[str], seed: 
         tempfile.TemporaryDirectory() as d,
         RunStore.open(Path(d) / "s.sqlite", scenario_id=SCN) as s,
     ):
-        _world(s)
+        world(s)
         s.objects.put(ActorProfile(id="act_carol", created_at=T0, name="Carol", kind="person"))
         out = router(s).route(doc("doc_1", 3, actors))
         shuffled = list(actors)
@@ -535,7 +382,7 @@ def test_context_shows_the_latest_forecast_visible_at_event_time(store: RunStore
 
 
 def test_context_never_reads_past_the_event_time(store: RunStore) -> None:
-    m = _markets()
+    m = markets_for_world()
     r = router(store, m)
     for e in _sequence() + [edit(14), resolution("C", 15)]:
         m.as_of_calls.clear()

@@ -1,4 +1,7 @@
-"""A tiny in-memory market for detector tests (imported by bare name, like tests/data/fixture.py).
+"""Runtime test helpers (imported by bare name, like tests/data/fixture.py).
+
+A tiny in-memory market for detector and router tests, a small world of core objects in a run
+store, and builders for each event kind.
 
 It implements the parts of ``MarketData`` the detector uses, and records every ``as_of`` it is
 asked for so tests can assert nothing was read past the clock.
@@ -12,7 +15,18 @@ from typing import Any
 
 import pandas as pd
 
+from harness.core.models import (
+    ActorProfile,
+    Claim,
+    DriverMarket,
+    Event,
+    ImpactEstimate,
+    ImpactTarget,
+    Outcome,
+)
 from harness.data.interfaces import ContractInfo, Quote
+from harness.runtime.sources import iso, stamp
+from harness.store import RunStore
 
 T0 = datetime(2026, 11, 2, 0, 0, tzinfo=UTC)
 H = timedelta(hours=1)
@@ -103,4 +117,167 @@ def contract(cid: str, venue: str, *, resolved_at: datetime | None = None) -> Co
         resolves_at=T0 + timedelta(days=30),
         resolved_at=resolved_at,
         resolution="yes" if resolved_at else None,
+    )
+
+
+# ------------------------------------------------------------------ a small world in a store
+
+
+def world(store: RunStore) -> None:
+    put = store.objects.put
+    for cid in ("C", "D", "E"):
+        put(
+            DriverMarket(
+                id=f"mkt_{cid}",
+                created_at=T0,
+                contract_id=cid,
+                venue="VENUE_A",
+                title=cid,
+                outcome_id=f"out_{cid}_yes",
+                resolves_at=T0 + timedelta(days=30),
+            )
+        )
+        for yes in (True, False):
+            put(
+                Outcome(
+                    id=f"out_{cid}_{'yes' if yes else 'no'}",
+                    created_at=T0,
+                    label=f"{cid} {yes}",
+                    components={cid: yes},
+                )
+            )
+    for t in ("a", "b", "c"):
+        put(ImpactTarget(id=f"tgt_{t}", created_at=T0, target_id=t, kind="asset", ticker=t))
+    put(ActorProfile(id="act_alice", created_at=T0, name="Alice", kind="person"))
+    put(
+        Claim(
+            id="clm_1",
+            created_at=T0,
+            text="Alice said so.",
+            source_id="doc_0",
+            source_url="synthetic://doc_0",
+            quoted_span="so",
+            retrieved_at=T0,
+            published_at=T0,
+            confidence=0.7,
+            about=["act_alice"],
+        )
+    )
+    est = dict(horizon=timedelta(days=1), method="test")
+    put(
+        ImpactEstimate(
+            id="est_1",
+            created_at=T0,
+            outcome_id="out_C_yes",
+            target_id="tgt_a",
+            status="estimated",
+            mean=0.01,
+            sd=0.01,
+            **est,  # type: ignore[arg-type]
+        )
+    )
+    put(
+        ImpactEstimate(
+            id="est_2",
+            created_at=T0 + H,
+            outcome_id="out_D_yes",
+            target_id="tgt_b",
+            status="no_detectable_effect",
+            claim_ids=["clm_1"],
+            **est,  # type: ignore[arg-type]
+        )
+    )
+    put(
+        ImpactEstimate(
+            id="est_3",
+            created_at=T0 + 2 * H,
+            outcome_id="out_C_no",
+            target_id="tgt_c",
+            status="pending",
+            **est,  # type: ignore[arg-type]
+        )
+    )
+
+
+def markets_for_world() -> StubMarkets:
+    m = StubMarkets(contracts=[contract(c, "VENUE_A") for c in ("C", "D", "E")])
+    m.add_series("C", "VENUE_A", [0.40 + 0.01 * i for i in range(48)])
+    m.add_series("D", "VENUE_A", [0.60] * 48)
+    return m
+
+
+# ------------------------------------------------------------------ event builders
+
+
+def move(cid: str, end_h: float, p0: float, p1: float, *, span_h: float = 1.5) -> Event:
+    end = hour(end_h)
+    return Event(
+        id=f"evt_market_move_{cid}_{stamp(end)}",
+        created_at=end,
+        kind="market_move",
+        occurred_at=end,
+        payload={
+            "contract_id": cid,
+            "venue": "VENUE_A",
+            "p_before": p0,
+            "p_detected": p1,
+            "p_after": p1,
+            "delta_pts": round((p1 - p0) * 100, 4),
+            "window_start": iso(end - timedelta(hours=span_h)),
+            "detected_at": iso(end - timedelta(minutes=30)),
+            "window_end": iso(end),
+            "spread": 0.02,
+            "cross_venue_gap": None,
+            "volume": 100.0,
+        },
+    )
+
+
+def doc(doc_id: str, at_h: float, actors: list[str], *, event_id: str | None = None) -> Event:
+    at = hour(at_h)
+    return Event(
+        id=event_id or f"evt_new_source_{doc_id}",
+        created_at=at,
+        kind="new_source",
+        occurred_at=at,
+        payload={
+            "doc_id": doc_id,
+            "published_at": iso(at),
+            "actor_ids": actors,
+            "source_type": "news",
+            "title": doc_id,
+        },
+    )
+
+
+def beat(at_h: float) -> Event:
+    at = hour(at_h)
+    return Event(
+        id=f"evt_heartbeat_{stamp(at)}",
+        created_at=at,
+        kind="heartbeat",
+        occurred_at=at,
+        payload={"scheduled_at": iso(at)},
+    )
+
+
+def edit(at_h: float) -> Event:
+    at = hour(at_h)
+    return Event(
+        id="evt_user_edit_001",
+        created_at=at,
+        kind="user_edit",
+        occurred_at=at,
+        payload={"description": "x", "changes": {}, "at": iso(at)},
+    )
+
+
+def resolution(cid: str, at_h: float) -> Event:
+    at = hour(at_h)
+    return Event(
+        id=f"evt_resolution_{cid}",
+        created_at=at,
+        kind="resolution",
+        occurred_at=at,
+        payload={"contract_id": cid, "venue": "VENUE_A", "value": "yes", "resolved_at": iso(at)},
     )
