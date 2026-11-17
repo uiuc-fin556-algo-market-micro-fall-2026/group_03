@@ -5,6 +5,7 @@ Tables (phase-2.md §2a):
 - ``tool_calls``: role, tool, args, result summary, as_of, latency, ok/error
 - ``llm_calls``: role, backend, tokens in/out, latency, error
 - ``runs``: run_id, scenario, dataset manifest, git commit, config hash
+- ``event_routes``: what the event router decided for each event (phase-3.md §3b)
 
 Each record also carries ``run_id`` and ``created_at`` (from the run's clock). Prompts and
 replies are not stored here. The store records what it is given; computing the git commit or
@@ -14,7 +15,7 @@ config hash is the caller's job.
 from __future__ import annotations
 
 import sqlite3
-from typing import Annotated, Any, ClassVar, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -22,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from harness.core.models import NonBlankStr
 from harness.core.timeutils import UtcDatetime
 from harness.store.objects import StoreError
-from harness.store.schema import LOG_COLUMNS, Database, ts
+from harness.store.schema import LOG_COLUMNS, ROUTE_COLUMNS, Database, ts
 
 NonNegInt = Annotated[int, Field(ge=0)]
 
@@ -98,6 +99,37 @@ class RunRecord(_Record):
     created_at: UtcDatetime
 
 
+RouteStatus = Literal["handled", "merged", "dropped"]
+
+
+class RouteRecord(_Record):
+    """What the router decided for one event.
+
+    ``handled``: passed on to the handler. ``merged``: folded into the earlier event
+    ``merged_into`` (debounce). ``dropped``: not passed on (``reason`` says why, e.g. a duplicate).
+    ``tags`` and ``context`` are the router's classification and attached context, JSON-native.
+    Rows have no id: ``seq`` orders them, so two replays of the same data log identical rows.
+    """
+
+    run_id: NonBlankStr
+    event_id: Annotated[str, Field(pattern=r"^evt_\S+$")]
+    kind: NonBlankStr
+    status: RouteStatus
+    merged_into: str | None = None
+    reason: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    context: dict[str, Any] = Field(default_factory=dict)
+    created_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _status_fields(self) -> Self:
+        if (self.status == "merged") != (self.merged_into is not None):
+            raise ValueError("merged_into is required when status is 'merged', and only then")
+        if self.status != "handled" and not (self.reason and self.reason.strip()):
+            raise ValueError(f"reason is required when status is {self.status!r}")
+        return self
+
+
 class CallLog:
     """Write and read the call logs of one store file. Append-only: no update, no delete."""
 
@@ -162,6 +194,30 @@ class CallLog:
         """Logged LLM calls matching every given filter, in insertion order."""
         filters = {"run_id": run_id, "role": role, "agent_id": agent_id, "ok": ok}
         return [LLMCallRecord.model_validate_json(b) for b in self._read("llm_calls", filters)]
+
+    def log_route(self, rec: RouteRecord) -> None:
+        dumped = rec.model_dump()
+        values = [ts(dumped[c]) if c == "created_at" else dumped[c] for c in ROUTE_COLUMNS]
+        names = ", ".join(("seq", *ROUTE_COLUMNS, "body"))
+        marks = ", ".join("?" for _ in range(len(ROUTE_COLUMNS) + 2))
+        with self._db.write() as conn:
+            seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM event_routes").fetchone()[0]
+            conn.execute(
+                f"INSERT INTO event_routes ({names}) VALUES ({marks})",
+                (seq, *values, rec.model_dump_json()),
+            )
+
+    def routes(
+        self,
+        *,
+        run_id: str | None = None,
+        event_id: str | None = None,
+        kind: str | None = None,
+        status: RouteStatus | None = None,
+    ) -> list[RouteRecord]:
+        """Logged routing decisions matching every given filter, in insertion order."""
+        filters = {"run_id": run_id, "event_id": event_id, "kind": kind, "status": status}
+        return [RouteRecord.model_validate_json(b) for b in self._read("event_routes", filters)]
 
     def record_run(self, rec: RunRecord) -> None:
         """Write the run record. A run is recorded once; a second record for it raises."""

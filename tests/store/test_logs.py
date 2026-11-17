@@ -111,3 +111,61 @@ def test_llm_call_agent_id(run_store: RunStore) -> None:
     assert rec.agent_id == "planner#1"
     assert run_store.logs.llm_calls(agent_id="planner#1") == [rec]
     assert run_store.logs.llm_calls(agent_id="other#1") == []
+
+
+# ------------------------------------------------------------------ event routes (phase 3b)
+
+
+def test_routes_round_trip_in_insertion_order(run_store: RunStore) -> None:
+    from store_samples import sample_route
+
+    logs = run_store.logs
+    a = sample_route()
+    b = sample_route(
+        event_id="evt_market_move_c1_20261001T130000Z",
+        status="merged",
+        merged_into=a.event_id,
+        reason="continues the handled move",
+        tags=[],
+        context={},
+    )
+    c = sample_route(
+        event_id="evt_new_source_d1", kind="new_source", status="dropped", reason="duplicate"
+    )
+    for rec in (a, b, c):
+        logs.log_route(rec)
+    assert logs.routes() == [a, b, c]
+    assert logs.routes(status="merged") == [b]
+    assert logs.routes(kind="new_source") == [c]
+    assert logs.routes(event_id=a.event_id) == [a]
+    assert logs.routes(run_id="run_other") == []
+
+
+def test_same_event_may_be_routed_again(run_store: RunStore) -> None:
+    """A resume can re-poll a step: the second route of an event is a new row, not an error."""
+    from store_samples import sample_route
+
+    first = sample_route()
+    again = sample_route(status="dropped", reason="already routed")
+    run_store.logs.log_route(first)
+    run_store.logs.log_route(again)
+    assert run_store.logs.routes(event_id=first.event_id) == [first, again]
+
+
+def test_route_status_fields_must_agree() -> None:
+    from store_samples import sample_route
+
+    with pytest.raises(ValidationError, match="merged_into"):
+        sample_route(status="merged", reason="x")
+    with pytest.raises(ValidationError, match="merged_into"):
+        sample_route(merged_into="evt_other")
+    with pytest.raises(ValidationError, match="reason"):
+        sample_route(status="dropped")
+    with pytest.raises(ValidationError, match="reason"):
+        sample_route(status="merged", merged_into="evt_other", reason="  ")
+    with pytest.raises(ValidationError):
+        sample_route(status="ignored")
+    with pytest.raises(ValidationError):
+        sample_route(event_id="not_an_event")
+    with pytest.raises(ValidationError):
+        sample_route(created_at=datetime(2026, 10, 1, 12, 0))

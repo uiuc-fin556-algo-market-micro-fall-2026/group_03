@@ -119,7 +119,10 @@ LOG_COLUMNS: dict[str, tuple[str, ...]] = {
     "llm_calls": ("run_id", "created_at", "role", "agent_id", "backend", "ok"),
 }
 NULLABLE = frozenset({"agent_id"})
-LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs")
+# Router decisions (phase-3.md §3b): one row per routing of an event, in ``seq`` order. An event
+# can be routed more than once (a resume re-polls a step), so the event id is not unique here.
+ROUTE_COLUMNS: tuple[str, ...] = ("run_id", "created_at", "event_id", "kind", "status")
+LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs", "event_routes")
 ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
 
@@ -193,6 +196,17 @@ def _log_ddl() -> list[str]:
     body TEXT NOT NULL
 )"""
     )
+    route_ddl = "".join(f",\n    {c} TEXT NOT NULL" for c in ROUTE_COLUMNS)
+    stmts.append(
+        f"""CREATE TABLE IF NOT EXISTS event_routes (
+    seq INTEGER PRIMARY KEY{route_ddl},
+    body TEXT NOT NULL
+)"""
+    )
+    stmts += [
+        f"CREATE INDEX IF NOT EXISTS event_routes_{c} ON event_routes ({c})"
+        for c in ("run_id", "event_id")
+    ]
     return stmts
 
 

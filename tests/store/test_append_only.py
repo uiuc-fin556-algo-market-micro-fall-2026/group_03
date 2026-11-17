@@ -10,6 +10,7 @@ from store_samples import (
     SCENARIO_ID,
     sample_llm_call,
     sample_objects,
+    sample_route,
     sample_run,
     sample_tool_call,
 )
@@ -36,6 +37,7 @@ def filled_db(tmp_path: Path) -> Path:
         store.logs.log_tool_call(sample_tool_call())
         store.logs.log_llm_call(sample_llm_call())
         store.logs.record_run(sample_run())
+        store.logs.log_route(sample_route())
     return path
 
 
@@ -87,5 +89,5 @@ def test_store_connection_refuses_replace_too(run_store: RunStore) -> None:
 
 
 def test_all_tables_covers_objects_and_logs() -> None:
-    assert set(LOG_TABLES) == {"tool_calls", "llm_calls", "runs"}
+    assert set(LOG_TABLES) == {"tool_calls", "llm_calls", "runs", "event_routes"}
     assert set(ALL_TABLES) == set(OBJECT_TABLES) | set(LOG_TABLES)

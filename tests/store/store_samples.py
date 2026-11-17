@@ -19,7 +19,7 @@ from harness.core.models import (
     Stance,
     VersionedModel,
 )
-from harness.store import LLMCallRecord, RunRecord, ToolCallRecord
+from harness.store import LLMCallRecord, RouteRecord, RunRecord, ToolCallRecord
 
 SCENARIO_ID = "scn_test"
 T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -170,3 +170,16 @@ def sample_run(**kw: object) -> RunRecord:
         created_at=T0,
     )
     return RunRecord.model_validate(base | kw)
+
+
+def sample_route(**kw: object) -> RouteRecord:
+    base: dict[str, object] = dict(
+        run_id="run_1",
+        event_id="evt_market_move_c1_20261001T120000Z",
+        kind="market_move",
+        status="handled",
+        tags=["aggregator:tgt_a"],
+        context={"probabilities": {"c1": 0.55}},
+        created_at=T0,
+    )
+    return RouteRecord.model_validate(base | kw)
