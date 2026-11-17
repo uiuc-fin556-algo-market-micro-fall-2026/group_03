@@ -264,3 +264,33 @@ def test_changelog_material_flag_must_match_the_changes() -> None:
         sample_changelog(id="log_1")
     with pytest.raises(ValidationError, match="why"):
         sample_changelog(why=" ")
+
+
+# ------------------------------------------------------------------ replay days (3e)
+
+
+def test_replay_days_round_trip_and_unique(run_store: RunStore) -> None:
+    from store_samples import T0, T1
+
+    from harness.store import ReplayDayRecord
+
+    a = ReplayDayRecord(
+        run_id="run_1",
+        day="2026-10-01",
+        clock_time=T1,
+        events_seen=5,
+        events_handled=3,
+        llm_calls=7,
+        tokens=900,
+        degraded_at=T0,
+        checkpoint="checkpoints/2026-10-01.sqlite",
+        created_at=T1,
+    )
+    run_store.logs.log_replay_day(a)
+    assert run_store.logs.replay_days(run_id="run_1") == [a]
+    with pytest.raises(StoreError, match="already logged"):
+        run_store.logs.log_replay_day(a)
+    with pytest.raises(ValidationError):
+        ReplayDayRecord.model_validate(a.model_dump() | {"day": "Oct 1"})
+    with pytest.raises(ValidationError):
+        ReplayDayRecord.model_validate(a.model_dump() | {"events_handled": 9})  # > seen

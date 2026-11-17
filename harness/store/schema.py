@@ -142,6 +142,7 @@ LOG_TABLES: tuple[str, ...] = (
     "directives",
     "escalations",
     "changelog",
+    "replay_days",
 )
 ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
@@ -252,6 +253,16 @@ def _log_ddl() -> list[str]:
     created_at TEXT NOT NULL,
     event_id TEXT NOT NULL,
     material INTEGER NOT NULL,
+    body TEXT NOT NULL
+)"""
+    )
+    stmts.append(
+        """CREATE TABLE IF NOT EXISTS replay_days (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE,
+    run_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    created_at TEXT NOT NULL,
     body TEXT NOT NULL
 )"""
     )

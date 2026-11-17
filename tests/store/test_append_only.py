@@ -44,6 +44,22 @@ def filled_db(tmp_path: Path) -> Path:
         store.logs.log_directive(sample_directive())
         store.logs.log_escalation(sample_escalation())
         store.logs.log_changelog(sample_changelog())
+        from store_samples import T0
+
+        from harness.store import ReplayDayRecord
+
+        store.logs.log_replay_day(
+            ReplayDayRecord(
+                run_id="run_1",
+                day="2026-10-01",
+                clock_time=T0,
+                events_seen=0,
+                events_handled=0,
+                llm_calls=0,
+                tokens=0,
+                created_at=T0,
+            )
+        )
     return path
 
 
@@ -103,5 +119,6 @@ def test_all_tables_covers_objects_and_logs() -> None:
         "directives",
         "escalations",
         "changelog",
+        "replay_days",
     }
     assert set(ALL_TABLES) == set(OBJECT_TABLES) | set(LOG_TABLES)

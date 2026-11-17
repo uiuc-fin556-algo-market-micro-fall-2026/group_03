@@ -9,6 +9,7 @@ Tables (phase-2.md §2a):
 - ``directives``: every orchestrator directive, executed or rejected (phase-3.md §3c)
 - ``escalations``: items for human review (phase-3.md §3c; shown in phase 5)
 - ``changelog``: one entry per event that wrote forecast versions (phase-3.md §3d)
+- ``replay_days``: one row per simulated day of a replay, written at its checkpoint (3e)
 
 Each record also carries ``run_id`` and ``created_at`` (from the run's clock). Prompts and
 replies are not stored here. The store records what it is given; computing the git commit or
@@ -231,6 +232,27 @@ class ChangelogRecord(_Record):
         return self
 
 
+class ReplayDayRecord(_Record):
+    """One simulated day of a replay, written when the day's checkpoint is taken."""
+
+    run_id: NonBlankStr
+    day: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]  # UTC date
+    clock_time: UtcDatetime  # the replay clock at the checkpoint
+    events_seen: NonNegInt
+    events_handled: NonNegInt
+    llm_calls: NonNegInt
+    tokens: NonNegInt
+    degraded_at: UtcDatetime | None = None  # when the day's LLM budget ran out
+    checkpoint: str | None = None  # the checkpoint file, relative to the run folder
+    created_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _handled_within_seen(self) -> Self:
+        if self.events_handled > self.events_seen:
+            raise ValueError("events_handled must not exceed events_seen")
+        return self
+
+
 class CallLog:
     """Write and read the call logs of one store file. Append-only: no update, no delete."""
 
@@ -373,6 +395,25 @@ class CallLog:
     ) -> list[ChangelogRecord]:
         filters = {"run_id": run_id, "event_id": event_id, "material": material}
         return [ChangelogRecord.model_validate_json(b) for b in self._read("changelog", filters)]
+
+    def log_replay_day(self, rec: ReplayDayRecord) -> None:
+        row_id = f"{rec.run_id}:{rec.day}"
+        with self._db.write() as conn:
+            seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM replay_days").fetchone()[0]
+            try:
+                conn.execute(
+                    "INSERT INTO replay_days (id, seq, run_id, day, created_at, body) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (row_id, seq, rec.run_id, rec.day, ts(rec.created_at), rec.model_dump_json()),
+                )
+            except sqlite3.IntegrityError:
+                raise StoreError(f"replay_days: id {row_id} already logged") from None
+
+    def replay_days(self, *, run_id: str | None = None) -> list[ReplayDayRecord]:
+        return [
+            ReplayDayRecord.model_validate_json(b)
+            for b in self._read("replay_days", {"run_id": run_id})
+        ]
 
     def escalations(
         self, *, run_id: str | None = None, event_id: str | None = None
