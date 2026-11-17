@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Literal
@@ -80,6 +80,21 @@ class Cell:
     gap_mean: float | None = None  # posterior yes - no of the driver (beta units)
     gap_sd: float | None = None
     market_weight: float | None = None  # share of the gap's precision from the market
+    # phase 4d: estimates of this cell the verifier panel holds back, id -> state
+    held: dict[str, str] = field(default_factory=dict)
+
+
+HeldState = Literal["awaiting_review", "escalated", "in_review"]
+
+
+@dataclass(frozen=True)
+class Held:
+    """An estimate the verifier panel holds back from the forecast (phase 4d)."""
+
+    estimate_id: str
+    outcome_id: str
+    target_id: str
+    state: HeldState
 
 
 @dataclass(frozen=True)
@@ -175,12 +190,68 @@ def aggregate(
     ci_level: float = DEFAULT_CI_LEVEL,
     aggregation: Literal["simple", "bayesian"] = "simple",
     bayes: BayesInputs | None = None,
+    held: Sequence[Held] = (),
 ) -> AggregateResult:
     """One Forecast per target (id ``fct_<target id>``, created at ``as_of``) and every cell.
 
     ``aggregation="bayesian"`` (phase 4c) needs ``bayes`` and is computed by
     :func:`harness.quant.bayesian.aggregate_bayesian`; ``simple`` is the phase 2 method below.
+    ``held`` (phase 4d) lists estimates the verifier panel holds back; they are not in
+    ``estimates`` and are only recorded on their cells and forecasts.
     """
+    return attach_held(
+        _aggregate(
+            scenario_id=scenario_id,
+            as_of=as_of,
+            targets=targets,
+            drivers=drivers,
+            probabilities=probabilities,
+            estimates=estimates,
+            claims=claims,
+            ci_level=ci_level,
+            aggregation=aggregation,
+            bayes=bayes,
+        ),
+        held,
+    )
+
+
+def attach_held(result: AggregateResult, held: Sequence[Held]) -> AggregateResult:
+    if not held:
+        return result
+    cells = dict(result.cells)
+    for h in held:
+        key = (h.outcome_id, h.target_id)
+        if key in cells:
+            c = cells[key]
+            note = c.note
+            if c.status == "pending":
+                note = (
+                    "escalated for human review"
+                    if h.state == "escalated"
+                    else ("awaiting review" if h.state == "awaiting_review" else "in review")
+                )
+            cells[key] = replace(c, held={**c.held, h.estimate_id: h.state}, note=note)
+    forecasts = []
+    for f in result.forecasts:
+        mine = {h.estimate_id: h.state for h in held if h.target_id == f.target_id}
+        forecasts.append(f.model_copy(update={"held_estimates": mine}) if mine else f)
+    return AggregateResult(forecasts=forecasts, cells=cells)
+
+
+def _aggregate(
+    *,
+    scenario_id: str,
+    as_of: datetime,
+    targets: Sequence[ImpactTarget],
+    drivers: Sequence[Driver],
+    probabilities: Mapping[str, float | None],
+    estimates: Sequence[ImpactEstimate],
+    claims: Mapping[str, Claim],
+    ci_level: float,
+    aggregation: Literal["simple", "bayesian"],
+    bayes: BayesInputs | None,
+) -> AggregateResult:
     if aggregation == "bayesian":
         if bayes is None:
             raise ValueError("aggregation 'bayesian' needs bayes inputs")

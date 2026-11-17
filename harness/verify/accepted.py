@@ -1,0 +1,133 @@
+"""What may reach the forecast once verification is on (phase-4.md §4d). Plain code.
+
+- An estimate reaches the forecast at its latest version with an ``accepted`` review; if a newer
+  version is under review, awaiting review or escalated, the cell keeps that accepted version.
+  An estimate with no accepted version does not reach the forecast at all. Runtime placeholders
+  (``pending`` estimates written by code, ``created_by`` None) pass through: they carry no number.
+  Estimates of the independent double-estimate instances never reach it (they are not proposals).
+- Market evidence reaches it only at its latest version: when that version passed the
+  attributor's tests it needs an ``accepted`` review, else the id is left out; evidence that did
+  not pass is never combined anyway and needs no review.
+
+Estimates without an accepted version are reported by their latest review's outcome, so a cell
+held back for budget reasons reads "awaiting review" and never plain "pending".
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from harness.core.models import ImpactEstimate, MarketEvidence, Verification
+from harness.quant.aggregate import Held, HeldState
+from harness.store import StoreView
+from harness.store.objects import StoreError
+
+VERIFIER_ROLES = ("independent_analyst", "reasoning_reviewer")
+
+
+def verification_id(subject_id: str) -> str:
+    """``ver_<subject id>``, e.g. ``ver_est_impact_analyst-1_out_x_tgt_y``."""
+    return f"ver_{subject_id}"
+
+
+def role_of(agent_id: str | None) -> str | None:
+    return agent_id.split("#", 1)[0] if agent_id else None
+
+
+def is_verifier_estimate(est: ImpactEstimate) -> bool:
+    return role_of(est.created_by) in VERIFIER_ROLES
+
+
+def reviews(view: StoreView, subject_id: str) -> list[Verification]:
+    try:
+        rows = view.history(verification_id(subject_id))
+    except StoreError:
+        return []
+    return [r for r in rows if isinstance(r, Verification) and r.subject_id == subject_id]
+
+
+def latest_review(
+    view: StoreView, subject_id: str, version: int | None = None
+) -> Verification | None:
+    rows = [r for r in reviews(view, subject_id) if version is None or r.subject_version == version]
+    return rows[-1] if rows else None
+
+
+def accepted_versions(view: StoreView, subject_id: str) -> set[int]:
+    return {r.subject_version for r in reviews(view, subject_id) if r.outcome == "accepted"}
+
+
+def accepted_estimate(
+    view: StoreView, est_id: str, *, below_version: int | None = None
+) -> ImpactEstimate | None:
+    """The latest accepted version of ``est_id`` (below ``below_version`` if given)."""
+    ok = sorted(
+        v for v in accepted_versions(view, est_id) if below_version is None or v < below_version
+    )
+    if not ok:
+        return None
+    found = view.get(est_id, ok[-1])
+    return found if isinstance(found, ImpactEstimate) else None
+
+
+@dataclass(frozen=True)
+class AcceptedEstimates:
+    estimates: list[ImpactEstimate]  # what reaches the forecast
+    awaiting_review: list[ImpactEstimate] = field(default_factory=list)  # budget: LLM gate not run
+    escalated: list[ImpactEstimate] = field(default_factory=list)  # in the human review queue
+    in_review: list[ImpactEstimate] = field(default_factory=list)  # newest version not yet accepted
+
+
+def accepted_estimates(view: StoreView, latest: Sequence[ImpactEstimate]) -> AcceptedEstimates:
+    """Split the latest visible estimates into what reaches the forecast and what is held back."""
+    out: list[ImpactEstimate] = []
+    awaiting: list[ImpactEstimate] = []
+    escalated: list[ImpactEstimate] = []
+    in_review: list[ImpactEstimate] = []
+    for est in latest:
+        if is_verifier_estimate(est):
+            continue
+        if est.created_by is None:  # a runtime placeholder: no number, nothing to verify
+            out.append(est)
+            continue
+        ok = accepted_versions(view, est.id)
+        if est.version in ok:
+            out.append(est)
+            continue
+        last = latest_review(view, est.id, est.version)
+        held = accepted_estimate(view, est.id, below_version=est.version)
+        if held is not None:
+            out.append(held)
+        if last is not None and last.outcome == "awaiting_review":
+            awaiting.append(est)
+        elif last is not None and last.outcome == "escalated":
+            escalated.append(est)
+        else:
+            in_review.append(est)
+    return AcceptedEstimates(out, awaiting, escalated, in_review)
+
+
+def accepted_evidence(view: StoreView, latest: Sequence[MarketEvidence]) -> list[MarketEvidence]:
+    """Latest market evidence versions that may be combined: passed ones need an accepted review."""
+    out = []
+    for m in latest:
+        if m.status != "passed":
+            out.append(m)  # never combined (4c ignores it); kept so the latest version is known
+        elif m.version in accepted_versions(view, m.id):
+            out.append(m)
+    return out
+
+
+def verified_inputs(
+    view: StoreView, latest: Sequence[ImpactEstimate]
+) -> tuple[list[ImpactEstimate], list[Held]]:
+    """The estimates the aggregator may use and the ones held back, as :class:`Held` rows."""
+    split = accepted_estimates(view, latest)
+    groups: tuple[tuple[HeldState, list[ImpactEstimate]], ...] = (
+        ("awaiting_review", split.awaiting_review),
+        ("escalated", split.escalated),
+        ("in_review", split.in_review),
+    )
+    held = [Held(e.id, e.outcome_id, e.target_id, state) for state, group in groups for e in group]
+    return split.estimates, held

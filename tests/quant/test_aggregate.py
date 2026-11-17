@@ -276,3 +276,21 @@ def test_estimates_for_other_targets_are_ignored() -> None:
 def test_ci_level_is_a_parameter() -> None:
     [f] = run(full(out_A_yes=0.05), ci_level=0.5).forecasts
     assert f.ci_level == 0.5
+
+
+def test_held_estimates_are_recorded_on_cells_and_forecasts_never_as_plain_pending() -> None:
+    """Phase 4d: an estimate the verifier holds back is not used, and its cell says why."""
+    from harness.quant.aggregate import Held
+
+    ests = [e for e in full(out_A_no=-0.01) if e.outcome_id != "out_A_yes"]  # out_A_yes held back
+    r = run(ests, held=[Held("est_held", "out_A_yes", "tgt_X", "awaiting_review")])
+    cell = r.cells[("out_A_yes", "tgt_X")]
+    assert cell.status == "pending" and cell.held == {"est_held": "awaiting_review"}
+    assert cell.note == "awaiting review"
+    [f] = r.forecasts
+    assert f.status == "pending" and f.held_estimates == {"est_held": "awaiting_review"}
+    plain = run(ests)
+    assert (
+        plain.forecasts[0].held_estimates == {}
+        and plain.cells[("out_A_yes", "tgt_X")].note == "no estimate"
+    )
