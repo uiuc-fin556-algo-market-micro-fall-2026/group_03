@@ -120,7 +120,7 @@ Scores the system against `truth/` (the only non-test code allowed to read it, b
 Frontend, real data, lead-lag and sentiment work, cross-scenario links, using calibration to re-weight roles.
 
 ## Acceptance checklist
-- [ ] Analysis tools with known-answer tests, including clock alignment.
+- [x] Analysis tools with known-answer tests, including clock alignment.
 - [ ] Attributor applies the three-condition rule and excludes confounded windows.
 - [ ] Bayesian combine + probability band + Monte Carlo, behind the `aggregation` flag.
 - [ ] Joint outcomes via the copula ASSUMPTION, logged in `docs/decisions.md`.

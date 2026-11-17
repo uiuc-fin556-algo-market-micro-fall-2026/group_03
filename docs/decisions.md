@@ -997,3 +997,51 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     the final digest.
 - **Reason:** a replay that can run for weeks of simulated time within fixed LLM budgets, survive a
   crash, and be repeated exactly.
+
+### 2026-11-17 — Analysis tools
+- **Phase:** 4a
+- **Decision** (`harness/quant/align.py`, `regression.py`, `event_study.py`, `placebo.py`,
+  `bootstrap.py`, `confound.py`; tools in `harness/tools/analysis.py`), approved by the user (Q1–Q5
+  with the recommended defaults, plus explicit units):
+  - **Units everywhere:** `dp` is in probability (0–1; 1.00 = 100 points) and `beta` is the **return per
+    1.00 change in probability (= 100 points)**: the same units as the generator's planted beta ("return
+    per unit dp"). Every regression result and tool output carries `dp_units` / `beta_units`.
+  - **Clock alignment (Q1):** the probability is the venue of record's mid, `last` when a side is
+    missing. A bar's `dp` = p at its close − p at the previous bar's close, each the latest quote at or
+    before that time, so the first bar after a night or weekend carries the whole closed-market move.
+    Bars without both probabilities are dropped, never set to 0.
+  - **Regression (Q2):** OLS of bar returns on `dp` and the factors with an intercept, Newey–West HAC
+    standard errors, lags `floor(4 (n/100)^(2/9))` unless `analysis.hac_lags` is set.
+  - **Event study:** factor model fitted on the `event_estimation_bars` bars before the window; CAR over
+    `event_window_bars` bars from the first bar at or after the event. Its se is the prediction-error
+    se, `s * sqrt(k + 1'X0 (X'X)^-1 X0' 1)`. The first version ignored parameter uncertainty and
+    called a macro-shock window on a zero-beta target highly significant (t ≈ 5); fixed in 4a.
+  - **Placebo (Q5):** the same statistic on seeded random windows of the same lengths that never overlap
+    an event window, a confounded bar or each other; two-sided `p = (1 + #{|placebo| >= |real|}) / (n + 1)`.
+    **Placebo statistic in the tool (ASSUMPTION):** the signed abnormal return over each event window,
+    `sign(sum dp) * sum AR` (factor model without `dp`), averaged over windows. Not beta: a real beta acts
+    on every bar, so random windows would show it too. Default events: bars whose `|dp|` reaches
+    `min_move_pts`. 4b may refine this for the attributor's three-condition rule.
+  - **Bootstrap:** circular block bootstrap, percentile interval, default block `ceil(n^(1/3))`; the
+    tool bootstraps the regression beta by resampling rows in blocks.
+  - **Confounded bars:** `|dp| * 100 >= min_move_pts` and some factor's return beyond
+    `confound_factor_sd` robust sds (`1.4826 * MAD` over the history to `as_of`) in the same bar.
+    Excluded from the regression and the bootstrap, never used as placebo or event windows, and listed.
+  - **Settings (Q3):** a new optional scenario section `analysis:` (`AnalysisSettings`): `factor_ids`
+    (the dataset's factor controls; the regression tools refuse without them), `confound_factor_sd` 3.0,
+    `placebo_windows` 200, `bootstrap_draws` 1000, `event_estimation_bars` 70, `event_window_bars` 3,
+    `hac_lags` unset. All ASSUMPTIONs. Carried in `ToolContext.analysis`. Seeds derive from the scenario
+    id, `as_of`, the tool and its subject, so a call repeats.
+  - **Permissions (Q4):** all four tools registered; the impact analyst gets `event_study` (design §8);
+    `factor_regression`, `placebo_test` and `bootstrap_ci` go to the market attributor in 4b and are
+    grantable until then.
+  - **Dependencies:** `scipy` is now a declared dependency (it was only transitive); `statsmodels` and
+    `scipy` get a mypy override, like `pyarrow`, because they ship no type information.
+- **Findings while testing** (for 4b and 4e): on generated data with a planted beta of −0.08, the
+  regression recovered it across six seeds with misses between −2.2 and +2.8 se: a little wider than
+  the HAC se implies (large debate-jump bars carry much weight). One configuration (three debates, the
+  mini seed, the driver drifted near p = 0.05) missed by 4.4 se. Mid and `last` gave the same beta on
+  these data, so Q1 cost nothing here. The 4e recovery check ("posterior mean within one se") may be
+  strict for market-only evidence; 4c's combination with the research prior should help.
+- **Reason:** known-answer, unit-labelled quantitative building blocks for the attributor, with the
+  confounding guard built in from the start.
