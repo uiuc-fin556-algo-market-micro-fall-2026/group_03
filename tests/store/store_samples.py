@@ -1,0 +1,119 @@
+"""Sample core objects for the store tests (imported by bare name, like tests/data/fixture.py)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from harness.core.models import (
+    ActorProfile,
+    Claim,
+    DriverMarket,
+    Event,
+    Forecast,
+    ImpactEstimate,
+    ImpactTarget,
+    Outcome,
+    Resolution,
+    Scenario,
+    Stance,
+    VersionedModel,
+)
+
+SCENARIO_ID = "scn_test"
+T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+T1 = T0 + timedelta(hours=1)
+T2 = T0 + timedelta(hours=2)
+T3 = T0 + timedelta(hours=3)
+
+
+def sample_objects() -> list[VersionedModel]:
+    """One instance of each of the nine core object types, with nested and optional fields set."""
+    return [
+        Scenario(
+            id=SCENARIO_ID,
+            created_at=T0,
+            question="If outcome X happens, what happens to target Y?",
+            driver_market_ids=["mkt_c1"],
+            target_ids=["tgt_a"],
+            domain_tags=["test"],
+        ),
+        DriverMarket(
+            id="mkt_c1",
+            created_at=T0,
+            contract_id="C1",
+            venue="VENUE_A",
+            title="Contract one",
+            outcome_id="out_c1",
+            resolves_at=T3,
+            resolution=Resolution(value="yes", resolved_at=T3),
+        ),
+        Outcome(id="out_c1", created_at=T0, label="C1 yes", components={"C1": True}),
+        ActorProfile(
+            id="act_a",
+            created_at=T0,
+            name="Actor A",
+            kind="person",
+            stances=[Stance(topic="t1", position="supports", claim_ids=["clm_a"], confidence=0.7)],
+        ),
+        ImpactTarget(
+            id="tgt_a",
+            created_at=T0,
+            target_id="A",
+            kind="asset",
+            ticker="AAA",
+            metadata={"sector": "s1", "share": 0.4},
+        ),
+        Claim(
+            id="clm_a",
+            created_at=T0,
+            text="Actor A supports t1.",
+            source_id="doc_1",
+            source_url="https://example.test/doc_1",
+            quoted_span="I support t1",
+            retrieved_at=T0,
+            published_at=T0 - timedelta(days=1),
+            confidence=0.8,
+            about=["act_a"],
+        ),
+        ImpactEstimate(
+            id="est_null",
+            created_at=T0,
+            outcome_id="out_c1",
+            target_id="tgt_a",
+            status="no_detectable_effect",
+            horizon=timedelta(days=1),
+            method="analyst",
+        ),
+        Forecast(
+            id="fct_a",
+            created_at=T0,
+            scenario_id=SCENARIO_ID,
+            as_of=T0,
+            target_id="tgt_a",
+            status="estimated",
+            mean=-0.02,
+            ci_low=-0.05,
+            ci_high=0.01,
+            ci_level=0.8,
+            input_estimate_ids=["est_a"],
+            probabilities_used={"out_c1": 0.55},
+        ),
+        Event(id="evt_a", created_at=T0, kind="heartbeat", occurred_at=T0, payload={"n": 1}),
+    ]
+
+
+def make_estimate(version: int = 1, created_at: datetime = T0, **kw: object) -> ImpactEstimate:
+    base: dict[str, object] = dict(
+        id="est_a",
+        version=version,
+        created_at=created_at,
+        outcome_id="out_c1",
+        target_id="tgt_a",
+        status="estimated",
+        mean=0.01 * version,
+        sd=0.02,
+        horizon=timedelta(days=1),
+        claim_ids=["clm_a"],
+        method="analyst",
+    )
+    return ImpactEstimate.model_validate(base | kw)
