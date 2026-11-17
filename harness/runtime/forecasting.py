@@ -362,6 +362,8 @@ class Changelog:
         self._scenario_id = scenario_id
         self._path = path
         self._reporter = reporter
+        # Set by the replay runner when the day's LLM budget is used up: code writes the why.
+        self.reporter_disabled: str | None = None
 
     def record(
         self, routed: RoutedEvent, result: EventResult, rw: ReweightResult
@@ -395,9 +397,9 @@ class Changelog:
         research = bool(material) and any(set(u.new.input_estimate_ids) & written for u in material)
         written_by = "code"
         if material and research:
-            note = "no reporter configured"
+            note = self.reporter_disabled or "no reporter configured"
             why: str | None = None
-            if self._reporter is not None:
+            if self._reporter is not None and self.reporter_disabled is None:
                 why, agent, note_or_none = self._reporter.write(at, trigger, what, links)
                 if why is not None:
                     written_by = agent
@@ -459,6 +461,16 @@ class Changelog:
         if self._path is not None:
             self._append(rec)
         return rec
+
+    def rewrite(self) -> None:
+        """Rebuild the markdown file from the stored entries (a resumed replay restores the
+        store to a checkpoint; the file may hold entries written after it)."""
+        if self._path is None:
+            return
+        if self._path.exists():
+            self._path.unlink()
+        for rec in self._store.logs.changelog(run_id=self._run_id):
+            self._append(rec)
 
     def _append(self, rec: ChangelogRecord) -> None:
         assert self._path is not None

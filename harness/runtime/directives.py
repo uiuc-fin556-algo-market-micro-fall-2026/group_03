@@ -276,6 +276,9 @@ class DirectiveExecutor:
         self._budget = budget
         self._max_concurrency = max_concurrency
         self.registry = RoleRegistry.from_store(store, run_id)
+        # Set by the replay runner when the day's LLM budget is used up (phase 3e): spawn and
+        # rerun are then rejected with this reason, so no LLM role runs until the next day.
+        self.roles_disabled: str | None = None
 
     # ------------------------------------------------------------------ public
 
@@ -340,6 +343,9 @@ class DirectiveExecutor:
         for i, d in enumerate(items):
             if isinstance(d, InvalidDirective):
                 log(i, d, "rejected", errors=d.errors or ["invalid directive"])
+                continue
+            if isinstance(d, Spawn | Rerun) and self.roles_disabled is not None:
+                log(i, d, "rejected", errors=[self.roles_disabled])
                 continue
             if isinstance(d, Spawn):
                 errs = self._check_spawn(d, view, as_of, reserved)

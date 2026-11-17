@@ -556,3 +556,22 @@ def test_real_roles_run_with_granted_tools_at_event_time(tmp_path: Path) -> None
         ]
         assert all(c.ok and c.as_of == event_at for c in calls)
         assert [c.agent_id for c in s.logs.llm_calls(run_id=RUN)] == [iid] * 4
+
+
+def test_disabled_roles_reject_spawn_and_rerun_but_not_state_changes(store: RunStore) -> None:
+    fl = FakeLauncher()
+    ex = executor(store, fl)
+    run(ex, [SPAWN_ALICE])
+    ex.roles_disabled = "the LLM budget for the day is used up"
+    out = run(
+        ex,
+        [
+            Rerun(instance_id="stance_researcher#1", **R()),
+            SPAWN_CELL,
+            Redirect(instance_id="stance_researcher#1", instructions="later", **R()),
+        ],
+        rnd=2,
+    )
+    assert [o.status for o in out] == ["rejected", "rejected", "executed"]
+    assert out[0].errors == ("the LLM budget for the day is used up",)
+    assert len(fl.calls) == 1

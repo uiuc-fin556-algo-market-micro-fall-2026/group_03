@@ -34,7 +34,7 @@ class RoleLauncher:
     def __init__(
         self,
         cfg: ScenarioConfig,
-        setup: SetupResult,
+        setup: SetupResult | None,
         *,
         data: DataSource,
         store: RunStore,
@@ -44,7 +44,7 @@ class RoleLauncher:
         run_id: str,
     ) -> None:
         self._cfg = cfg
-        self._setup = setup
+        self.setup = setup  # may be set later (a replay adopts the setup pass first)
         self._data = data
         self._store = store
         self._llm = llm
@@ -64,7 +64,9 @@ class RoleLauncher:
             clock=ReplayClock(start=as_of, end=as_of),
         )
         registry = self._registry.with_permissions(inst.role, inst.tools)
-        setup = replace(self._setup, as_of=as_of)  # the scenario block shows the event's time
+        if self.setup is None:
+            raise RuntimeError("the launcher has no setup yet")
+        setup = replace(self.setup, as_of=as_of)  # the scenario block shows the event's time
         view = self._store.objects.as_of(as_of)
         common: dict[str, Any] = dict(
             llm=self._llm,

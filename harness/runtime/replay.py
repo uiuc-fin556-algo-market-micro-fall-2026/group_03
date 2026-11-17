@@ -1,0 +1,586 @@
+"""Replay runner (phase-3.md §3e): walk the replay clock through a dataset and run the loop.
+
+**Start.** ``set_up`` plus the phase-2 research pass at ``start`` (approved Q1), charged to the
+first simulated day; its instances are adopted by the executor, so later events rerun them; then
+every target gets its first forecast version.
+
+**Steps.** For each clock step ``(prev, now]``: collect the events of every source (all read at
+``as_of = now``), publish them on the bus and drain it. The bus handler counts the event against
+the per-event budget, orchestrates, re-weights and writes the changelog. Every tool call in an
+event runs at ``as_of = event time = now``.
+
+**Days.** A simulated day is a UTC date. When a step reaches or passes midnight, the day ends: its
+``replay_days`` row is written, the store is copied to ``checkpoints/<date>.sqlite`` (the two most
+recent are kept, plus ``final.sqlite`` at the end) and the day budget resets. When the day's LLM
+budget runs out, the rest of that day runs with the rule orchestrator, no LLM roles and a
+code-written changelog (logged, and recorded in ``replay_days.degraded_at``).
+
+**Resume.** ``resume=True`` restores the latest checkpoint over ``store.sqlite`` (dropping anything
+written after it) and continues from its clock time. The router, the executor's role registry and
+the forecasts rebuild from the store, and the budget meter from ``llm_calls``, so with FakeLLM or
+the rule orchestrator a resumed run ends in the same store as an uninterrupted one.
+See docs/decisions.md "Replay runner, budgets and checkpoints".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Literal
+
+from harness.agents.research_pass import analyst_groups, run_research_pass
+from harness.agents.setup import SetupResult, scenario_block, set_up
+from harness.core.clock import ReplayClock
+from harness.core.models import (
+    DriverMarket,
+    ImpactTarget,
+    Outcome,
+    Scenario,
+)
+from harness.core.scenario_config import ScenarioConfig
+from harness.core.timeutils import ensure_utc
+from harness.data.interfaces import DataSource
+from harness.llm.client import LLMClient
+from harness.runtime.budget import LayeredBudgetMeter
+from harness.runtime.bus import EventBus
+from harness.runtime.detector import MarketMoveDetector
+from harness.runtime.directives import DirectiveExecutor, Spawn
+from harness.runtime.forecasting import (
+    Changelog,
+    ChangelogReporter,
+    Forecaster,
+    ForecastingHandler,
+)
+from harness.runtime.launch import RoleLauncher, run_summary
+from harness.runtime.orchestrator import (
+    LLMOrchestrator,
+    OrchestratedHandler,
+    Orchestrator,
+    RuleOrchestrator,
+)
+from harness.runtime.router import RoutedEvent, Router
+from harness.runtime.sources import (
+    DriverRef,
+    EventSource,
+    HeartbeatSource,
+    NewSourceSource,
+    ResolutionSource,
+    UserEditSource,
+    collect_events,
+    iso,
+)
+from harness.store import ReplayDayRecord, RunRecord, RunStore
+from harness.store.digest import store_digest
+from harness.tools import default_registry
+
+log = logging.getLogger(__name__)
+
+KEEP_CHECKPOINTS = 2
+DEGRADED_REASON = "the LLM budget for the day is used up"
+OrchestratorKind = Literal["rule", "llm"]
+
+
+class ReplayError(RuntimeError):
+    """A replay that cannot start or resume (bad settings, no checkpoint, mismatch)."""
+
+
+class ReplayInterrupted(RuntimeError):
+    """Raised by the ``stop_after`` test hook to simulate a crash mid-run."""
+
+
+@dataclass(frozen=True)
+class ReplaySettings:
+    start: datetime
+    end: datetime
+    step: timedelta = timedelta(hours=1)
+    orchestrator: OrchestratorKind = "rule"
+    edits: Path | None = None
+    max_concurrency: int = 1
+    initial_pass: bool = True
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "start", ensure_utc(self.start))
+        object.__setattr__(self, "end", ensure_utc(self.end))
+        if self.end <= self.start:
+            raise ReplayError("end must be after start")
+        if self.step <= timedelta(0):
+            raise ReplayError("step must be positive")
+        if self.max_concurrency < 1:
+            raise ReplayError("max_concurrency must be at least 1")
+
+    def key(self) -> dict[str, Any]:
+        """What a resume must match."""
+        return {
+            "start": iso(self.start),
+            "end": iso(self.end),
+            "step_seconds": int(self.step.total_seconds()),
+            "orchestrator": self.orchestrator,
+        }
+
+
+@dataclass(frozen=True)
+class ReplayResult:
+    run_id: str
+    run_dir: Path
+    digest: str
+    days: list[ReplayDayRecord]
+    degraded_days: list[str]
+    llm_calls: int
+    tokens: int
+    manifest: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class _Day:
+    day: date
+    seen: int = 0
+    handled: int = 0
+    calls_at_start: int = 0
+    tokens_at_start: int = 0
+    degraded_at: datetime | None = None
+
+
+def _file_hash(path: Path | None) -> str | None:
+    return sha256(path.read_bytes()).hexdigest() if path is not None else None
+
+
+def load_setup(cfg: ScenarioConfig, store: RunStore, data: DataSource, at: datetime) -> SetupResult:
+    """The setup of a run, read back from its store (no writes), for a resumed replay."""
+    view = store.objects.as_of(at)
+    scenario = view.get(cfg.scenario.id)
+    if not isinstance(scenario, Scenario):
+        raise ReplayError(f"scenario {cfg.scenario.id} is not in the store")
+    markets = sorted(
+        view.query(DriverMarket), key=lambda m: cfg.driver_contract_ids.index(m.contract_id)
+    )
+    infos = {(c.contract_id, c.venue): c for c in data.markets.list_contracts(as_of=at)}
+    contracts = {m.contract_id: infos[(m.contract_id, m.venue)] for m in markets}
+    outcomes = [o for o in view.query(Outcome) if len(o.components) == 1]
+    order = {o: i for i, o in enumerate(o.id for o in outcomes)}
+    targets = [
+        t
+        for t in view.query(ImpactTarget)
+        if t.metadata.get("discovery", {}).get("status") != "dropped"
+    ]
+    return SetupResult(
+        scenario=scenario,
+        as_of=at,
+        driver_markets=markets,
+        contracts=contracts,
+        outcomes=sorted(outcomes, key=lambda o: order[o.id]),
+        targets=targets,
+    )
+
+
+class ReplayRunner:
+    def __init__(
+        self,
+        cfg: ScenarioConfig,
+        *,
+        data: DataSource,
+        llm: LLMClient,
+        run_dir: Path,
+        run_id: str,
+        settings: ReplaySettings,
+        git_commit: str | None = None,
+        config_hash: str | None = None,
+        stop_after: datetime | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.data = data
+        self.llm = llm
+        self.run_dir = run_dir
+        self.run_id = run_id
+        self.settings = settings
+        self.git_commit = git_commit
+        self.config_hash = config_hash or cfg.config_hash
+        self.stop_after = stop_after
+
+    # ================================================================== public
+
+    def run(self, *, resume: bool = False) -> ReplayResult:
+        return asyncio.run(self._run(resume))
+
+    # ================================================================== setup
+
+    @property
+    def _store_path(self) -> Path:
+        return self.run_dir / "store.sqlite"
+
+    @property
+    def _manifest_path(self) -> Path:
+        return self.run_dir / "run_manifest.json"
+
+    def _manifest(self) -> dict[str, Any]:
+        if self._manifest_path.exists():
+            data: dict[str, Any] = json.loads(self._manifest_path.read_text(encoding="utf-8"))
+            return data
+        s = self.settings
+        return {
+            "run_id": self.run_id,
+            "kind": "replay",
+            "scenario_id": self.cfg.scenario.id,
+            "scenario_path": str(self.cfg.source_path),
+            "config_hash": self.config_hash,
+            "dataset_manifest": self.data.manifest.model_dump(mode="json"),
+            "git_commit": self.git_commit,
+            **s.key(),
+            "budget": self.cfg.scenario.budget.model_dump(mode="json"),
+            "trigger_rules": self.cfg.scenario.trigger_rules.model_dump(mode="json"),
+            "edits": str(s.edits) if s.edits else None,
+            "edits_sha256": _file_hash(s.edits),
+            "max_concurrency": s.max_concurrency,
+            "initial_pass": s.initial_pass,
+            "resumes": [],
+            "degraded_days": [],
+            "days": 0,
+            "finished": False,
+            "digest": None,
+        }
+
+    def _write_manifest(self, manifest: dict[str, Any]) -> None:
+        self._manifest_path.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def _restore(self) -> None:
+        folder = self.run_dir / "checkpoints"
+        days = (
+            sorted(p for p in folder.glob("*.sqlite") if p.stem != "final")
+            if folder.exists()
+            else []
+        )
+        if not days:
+            raise ReplayError(f"no checkpoint to resume from in {folder}")
+        src, dst = sqlite3.connect(days[-1]), sqlite3.connect(self._store_path)
+        try:
+            src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+        log.info("resuming %s from checkpoint %s", self.run_id, days[-1].name)
+
+    def _checkpoint(self, store: RunStore, name: str) -> Path:
+        folder = self.run_dir / "checkpoints"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{name}.sqlite"
+        dst = sqlite3.connect(path)
+        try:
+            with store.db._lock:
+                store.db.connection.backup(dst)
+        finally:
+            dst.close()
+        days = sorted(p for p in folder.glob("*.sqlite") if p.stem != "final")
+        for old in days[:-KEEP_CHECKPOINTS]:
+            old.unlink()
+        return path
+
+    # ================================================================== the loop
+
+    async def _run(self, resume: bool) -> ReplayResult:
+        s, cfg = self.settings, self.cfg
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        manifest = self._manifest()
+        if resume:
+            if not self._manifest_path.exists():
+                raise ReplayError(f"{self.run_dir}: no run_manifest.json to resume")
+            mismatch = {k: v for k, v in s.key().items() if manifest.get(k) != v}
+            if mismatch:
+                raise ReplayError(f"resume settings differ from the run's manifest: {mismatch}")
+            self._restore()
+        elif self._store_path.exists():
+            raise ReplayError(f"{self._store_path} exists; use resume or a new run id")
+        store = RunStore.open(self._store_path, scenario_id=cfg.scenario.id)
+        try:
+            return await self._loop(store, manifest, resume)
+        finally:
+            store.close()
+
+    async def _loop(self, store: RunStore, manifest: dict[str, Any], resume: bool) -> ReplayResult:
+        s, cfg = self.settings, self.cfg
+        budget = cfg.scenario.budget
+        registry = default_registry()
+        if resume:
+            rows = store.logs.replay_days(run_id=self.run_id)
+            if not rows:
+                raise ReplayError("the checkpoint has no replay_days row")
+            now = rows[-1].clock_time
+            meter = LayeredBudgetMeter.rebuilt(
+                budget, store.logs.llm_calls(run_id=self.run_id), day=now.date()
+            )
+            setup = load_setup(cfg, store, self.data, s.start)
+            manifest["resumes"].append(iso(now))
+        else:
+            now = s.start
+            meter = LayeredBudgetMeter(budget)
+            meter.start_day(now.date())
+            store.logs.record_run(
+                RunRecord(
+                    run_id=self.run_id,
+                    scenario_id=cfg.scenario.id,
+                    dataset_manifest=self.data.manifest.model_dump(mode="json"),
+                    git_commit=self.git_commit,
+                    config_hash=self.config_hash,
+                    created_at=s.start,
+                )
+            )
+        self._write_manifest(manifest)
+
+        launcher = RoleLauncher(
+            cfg,
+            setup if resume else None,
+            data=self.data,
+            store=store,
+            llm=self.llm,
+            registry=registry,
+            budget=meter,
+            run_id=self.run_id,
+        )
+        executor = DirectiveExecutor(
+            store,
+            run_id=self.run_id,
+            launcher=launcher,
+            registry=registry,
+            budget=budget,
+            max_concurrency=s.max_concurrency,
+        )
+        if not resume:
+            setup = self._start(store, meter, executor)
+            launcher.setup = setup
+
+        def scenario_at(t: datetime) -> str:
+            return scenario_block(cfg, replace(setup, as_of=t))
+
+        rule = RuleOrchestrator(store)
+        orch: Orchestrator = rule
+        if s.orchestrator == "llm":
+            orch = LLMOrchestrator(
+                llm=self.llm,
+                store=store,
+                run_id=self.run_id,
+                budget=meter,
+                rule=rule,
+                scenario=scenario_at,
+            )
+        forecaster = Forecaster(
+            store, self.data, scenario_id=cfg.scenario.id, rules=cfg.scenario.trigger_rules
+        )
+        reporter = ChangelogReporter(
+            store=store,
+            data=self.data,
+            llm=self.llm,
+            budget=meter,
+            run_id=self.run_id,
+            scenario_id=cfg.scenario.id,
+            scenario=scenario_at,
+            max_role_tokens=budget.per_event,
+        )
+        changelog = Changelog(
+            store,
+            run_id=self.run_id,
+            scenario_id=cfg.scenario.id,
+            path=self.run_dir / "changelog.md",
+            reporter=reporter,
+        )
+        if resume:
+            changelog.rewrite()
+        normal = ForecastingHandler(
+            OrchestratedHandler(orch, executor, budget=meter.usage), forecaster, changelog
+        )
+        degraded = ForecastingHandler(
+            OrchestratedHandler(rule, executor, budget=meter.usage), forecaster, changelog
+        )
+        # A fresh run's first day includes the initial pass (approved Q1); a resumed day starts
+        # at the checkpoint's totals.
+        day = (
+            _Day(now.date(), calls_at_start=meter.usage().llm_calls, tokens_at_start=_tokens(meter))
+            if resume
+            else _Day(now.date())
+        )
+
+        def handler_for(t: datetime) -> ForecastingHandler:
+            if day.degraded_at is None and meter.day_exhausted:
+                day.degraded_at = t
+                log.warning(
+                    "%s: %s at %s; rule orchestrator, no LLM roles until the next day",
+                    self.run_id,
+                    DEGRADED_REASON,
+                    iso(t),
+                )
+            if day.degraded_at is not None:
+                executor.roles_disabled = DEGRADED_REASON
+                changelog.reporter_disabled = DEGRADED_REASON
+                return degraded
+            executor.roles_disabled = None
+            changelog.reporter_disabled = None
+            return normal
+
+        class _Handler:
+            async def __call__(self, routed: RoutedEvent) -> None:
+                h = handler_for(routed.event.created_at)
+                meter.start_event(routed.event.id)
+                try:
+                    await h(routed)
+                finally:
+                    meter.end_event()
+                day.handled += 1
+
+        router = Router(
+            store,
+            self.data,
+            run_id=self.run_id,
+            rules=cfg.scenario.trigger_rules,
+            budget=meter.usage,
+        )
+        bus = EventBus(store, router, _Handler())
+        sources = self._sources(setup)
+
+        def close_day(at: datetime, name: str | None = None) -> None:
+            u = meter.usage()
+            rec = ReplayDayRecord(
+                run_id=self.run_id,
+                day=day.day.isoformat(),
+                clock_time=at,
+                events_seen=day.seen,
+                events_handled=day.handled,
+                llm_calls=u.llm_calls - day.calls_at_start,
+                tokens=_tokens(meter) - day.tokens_at_start,
+                degraded_at=day.degraded_at,
+                checkpoint=f"checkpoints/{name or day.day.isoformat()}.sqlite",
+                created_at=at,
+            )
+            store.logs.log_replay_day(rec)
+            self._checkpoint(store, name or day.day.isoformat())
+            if day.degraded_at is not None:
+                manifest["degraded_days"].append(day.day.isoformat())
+
+        clock = ReplayClock(start=now, end=s.end)
+        steps = clock.iter_steps(s.step)
+        prev = next(steps)
+        for now in steps:
+            events = collect_events(sources, prev, now)
+            day.seen += len(events)
+            bus.publish(events)
+            await bus.drain()
+            if now.date() > day.day:
+                close_day(now)
+                day = _Day(
+                    now.date(),
+                    calls_at_start=meter.usage().llm_calls,
+                    tokens_at_start=_tokens(meter),
+                )
+                meter.start_day(now.date())
+            if self.stop_after is not None and now >= self.stop_after:
+                raise ReplayInterrupted(f"stopped at {iso(now)} (test hook)")
+            prev = now
+        close_day(s.end, "final")
+
+        digest = store_digest(store)
+        days = store.logs.replay_days(run_id=self.run_id)
+        manifest.update(days=len(days), finished=True, digest=digest)
+        self._write_manifest(manifest)
+        u = meter.usage()
+        return ReplayResult(
+            run_id=self.run_id,
+            run_dir=self.run_dir,
+            digest=digest,
+            days=days,
+            degraded_days=list(manifest["degraded_days"]),
+            llm_calls=u.llm_calls,
+            tokens=u.tokens_in + u.tokens_out,
+            manifest=manifest,
+        )
+
+    # ================================================================== pieces
+
+    def _start(
+        self, store: RunStore, meter: LayeredBudgetMeter, executor: DirectiveExecutor
+    ) -> SetupResult:
+        """Setup, the initial research pass, adoption of its instances, first forecasts."""
+        s, cfg = self.settings, self.cfg
+        if s.initial_pass:
+            pr = run_research_pass(
+                cfg,
+                data=self.data,
+                store=store,
+                llm=self.llm,
+                run_id=self.run_id,
+                as_of=s.start,
+                max_concurrency=s.max_concurrency,
+                budget=meter,
+                clock=ReplayClock(start=s.start, end=s.start),
+            )
+            setup = pr.setup
+            why = "initial research pass"
+            executor.adopt(
+                pr.planner.agent_id,
+                Spawn(role="planner", reason=why),
+                run=run_summary(pr.planner),
+                at=s.start,
+            )
+            for profile, r in zip(pr.plan.actor_profiles, pr.researchers, strict=True):
+                executor.adopt(
+                    r.agent_id,
+                    Spawn(role="stance_researcher", actor_id=profile.id, reason=why),
+                    run=run_summary(r),
+                    at=s.start,
+                )
+            cells = [
+                (o, g)
+                for o in setup.outcomes
+                for g in analyst_groups(pr.plan.targets, cfg.research.analyst_group_size)
+            ]
+            for (outcome, group), r in zip(cells, pr.analysts, strict=True):
+                executor.adopt(
+                    r.agent_id,
+                    Spawn(
+                        role="impact_analyst",
+                        outcome_id=outcome.id,
+                        target_ids=[t.id for t in group],
+                        reason=why,
+                    ),
+                    run=run_summary(r),
+                    at=s.start,
+                )
+            targets = pr.plan.targets
+        else:
+            setup = set_up(cfg, data=self.data, store=store.objects, as_of=s.start)
+            targets = setup.targets
+        forecaster = Forecaster(
+            store, self.data, scenario_id=cfg.scenario.id, rules=cfg.scenario.trigger_rules
+        )
+        forecaster.update([t.id for t in targets], s.start)
+        return setup
+
+    def _sources(self, setup: SetupResult) -> list[EventSource]:
+        s, rules = self.settings, self.cfg.scenario.trigger_rules
+        drivers = [DriverRef(m.contract_id, m.venue) for m in setup.driver_markets]
+        edits = UserEditSource.from_file(s.edits) if s.edits is not None else UserEditSource([])
+        return [
+            ResolutionSource(self.data, drivers),
+            MarketMoveDetector(self.data, drivers, rules),
+            NewSourceSource(self.data),
+            edits,
+            HeartbeatSource(start=s.start, every=rules.heartbeat),
+        ]
+
+
+def _tokens(meter: LayeredBudgetMeter) -> int:
+    u = meter.usage()
+    return u.tokens_in + u.tokens_out
+
+
+__all__ = [
+    "ReplayError",
+    "ReplayInterrupted",
+    "ReplayResult",
+    "ReplayRunner",
+    "ReplaySettings",
+    "load_setup",
+]
