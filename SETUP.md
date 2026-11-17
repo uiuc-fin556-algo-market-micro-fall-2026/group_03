@@ -197,6 +197,14 @@ This runs the linter, the type checker, the tests, the secret scanner and the la
 `Success: no issues found`, pytest end with `N passed`, and every pre-commit hook say `Passed`, followed by gitleaks
 reporting `no leaks found`. The command exits without an error.
 
+`make test` (also part of `make check`) runs the tests in parallel on every CPU core with pytest-xdist
+(`pytest -q -n auto`), so the whole suite takes about a minute and a half on a 20-core machine instead of several
+minutes. pytest-xdist is a dev dependency, installed by `make install`. To run tests one at a time (easier to read
+when debugging), use `uv run pytest -q` or `uv run pytest -q path/to/test_file.py`; to see the slowest tests, add
+`--durations=15`. New tests must be safe to run in parallel: write files only under `tmp_path` /
+`tmp_path_factory`, never into the repo, and seed every random draw (Hypothesis is set to derandomized examples in
+`tests/conftest.py`).
+
 **Optional: check a real LLM call.** This makes one tiny call through your configured backend (by default the
 `claude` CLI on your subscription login, so it uses a little of your plan's usage):
 

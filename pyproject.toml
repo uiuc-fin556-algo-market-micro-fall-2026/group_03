@@ -25,6 +25,7 @@ dev = [
     "pandas-stubs",
     "pre-commit",
     "types-pyyaml>=6.0.12.20261113",
+    "pytest-xdist>=3.8.0",
 ]
 
 [build-system]

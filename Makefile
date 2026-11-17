@@ -8,8 +8,9 @@ install:
 	uv sync
 	uv run pre-commit install
 
+# Tests run in parallel on every core (pytest-xdist); see tests/conftest.py.
 test:
-	uv run pytest -q
+	uv run pytest -q -n auto
 
 lint:
 	uv run ruff check .

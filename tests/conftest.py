@@ -2,6 +2,10 @@
 
 CLAUDE.md rule 7: tests never hit the network or a real LLM. Every test runs with outbound
 internet sockets disabled; local (Unix-domain) sockets still work.
+
+Tests run in parallel (``make test`` = ``pytest -q -n auto``, pytest-xdist): every test writes
+only under its own ``tmp_path`` / ``tmp_path_factory`` directory, never into the repo, and every
+random draw is seeded.
 """
 
 from __future__ import annotations
@@ -11,6 +15,12 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from hypothesis import settings
+
+# Repeatable Hypothesis runs, also under pytest-xdist: examples are a fixed function of each test
+# (derandomize) and no example database is shared between parallel workers.
+settings.register_profile("harness", derandomize=True, database=None)
+settings.load_profile("harness")
 
 
 class NetworkBlocked(RuntimeError):
