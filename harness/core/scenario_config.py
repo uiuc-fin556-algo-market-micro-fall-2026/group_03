@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -124,6 +124,17 @@ class AnalysisSettings(BaseModel):
     # conditions, and the history it attributes on.
     attribution_alpha: float = Field(default=0.05, gt=0.0, lt=0.5)
     attribution_lookback_days: int = Field(default=60, ge=5)
+    # Aggregation (phase 4c; docs/decisions.md "Bayesian combine", "Probability band",
+    # "Monte Carlo forecast", "Joint outcomes: Gaussian copula"). ``simple`` keeps phase 2.
+    aggregation: Literal["simple", "bayesian"] = "simple"
+    mc_draws: int = Field(default=20_000, ge=1_000)
+    band_fallback_spread: float = Field(default=0.10, gt=0.0, le=1.0)  # probability, empty book
+    neutral_prior_sd: float = Field(default=0.10, gt=0.0)  # return: market-led cells
+    # return: floor on a research cell's sd when combined with passed market evidence. 0.02 is
+    # a proposal from the 4c mis-specified-prior test (docs/decisions.md "Bayesian combine").
+    min_prior_sd: float | None = Field(default=0.02, gt=0.0)
+    copula_lookback_days: int = Field(default=60, ge=1)
+    copula_min_obs: int = Field(default=48, ge=3)  # paired hourly logit changes
 
 
 class _ScenarioFile(BaseModel):

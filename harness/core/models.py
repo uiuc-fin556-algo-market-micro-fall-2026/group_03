@@ -317,8 +317,38 @@ class ImpactEstimate(VersionedModel):
         return self
 
 
+EFFECT_UNITS = (
+    "simple return over the estimate horizon, measured from just before the outcome is known"
+)
+ForecastMethod = Literal["simple", "bayesian", "bayesian_market_led"]
+
+
+class ForecastInterval(_Frozen):
+    """One central interval of a Monte Carlo forecast."""
+
+    level: float = Field(gt=0.0, lt=1.0)
+    low: float
+    high: float
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.low > self.high:
+            raise ValueError("interval must satisfy low <= high")
+        return self
+
+
 class Forecast(VersionedModel):
-    """The probability-weighted effect on one target at ``as_of``, with its interval."""
+    """The probability-weighted effect on one target at ``as_of``, with its interval.
+
+    ``method`` says how it was computed (docs/decisions.md "Bayesian combine" and "Monte Carlo
+    forecast"): ``simple`` is phase 2's evidence-score weighting with a normal interval;
+    ``bayesian`` combines research with market evidence and takes its intervals from Monte Carlo
+    draws; ``bayesian_market_led`` is ``bayesian`` where passed market evidence filled a cell
+    research left without a number (a wide neutral prior). For the Monte Carlo methods
+    ``ci_low``/``ci_high`` are the ``ci_level`` interval and ``intervals`` holds all of them; the
+    mean of a bimodal mixture may lie outside a central interval. New fields have defaults, so
+    older stored forecasts read as ``simple`` (``schema_version`` unchanged).
+    """
 
     ID_PREFIX: ClassVar[str] = "fct_"
 
@@ -332,6 +362,15 @@ class Forecast(VersionedModel):
     ci_level: float | None = Field(default=None, gt=0.0, lt=1.0)
     input_estimate_ids: list[str] = Field(default_factory=list)
     probabilities_used: dict[str, Unit] = Field(default_factory=dict)
+    method: ForecastMethod = "simple"
+    units: str = EFFECT_UNITS
+    sd: float | None = Field(default=None, ge=0.0)
+    intervals: list[ForecastInterval] = Field(default_factory=list)
+    mc_draws: int | None = Field(default=None, ge=1)
+    mc_seed: int | None = Field(default=None, ge=0)
+    joint_model: str | None = None
+    market_evidence_refs: list[str] = Field(default_factory=list)  # "mev_<...>@v<n>"
+    probability_band_sd: dict[str, float] = Field(default_factory=dict)  # contract id -> sd
 
     @model_validator(mode="after")
     def _numbers_match_status(self) -> Self:
@@ -344,9 +383,21 @@ class Forecast(VersionedModel):
                 "ci_level": self.ci_level,
             },
         )
+        if self.status != "estimated" and (self.sd is not None or self.intervals):
+            raise ValueError(f"sd and intervals must be empty when status is {self.status!r}")
         m, lo, hi = self.mean, self.ci_low, self.ci_high
-        if m is not None and lo is not None and hi is not None and not lo <= m <= hi:
-            raise ValueError("interval must satisfy ci_low <= mean <= ci_high")
+        if lo is not None and hi is not None and lo > hi:
+            raise ValueError("interval must satisfy ci_low <= ci_high")
+        if self.method == "simple":
+            if m is not None and lo is not None and hi is not None and not lo <= m <= hi:
+                raise ValueError("interval must satisfy ci_low <= mean <= ci_high")
+        elif self.status == "estimated":
+            levels = {i.level: i for i in self.intervals}
+            main = levels.get(self.ci_level) if self.ci_level is not None else None
+            if main is None or (main.low, main.high) != (lo, hi):
+                raise ValueError("ci_low/ci_high must be the ci_level entry of intervals")
+            if self.sd is None or self.mc_draws is None or self.mc_seed is None:
+                raise ValueError("a Monte Carlo forecast needs sd, mc_draws and mc_seed")
         return self
 
 
