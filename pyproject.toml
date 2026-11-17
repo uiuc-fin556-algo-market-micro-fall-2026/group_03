@@ -13,6 +13,7 @@ dependencies = [
     "anthropic",
     "python-dotenv",
     "pyyaml>=6.0.3",
+    "scipy>=1.18.1",
 ]
 
 [dependency-groups]
@@ -55,4 +56,9 @@ addopts = "-ra"
 # pyarrow ships no type information; its objects are typed as Any in harness code.
 [[tool.mypy.overrides]]
 module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
+# statsmodels and scipy ship no type information either (phase 4a analysis tools).
+[[tool.mypy.overrides]]
+module = ["statsmodels", "statsmodels.*", "scipy", "scipy.*"]
 ignore_missing_imports = true
