@@ -371,6 +371,11 @@ class Forecast(VersionedModel):
     joint_model: str | None = None
     market_evidence_refs: list[str] = Field(default_factory=list)  # "mev_<...>@v<n>"
     probability_band_sd: dict[str, float] = Field(default_factory=dict)  # contract id -> sd
+    # Phase 4d: estimates held back by the verifier panel, id -> "awaiting_review" (budget),
+    # "escalated" (human review) or "in_review". Shown as such, never as plain pending.
+    held_estimates: dict[str, Literal["awaiting_review", "escalated", "in_review"]] = Field(
+        default_factory=dict
+    )
 
     @model_validator(mode="after")
     def _numbers_match_status(self) -> Self:
@@ -477,3 +482,69 @@ class MarketEvidence(VersionedModel):
         elif not (self.note and self.note.strip()):
             raise ValueError("insufficient_data needs a note saying what is missing")
         return self
+
+
+# ------------------------------------------------------------------ verification (phase 4d)
+
+GateName = Literal[
+    "point_in_time",
+    "source_check",
+    "rationale_ids",
+    "overconfidence",
+    "placebo",
+    "honest_null",
+    "reasoning_review",
+    "double_estimate",
+    "escalation",
+]
+GateStatus = Literal["pass", "fail", "flag", "skipped"]
+VerificationOutcome = Literal["accepted", "revise", "escalated", "awaiting_review"]
+
+
+class GateResult(_Frozen):
+    """One gate's result for one review."""
+
+    gate: GateName
+    kind: Literal["code", "llm", "llm_and_code"]
+    status: GateStatus
+    reasons: list[str] = Field(default_factory=list)
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class Verification(VersionedModel):
+    """The verifier panel's review of one version of an estimate or market evidence (phase 4d).
+
+    Id ``ver_<subject id>``; a new version per review (every estimate version
+    and every revision round). Written by code; every gate's result is kept so the frontend can
+    show why something did or did not reach the forecast. Only a subject version with an
+    ``accepted`` review reaches the forecast. ``awaiting_review``: an LLM gate could not run for
+    budget reasons (never shown as plain pending). ``escalated``: in the human review queue.
+    See docs/decisions.md "Verifier panel".
+    """
+
+    ID_PREFIX: ClassVar[str] = "ver_"
+
+    subject_id: NonBlankStr
+    subject_version: int = Field(ge=1)
+    subject_kind: Literal["estimate", "market_evidence"]
+    target_id: NonBlankStr
+    outcome_id: str | None = None
+    proposed_by: str | None = None
+    as_of: UtcDatetime
+    event_id: str | None = None
+    change: Literal["first", "status", "mean", "below_threshold", "market_evidence"]
+    change_sd: float | None = None  # |mean change| in sds of the previous accepted version
+    gates: list[GateResult] = Field(default_factory=list)
+    outcome: VerificationOutcome
+    reasons: list[str] = Field(default_factory=list)
+    revision: int = Field(default=0, ge=0)
+    double_estimate_sampled: bool = False
+    double_estimate_id: str | None = None
+    llm_calls: int = Field(default=0, ge=0)  # the judges' calls for this review
+    rerun_llm_calls: int = Field(default=0, ge=0)  # the proposer's revision run after a 'revise'
+
+    def gate(self, name: str) -> GateResult | None:
+        for g in self.gates:
+            if g.gate == name:
+                return g
+        return None

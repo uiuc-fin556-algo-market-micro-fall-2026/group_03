@@ -10,6 +10,7 @@ from harness.core.models import (
     DriverMarket,
     Event,
     Forecast,
+    GateResult,
     ImpactEstimate,
     ImpactTarget,
     MarketEvidence,
@@ -18,6 +19,7 @@ from harness.core.models import (
     Resolution,
     Scenario,
     Stance,
+    Verification,
     VersionedModel,
 )
 from harness.store import (
@@ -139,6 +141,20 @@ def sample_objects() -> list[VersionedModel]:
             window_starts=[T0],
             placebo_p=0.4,
             placebo_n=200,
+        ),
+        Verification(
+            id="ver_a",
+            created_at=T1,
+            subject_id="est_a",
+            subject_version=1,
+            subject_kind="estimate",
+            target_id="tgt_a",
+            outcome_id="out_c1",
+            proposed_by="impact_analyst#2",
+            as_of=T1,
+            change="first",
+            gates=[GateResult(gate="point_in_time", kind="code", status="pass")],
+            outcome="accepted",
         ),
     ]
 

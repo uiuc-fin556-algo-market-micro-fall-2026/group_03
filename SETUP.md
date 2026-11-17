@@ -296,6 +296,16 @@ and a Gaussian copula for joint outcomes. Its settings, all with defaults: `mc_d
 `band_fallback_spread` (0.10, probability), `neutral_prior_sd` (0.10, return), `min_prior_sd` (0.02, return; set it
 to `null` to turn the floor off), `copula_lookback_days` (60) and `copula_min_obs` (48). Nothing else to install.
 
+The verifier panel (phase 4d) is set by the scenario's `verify:` section; `enabled` is `false` by default and the
+committed midterms scenarios turn it on. With it on, only estimates the panel accepted reach the forecast. Code gates
+(point in time, sources, the ids named in a rationale, overconfidence, placebo, honest null) run on every change; the
+LLM judges (a reasoning reviewer, and on a sample of changes an independent analyst that cannot see the first
+analyst's work) run only after the code gates pass and only for changes above `verify_threshold`. Escalations go to
+the human review queue (the `escalations` log). Their LLM calls come from `research.role_token_shares.verifier`
+(0.10; the impact analysts' share is now 0.40). When the budget runs out first, the change is shown as **awaiting
+review** in the report and the replay's `run_manifest.json` (`verification.awaiting_review`), never as pending, and
+is reviewed again once budget is back. Nothing else to install.
+
 ### A replay through the event loop (phase 3)
 
 ```

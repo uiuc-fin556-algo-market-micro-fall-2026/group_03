@@ -10,6 +10,7 @@ File layout (unknown keys are rejected)::
     trigger_rules: {...}       # optional, TriggerRules fields; durations as ISO 8601 ("PT1H")
     budget: {...}              # optional, Budget fields
     analysis: {...}            # optional, AnalysisSettings fields (phase 4)
+    verify: {...}              # optional, VerifySettings fields (phase 4d)
     domain_tags: [...]         # optional
     research: {...}            # optional, ResearchSettings fields (how a research pass runs)
 
@@ -73,8 +74,10 @@ class RoleTokenShares(BaseModel):
 
     planner: float = Field(default=0.05, gt=0.0, le=1.0)
     stance_researcher: float = Field(default=0.35, gt=0.0, le=1.0)
-    impact_analyst: float = Field(default=0.50, gt=0.0, le=1.0)
+    # phase 4d: 0.10 moved from the impact analysts to the verifier roles (reviewer + independent)
+    impact_analyst: float = Field(default=0.40, gt=0.0, le=1.0)
     reporter: float = Field(default=0.05, gt=0.0, le=1.0)
+    verifier: float = Field(default=0.10, gt=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _fits(self) -> Self:
@@ -137,6 +140,28 @@ class AnalysisSettings(BaseModel):
     copula_min_obs: int = Field(default=48, ge=3)  # paired hourly logit changes
 
 
+class VerifySettings(BaseModel):
+    """Verifier panel settings (phase 4d), the scenario's optional ``verify:`` section.
+
+    ASSUMPTION: defaults are placeholders; see docs/decisions.md "Verifier panel". Changes are
+    measured in sds of the previous accepted version of the same estimate. ``enabled`` is false by
+    default so runs without the section behave as before 4d; the midterms scenarios turn it on.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    enabled: bool = False
+    verify_threshold: float = Field(default=0.25, ge=0.0)  # sds: LLM gates above this
+    double_estimate_min_change: float = Field(default=1.0, ge=0.0)  # sds: always double-check
+    double_estimate_sample_rate: float = Field(default=0.2, ge=0.0, le=1.0)  # of the rest
+    double_estimate_threshold: float = Field(default=2.0, gt=0.0)  # z of the disagreement
+    min_independent_sources: int = Field(default=2, ge=1)
+    max_revisions: int = Field(default=2, ge=0)
+    escalate_change: float = Field(default=3.0, gt=0.0)  # sds
+    high_confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    same_gate_failures: int = Field(default=3, ge=2)  # in a row -> escalate (design §10)
+
+
 class _ScenarioFile(BaseModel):
     """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
 
@@ -152,6 +177,7 @@ class _ScenarioFile(BaseModel):
     domain_tags: list[NonBlankStr] = Field(default_factory=list)
     research: ResearchSettings = Field(default_factory=ResearchSettings)
     analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
+    verify: VerifySettings = Field(default_factory=VerifySettings)
 
     @model_validator(mode="after")
     def _no_duplicates(self) -> Self:
@@ -172,6 +198,7 @@ class ScenarioConfig:
     source_path: Path
     config_hash: str  # sha256 hex of the file bytes, for the runs table
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+    verify: VerifySettings = field(default_factory=VerifySettings)
 
 
 def driver_market_id(contract_id: str) -> str:
@@ -269,6 +296,7 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         target_tickers=tuple(spec.targets),
         research=spec.research,
         analysis=spec.analysis,
+        verify=spec.verify,
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )

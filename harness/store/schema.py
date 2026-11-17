@@ -33,6 +33,7 @@ from harness.core.models import (
     MarketEvidence,
     Outcome,
     Scenario,
+    Verification,
     VersionedModel,
 )
 from harness.core.timeutils import ensure_utc
@@ -113,6 +114,15 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
             "target_id": _field("target_id"),
             "contract_id": _field("contract_id"),
             "status": _field("status"),
+        },
+    ),
+    TableSpec(
+        Verification,
+        "verifications",
+        {
+            "subject_id": _field("subject_id"),
+            "target_id": _field("target_id"),
+            "outcome": _field("outcome"),
         },
     ),
 )

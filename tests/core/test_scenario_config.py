@@ -191,7 +191,7 @@ def test_research_settings_for_token_growth(tmp_path: Path) -> None:
     assert (shares.planner, shares.stance_researcher, shares.impact_analyst, shares.reporter) == (
         0.05,
         0.35,
-        0.50,
+        0.40,  # 0.50 until phase 4d moved 0.10 to the verifier roles
         0.05,
     )
 
@@ -283,3 +283,44 @@ def test_committed_scenarios_name_their_factor_controls() -> None:
             "SECTOR_UTIL",
             "RATES",
         ], path
+
+
+# ------------------------------------------------------------------ verify settings (phase 4d)
+
+
+def test_verify_settings_defaults_and_file(tmp_path: Path) -> None:
+    from harness.core.scenario_config import VerifySettings
+
+    v = VerifySettings()
+    assert v.enabled is False and v.verify_threshold == 0.25
+    assert v.double_estimate_min_change == 1.0 and v.double_estimate_sample_rate == 0.2
+    assert v.double_estimate_threshold == 2.0 and v.min_independent_sources == 2
+    assert v.max_revisions == 2 and v.escalate_change == 3.0 and v.high_confidence == 0.8
+    assert v.same_gate_failures == 3
+    cfg = load_scenario(write(tmp_path, MINIMAL), created_at=T0)
+    assert cfg.verify == VerifySettings()
+    body = "verify:\n  enabled: true\n  max_revisions: 1\n  double_estimate_sample_rate: 0.5\n"
+    cfg = load_scenario(write(tmp_path, MINIMAL + body), created_at=T0)
+    assert cfg.verify.enabled and cfg.verify.max_revisions == 1
+    assert cfg.verify.double_estimate_sample_rate == 0.5
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{surprise: 1}",
+        "{double_estimate_sample_rate: 1.5}",
+        "{same_gate_failures: 1}",
+        "{max_revisions: -1}",
+    ],
+)
+def test_bad_verify_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    with pytest.raises(ScenarioConfigError):
+        load_scenario(write(tmp_path, MINIMAL + f"verify: {body}\n"), created_at=T0)
+
+
+def test_the_committed_midterms_scenarios_turn_verification_on() -> None:
+    for path in (SYNTHETIC, DISCOVERY):
+        cfg = load_scenario(path, created_at=T0)
+        assert cfg.verify.enabled, path
+        assert cfg.research.role_token_shares.verifier == 0.10

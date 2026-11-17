@@ -143,7 +143,7 @@ class RouteRecord(_Record):
 
 
 DirectiveStatus = Literal["executed", "rejected"]
-DirectiveSource = Literal["rule", "llm", "rule_fallback", "setup"]
+DirectiveSource = Literal["rule", "llm", "rule_fallback", "setup", "verifier"]
 EventId = Annotated[str, Field(pattern=r"^evt_\S+$")]
 
 

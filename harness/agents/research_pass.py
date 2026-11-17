@@ -52,7 +52,7 @@ class PassResult:
     budget: BudgetUsage
 
 
-RoleKind = Literal["planner", "stance_researcher", "impact_analyst", "reporter"]
+RoleKind = Literal["planner", "stance_researcher", "impact_analyst", "reporter", "verifier"]
 
 
 def role_token_cap(

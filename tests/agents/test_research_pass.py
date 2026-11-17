@@ -303,7 +303,8 @@ def test_role_caps_follow_the_shares() -> None:
     r = ResearchSettings()
     assert role_token_cap(r, 1_000_000, "planner", 1) == 50_000
     assert role_token_cap(r, 1_000_000, "stance_researcher", 7) == 50_000
-    assert role_token_cap(r, 1_000_000, "impact_analyst", 12) == 41_666
+    assert role_token_cap(r, 1_000_000, "impact_analyst", 12) == 33_333  # 0.40 since phase 4d
+    assert role_token_cap(r, 1_000_000, "verifier", 1) == 100_000
     assert role_token_cap(r, 1_000_000, "reporter", 1) == 50_000
     assert role_token_cap(r, 1_000_000, "stance_researcher", 0) == 350_000
 
