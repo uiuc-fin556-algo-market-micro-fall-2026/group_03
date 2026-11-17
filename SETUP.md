@@ -275,6 +275,10 @@ The analysis tools (phase 4: factor regression, event study, placebo test, block
 to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,
 `event_estimation_bars`, `event_window_bars`, `hac_lags`) have defaults. Their outputs label units: a probability
 change `dp` is in probability (1.00 = 100 points) and `beta` is the return per 1.00 change in probability.
+The market attributor (phase 4b) also reads `attribution_alpha` (default 0.05: the significance level of both its
+regression and its placebo test) and `attribution_lookback_days` (default 60). On every market move it stores a
+`MarketEvidence` record per dependent target in code; it makes LLM calls only when some evidence passed its three
+tests.
 
 ### A replay through the event loop (phase 3)
 

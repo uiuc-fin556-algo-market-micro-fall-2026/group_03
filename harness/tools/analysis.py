@@ -175,7 +175,8 @@ class _Pair:
     confound: ConfoundResult
 
 
-def _seed(ctx: ToolContext, as_of: datetime, *parts: str) -> int:
+def analysis_seed(ctx: ToolContext, as_of: datetime, *parts: str) -> int:
+    """A repeatable seed from the scenario id, ``as_of`` and the call's subject."""
     key = "|".join((ctx.scenario_id, as_of.isoformat(), *parts))
     return int.from_bytes(sha256(key.encode()).digest()[:4], "big")
 
@@ -210,27 +211,40 @@ def _returns(
     return r, pd.DatetimeIndex(bars["ts"])
 
 
-def _rules(ctx: ToolContext, as_of: datetime) -> TriggerRules:
+def scenario_rules(ctx: ToolContext, as_of: datetime) -> TriggerRules:
+    """The scenario's trigger rules as stored at ``as_of`` (defaults if absent)."""
     s = ctx.store.objects.as_of(as_of).get(ctx.scenario_id)
     return s.trigger_rules if isinstance(s, Scenario) else TriggerRules()
 
 
-def _load(ctx: ToolContext, args: _PairIn, as_of: datetime) -> _Pair:
-    found = ctx.store.objects.as_of(as_of).query(DriverMarket, contract_id=args.contract_id)
+def load_pair(
+    ctx: ToolContext,
+    *,
+    ticker: str,
+    contract_id: str,
+    start: datetime,
+    as_of: datetime,
+    factor_ids: list[str] | None = None,
+) -> _Pair:
+    """A target's returns, the driver's aligned dp and the factors, read at ``as_of``.
+
+    Shared by the analysis tools and the market attributor (4b). Raises ToolRejected.
+    """
+    found = ctx.store.objects.as_of(as_of).query(DriverMarket, contract_id=contract_id)
     if not found:
-        raise ToolRejected("rejected", f"{args.contract_id} is not a driver of this scenario")
+        raise ToolRejected("rejected", f"{contract_id} is not a driver of this scenario")
     venue = found[0].venue
     quotes = ctx.data.markets.get_history(
-        args.contract_id, args.start - QUOTE_LOOKBACK, as_of=as_of, venue=venue
+        contract_id, start - QUOTE_LOOKBACK, as_of=as_of, venue=venue
     )
     prob = probability_series(quotes, venue=venue)
     if prob.empty:
-        raise ToolRejected("rejected", f"no quotes for {args.contract_id} on {venue}")
-    returns, bar_ts = _returns(ctx, args.ticker, args.start, as_of)
+        raise ToolRejected("rejected", f"no quotes for {contract_id} on {venue}")
+    returns, bar_ts = _returns(ctx, ticker, start, as_of)
     aligned = align_driver_to_bars(prob, bar_ts)
     dp = pd.Series(aligned["dp"].to_numpy(), index=pd.DatetimeIndex(aligned["ts"]), name="dp")
-    factors = _factors(ctx, args.factor_ids, args.start, as_of)
-    rules = _rules(ctx, as_of)
+    factors = _factors(ctx, factor_ids, start, as_of)
+    rules = scenario_rules(ctx, as_of)
     common = returns.index.intersection(dp.index).intersection(factors.index)
     returns, dp, factors = returns.loc[common], dp.loc[common], factors.loc[common]
     confound = flag_confounded(
@@ -240,6 +254,17 @@ def _load(ctx: ToolContext, args: _PairIn, as_of: datetime) -> _Pair:
         confound_factor_sd=ctx.analysis.confound_factor_sd,
     )
     return _Pair(venue, returns, dp, factors, int(aligned.attrs["dropped_bars"]), rules, confound)
+
+
+def _load(ctx: ToolContext, args: _PairIn, as_of: datetime) -> _Pair:
+    return load_pair(
+        ctx,
+        ticker=args.ticker,
+        contract_id=args.contract_id,
+        start=args.start,
+        as_of=as_of,
+        factor_ids=args.factor_ids,
+    )
 
 
 def _common(args: _PairIn, pair: _Pair) -> dict[str, Any]:
@@ -312,7 +337,7 @@ def placebo_test(args: PlaceboTestIn, ctx: ToolContext, as_of: datetime) -> Plac
     if not windows:
         raise ToolRejected("rejected", "no event window: no driver move reached the trigger size")
     ar = abnormal_returns(pair.returns, pair.factors, ~mask)
-    seed = _seed(ctx, as_of, "placebo_test", args.ticker, args.contract_id)
+    seed = analysis_seed(ctx, as_of, "placebo_test", args.ticker, args.contract_id)
     try:
         res = run_placebo(
             len(index),
@@ -345,7 +370,7 @@ def bootstrap_beta(args: BootstrapCiIn, ctx: ToolContext, as_of: datetime) -> Bo
         coef, *_ = np.linalg.lstsq(x[i], y[i], rcond=None)
         return float(coef[1])
 
-    seed = _seed(ctx, as_of, "bootstrap_ci", args.ticker, args.contract_id)
+    seed = analysis_seed(ctx, as_of, "bootstrap_ci", args.ticker, args.contract_id)
     try:
         res = bootstrap_ci(
             np.arange(len(y), dtype=float),

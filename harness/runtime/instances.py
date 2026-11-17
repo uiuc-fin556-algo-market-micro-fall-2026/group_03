@@ -40,6 +40,7 @@ class RoleInstance:
     actor_id: str | None = None
     outcome_id: str | None = None
     target_ids: tuple[str, ...] = ()
+    contract_id: str | None = None  # market_attributor (4b)
     status: Literal["live", "fired"] = "live"
     direction: str | None = None
     messages: tuple[str, ...] = ()
@@ -57,6 +58,7 @@ class RoleInstance:
             "actor_id": self.actor_id,
             "outcome_id": self.outcome_id,
             "target_ids": list(self.target_ids),
+            "contract_id": self.contract_id,
             "tools": sorted(self.tools),
             "token_cap": self.token_cap,
             "runs": self.runs,
@@ -101,6 +103,12 @@ class RoleRegistry:
         ]
         return found[0] if found else None
 
+    def live_for_driver(self, contract_id: str) -> RoleInstance | None:
+        found = [
+            i for i in self.live() if i.role == "market_attributor" and i.contract_id == contract_id
+        ]
+        return found[0] if found else None
+
     def live_planner(self) -> RoleInstance | None:
         found = [i for i in self.live() if i.role == "planner"]
         return found[0] if found else None
@@ -140,6 +148,7 @@ class RoleRegistry:
                 actor_id=d.get("actor_id"),
                 outcome_id=d.get("outcome_id"),
                 target_ids=tuple(d.get("target_ids") or ()),
+                contract_id=d.get("contract_id"),
             )
         else:
             found = self._by_id.get(iid)

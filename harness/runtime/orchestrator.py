@@ -53,9 +53,9 @@ from harness.store.logs import DirectiveSource
 log = logging.getLogger(__name__)
 
 DEFAULT_MAX_ROUNDS = 3  # ASSUMPTION (approved, Q1): rounds per event
-# Events whose only effect is a probability change: the forecast is re-weighted in code (3d), so
-# even the LLM orchestrator hands them to the rules without an LLM call. Phase 4 revisits this
-# when the market attributor gives a market_move research to do.
+# Events the LLM orchestrator hands to the rules without an LLM call: the decision is fixed. A
+# market_move wakes the market attributor (4b, approved Q2: revisited, still rule-decided); a
+# resolution is re-weighted in code (3d).
 PROBABILITY_ONLY: frozenset[str] = frozenset({"market_move", "resolution"})
 LLM_ATTEMPTS = 2  # bad outputs in a row before the fallback
 ORCHESTRATOR_MAX_TOKENS = 4_000
@@ -98,7 +98,9 @@ class Orchestrator(Protocol):
 class RuleOrchestrator:
     """The spec's fixed rules. Round numbers count the rounds the rules decided in this event.
 
-    - ``market_move`` / ``resolution``: ``noop`` (3d re-aggregates the targets in code).
+    - ``market_move``: rerun (or spawn) the market attributor of the driver (4b); its code step
+      always runs and its LLM wrapper only when some evidence passed.
+    - ``resolution``: ``noop`` (3d re-aggregates the targets in code).
     - ``new_source``: rerun (or spawn) the stance researcher of each tagged actor; then, for each
       actor whose profile the run changed, rerun the live analysts whose current estimates cite a
       claim about that actor.
@@ -129,8 +131,17 @@ class RuleOrchestrator:
     def _first(self, state: OrchestrationState) -> list[Directive]:
         event, reg = state.routed.event, state.registry
         kind, p = event.kind, event.payload
-        if kind in ("market_move", "resolution"):
-            return [Noop(reason="probability-only event: the forecast is re-weighted in code")]
+        if kind == "market_move":
+            cid = p["contract_id"]
+            note = f"Driver {cid} moved {p.get('delta_pts')} points (event {event.id})."
+            attributor = reg.live_for_driver(cid)
+            if attributor is not None:
+                return [Rerun(instance_id=attributor.instance_id, notes=note, reason="market move")]
+            return [
+                Spawn(role="market_attributor", contract_id=cid, notes=note, reason="market move")
+            ]
+        if kind == "resolution":
+            return [Noop(reason="resolution: the forecast is re-weighted in code")]
         if kind == "new_source":
             actors = [t.split(":", 1)[1] for t in state.routed.tags if t.startswith("stance_")]
             if not actors:

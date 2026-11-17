@@ -171,15 +171,26 @@ def test_budgets_are_never_exceeded(baseline: ReplayResult) -> None:
     assert sum(d.llm_calls for d in baseline.days) == len(calls)
 
 
-def test_probability_only_events_wake_no_role(baseline: ReplayResult) -> None:
+def test_market_moves_wake_only_the_attributor_and_resolutions_nothing(
+    baseline: ReplayResult,
+) -> None:
     with open_store(baseline) as s:
-        moves = {
-            r.event_id
-            for r in s.logs.routes(run_id=RUN, status="handled")
-            if r.kind in ("market_move", "resolution")
-        }
-        recs = [r for r in s.logs.directives(run_id=RUN) if r.event_id in moves]
-    assert moves and {(r.kind, r.source) for r in recs} == {("noop", "rule")}
+        routes = s.logs.routes(run_id=RUN, status="handled")
+        moves = {r.event_id for r in routes if r.kind == "market_move"}
+        resolutions = {r.event_id for r in routes if r.kind == "resolution"}
+        recs = s.logs.directives(run_id=RUN)
+        on_moves = [r for r in recs if r.event_id in moves and r.kind in ("spawn", "rerun")]
+        assert (
+            moves
+            and on_moves
+            and all(
+                r.instance_id and r.instance_id.startswith("market_attributor#") for r in on_moves
+            )
+        )
+        assert {r.source for r in recs if r.event_id in moves} == {"rule"}
+        assert {r.kind for r in recs if r.event_id in resolutions} == {"noop"}
+        evidence = s.db.read("SELECT COUNT(*) FROM market_evidence")[0][0]
+    assert evidence > 0  # the code step ran
 
 
 def test_the_manifest(baseline: ReplayResult) -> None:
@@ -295,8 +306,11 @@ def test_an_exhausted_run_cap_degrades_every_remaining_day(tmp_path: Path) -> No
     assert result.degraded_days == ["2026-11-02", "2026-11-03", "2026-11-04"]
     with open_store(result) as s:
         after = [r for r in s.logs.directives(run_id=RUN) if r.source != "setup"]
-        runs = [r for r in after if r.kind in ("spawn", "rerun")]
+        attributor = [r for r in after if (r.instance_id or "").startswith("market_attributor#")]
+        runs = [r for r in after if r.kind in ("spawn", "rerun") and r not in attributor]
         assert runs and all(r.status == "rejected" for r in runs)
+        # the attributor's code step still runs on degraded days; its LLM wrapper cannot
+        assert attributor and all(r.status == "executed" for r in attributor if r.kind != "noop")
         assert {e for r in runs for e in r.errors} == {"the LLM budget for the run is used up"}
         assert {r.source for r in after} == {"rule"}  # no LLM orchestrator call, no fallback noise
         assert all(r.created_at == START for r in s.logs.llm_calls(run_id=RUN))

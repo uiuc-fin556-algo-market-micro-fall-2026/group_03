@@ -104,7 +104,7 @@ def test_the_rule_loop_over_a_mixed_sequence(store: RunStore) -> None:
         for e in evs
     }
     assert by_event == {
-        evs[0].id: [(1, "noop", "executed")],
+        evs[0].id: [(1, "spawn", "executed"), (2, "noop", "executed")],  # the attributor (4b)
         evs[1].id: [(1, "spawn", "executed"), (2, "rerun", "executed"), (3, "noop", "executed")],
         evs[2].id: [],  # merged
         evs[3].id: [],  # dropped
@@ -113,13 +113,17 @@ def test_the_rule_loop_over_a_mixed_sequence(store: RunStore) -> None:
     }
     ran = [(i.instance_id, at) for i, _, at in launcher.calls]
     assert [r[0] for r in ran] == [
+        "market_attributor#1",
         "stance_researcher#1",
         "impact_analyst#1",
         "impact_analyst#2",
         "planner#1",
     ]
     stamps = {e.id: e.created_at for e in evs}
-    assert [at for _, at in ran] == [stamps[evs[1].id]] * 2 + [stamps[evs[4].id], stamps[evs[5].id]]
+    assert [at for _, at in ran] == [stamps[evs[0].id]] + [stamps[evs[1].id]] * 2 + [
+        stamps[evs[4].id],
+        stamps[evs[5].id],
+    ]
 
 
 def test_the_rule_loop_is_deterministic(tmp_path: Path, store: RunStore) -> None:
@@ -161,7 +165,10 @@ def test_the_llm_loop_calls_once_per_research_event_when_it_says_noop(store: Run
     handled = [r.event_id for r in store.logs.routes(run_id=RUN, status="handled")]
     assert len(handled) == 4 and len(llm.calls) == 3  # the market move needs no LLM (3d)
     recs = store.logs.directives(run_id=RUN)
-    assert [(r.event_id, r.kind, r.source) for r in recs if r.source != "setup"] == [
-        (e, "noop", "rule" if e.startswith("evt_market_move") else "llm") for e in handled
+    moves = [r for r in recs if r.event_id.startswith("evt_market_move")]
+    assert [(r.kind, r.source) for r in moves] == [("spawn", "rule"), ("noop", "rule")]
+    others = [r for r in recs if r.source != "setup" and r not in moves]
+    assert [(r.event_id, r.kind, r.source) for r in others] == [
+        (e, "noop", "llm") for e in handled if not e.startswith("evt_market_move")
     ]
-    assert launcher.calls == []
+    assert [i.role for i, _, _ in launcher.calls] == ["market_attributor"]

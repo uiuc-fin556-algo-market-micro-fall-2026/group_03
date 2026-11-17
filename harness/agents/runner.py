@@ -59,6 +59,7 @@ DEFAULT_KEEP_RECENT_RESULTS = 3  # ASSUMPTION (2e): see docs/decisions.md "Sessi
 # Which field of a write tool's result names the object it wrote.
 WRITTEN_ID_KEYS: dict[str, str] = {
     "write_claim": "claim_id",
+    "write_market_claim": "claim_id",  # phase 4b
     "update_actor_profile": "actor_id",
     "propose_estimate": "estimate_id",
     "declare_no_effect": "estimate_id",

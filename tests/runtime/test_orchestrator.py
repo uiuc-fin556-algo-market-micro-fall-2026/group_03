@@ -122,9 +122,28 @@ def test_both_orchestrators_share_one_interface(store: RunStore) -> None:
 @pytest.mark.parametrize(
     "event", [move("C", 10, 0.40, 0.46), resolution("C", 20)], ids=["move", "resolution"]
 )
-def test_probability_events_wake_nothing(store: RunStore, event: Event) -> None:
+def test_probability_events_wake_only_the_attributor(store: RunStore, event: Event) -> None:
+    """4b: a market move wakes the driver's market attributor; a resolution wakes nothing."""
     d = RuleOrchestrator(store).decide(state(routed(event, "aggregator:tgt_a"), executor(store)))
-    assert d.source == "rule" and len(d.items) == 1 and isinstance(d.items[0], Noop)
+    assert d.source == "rule" and len(d.items) == 1
+    [item] = d.items
+    if event.kind == "market_move":
+        assert isinstance(item, Spawn) and item.role == "market_attributor"
+        assert item.contract_id == "C" and item.notes and event.id in item.notes
+    else:
+        assert isinstance(item, Noop)
+
+
+def test_a_live_attributor_is_rerun(store: RunStore) -> None:
+    ex = executor(store)
+    ex.execute(
+        [Spawn(role="market_attributor", contract_id="C", reason="r")],
+        event=move("C", 9, 0.40, 0.46),
+        round=1,
+        source="rule",
+    )
+    [r] = RuleOrchestrator(store).decide(state(routed(move("C", 12, 0.46, 0.52)), ex)).items
+    assert isinstance(r, Rerun) and r.instance_id == "market_attributor#1"
 
 
 def test_new_source_spawns_the_researcher_of_the_actor(store: RunStore) -> None:
@@ -265,11 +284,14 @@ def test_handler_runs_rounds_until_nothing_more_is_needed(store: RunStore) -> No
     assert {r.source for r in recs} == {"rule"}
 
 
-def test_a_market_move_is_one_noop(store: RunStore) -> None:
+def test_a_market_move_runs_the_attributor_then_ends(store: RunStore) -> None:
     ex = executor(store)
     event = move("C", 10, 0.40, 0.46)
     handle(OrchestratedHandler(RuleOrchestrator(store), ex), routed(event, "aggregator:tgt_a"))
-    assert [(r.round, r.kind) for r in store.logs.directives(event_id=event.id)] == [(1, "noop")]
+    assert [(r.round, r.kind) for r in store.logs.directives(event_id=event.id)] == [
+        (1, "spawn"),
+        (2, "noop"),
+    ]
 
 
 def test_max_rounds_is_respected(store: RunStore) -> None:
@@ -471,14 +493,15 @@ def test_the_context_shows_instances_budget_and_previous_round(store: RunStore) 
     "event", [move("C", 10, 0.40, 0.46), resolution("C", 20)], ids=["move", "resolution"]
 )
 def test_probability_only_events_never_call_the_llm(store: RunStore, event: Event) -> None:
-    """Phase 3d: re-weighting is code; phase 4 revisits this for the market attributor."""
+    """The orchestrator's decision on these events is fixed (4b Q2): no orchestrator LLM call."""
     llm = FakeLLM([])  # any call would fail
     ex = executor(store)
     orch = make_llm_orch(store, llm, ex)
     handle(OrchestratedHandler(orch, ex), routed(event, "aggregator:tgt_a"))
     assert llm.calls == [] and store.logs.llm_calls() == []
-    [rec] = store.logs.directives(event_id=event.id)
-    assert (rec.kind, rec.source) == ("noop", "rule")
+    recs = store.logs.directives(event_id=event.id)
+    expected = "spawn" if event.kind == "market_move" else "noop"
+    assert recs[0].kind == expected and {r.source for r in recs} == {"rule"}
 
 
 def test_the_handler_reports_what_the_event_wrote(store: RunStore) -> None:

@@ -56,3 +56,5 @@ analysis:
   event_estimation_bars: 70   # bars before an event used to fit the factor model (~10 trading days)
   event_window_bars: 3        # bars in an event window
   # hac_lags: 4               # Newey-West lags; unset = the rule floor(4 (n/100)^(2/9))
+  attribution_alpha: 0.05     # market attributor: significance of the regression and the placebo
+  attribution_lookback_days: 60  # history the attributor uses, up to as_of

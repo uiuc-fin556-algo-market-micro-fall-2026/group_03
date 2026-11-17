@@ -150,3 +150,39 @@ def test_the_list_schema_names_every_kind() -> None:
     text = json.dumps(schema)
     for kind in DIRECTIVE_KINDS:
         assert f'"{kind}"' in text
+
+
+@pytest.mark.parametrize(
+    ("item", "ok"),
+    [
+        ({"kind": "spawn", "role": "market_attributor", "contract_id": "C", "reason": "r"}, True),
+        ({"kind": "spawn", "role": "market_attributor", "reason": "r"}, False),
+        (
+            {
+                "kind": "spawn",
+                "role": "market_attributor",
+                "contract_id": "C",
+                "actor_id": "act_a",
+                "reason": "r",
+            },
+            False,
+        ),
+        (
+            {
+                "kind": "spawn",
+                "role": "stance_researcher",
+                "actor_id": "act_a",
+                "contract_id": "C",
+                "reason": "r",
+            },
+            False,
+        ),
+    ],
+)
+def test_attributor_scope_is_one_driver(item: dict[str, object], ok: bool) -> None:
+    if ok:
+        [d] = parse_directives([item])
+        assert isinstance(d, Spawn) and d.contract_id == "C"
+    else:
+        with pytest.raises(ValidationError):
+            parse_directives([item])

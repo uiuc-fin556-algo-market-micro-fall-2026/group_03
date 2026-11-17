@@ -92,6 +92,20 @@ class RoleLauncher:
                 raise LookupError(f"the scope of {inst.instance_id} is not visible at {as_of}")
             targets = [t for t in group if isinstance(t, ImpactTarget)]
             result = run_impact_analyst(self._cfg, setup, outcome, targets, **common)
+        elif inst.role == "market_attributor":
+            from harness.agents.attributor import run_market_attributor
+            from harness.agents.setup import scenario_block
+
+            result = run_market_attributor(
+                inst.contract_id or "",
+                scenario=scenario_block(self._cfg, setup),
+                llm=self._llm,
+                registry=registry,
+                ctx=ctx,
+                max_role_tokens=inst.token_cap,
+                keep_recent_results=self._cfg.research.keep_recent_results,
+                notes=list(notes),
+            )
         elif inst.role == "planner":
             result, plan = run_planner(self._cfg, setup, **common)
             extra["new_actor_ids"] = list(plan.new_actor_ids)

@@ -575,3 +575,39 @@ def test_disabled_roles_reject_spawn_and_rerun_but_not_state_changes(store: RunS
     assert [o.status for o in out] == ["rejected", "rejected", "executed"]
     assert out[0].errors == ("the LLM budget for the day is used up",)
     assert len(fl.calls) == 1
+
+
+# ------------------------------------------------------------------ the market attributor (4b)
+
+
+def test_attributor_spawn_needs_a_driver_and_one_instance_per_driver(store: RunStore) -> None:
+    fl = FakeLauncher()
+    ex = executor(store, fl)
+    out = run(
+        ex,
+        [
+            Spawn(role="market_attributor", contract_id="C", **R()),
+            Spawn(role="market_attributor", contract_id="C", **R()),  # same round
+            Spawn(role="market_attributor", contract_id="ZZZ", **R()),  # not a driver
+        ],
+    )
+    assert [o.status for o in out] == ["executed", "rejected", "rejected"]
+    assert "this round" in out[1].errors[0] and "ZZZ" in out[2].errors[0]
+    [again] = run(ex, [Spawn(role="market_attributor", contract_id="C", **R())], rnd=2)
+    assert again.status == "rejected" and "use rerun" in again.errors[0]
+    inst = ex.registry.get("market_attributor#1")
+    assert inst is not None and inst.contract_id == "C" and ex.registry.live_for_driver("C") == inst
+
+
+def test_the_attributor_runs_on_degraded_days(store: RunStore) -> None:
+    fl = FakeLauncher()
+    ex = executor(store, fl)
+    run(ex, [Spawn(role="market_attributor", contract_id="C", **R())])
+    ex.roles_disabled = "the LLM budget for the day is used up"
+    out = run(
+        ex,
+        [Rerun(instance_id="market_attributor#1", **R()), SPAWN_ALICE],
+        rnd=2,
+    )
+    assert [o.status for o in out] == ["executed", "rejected"]
+    assert [i.role for i, _, _ in fl.calls] == ["market_attributor", "market_attributor"]

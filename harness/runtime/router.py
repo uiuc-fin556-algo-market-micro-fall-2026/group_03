@@ -196,11 +196,8 @@ class Router:
         tags: list[str]
 
         if event.kind in ("market_move", "resolution"):
-            cid = event.payload["contract_id"]
-            outs = {o.id for o in view.query(Outcome) if cid in o.components}
-            related = sorted({e.target_id for e in estimates if e.outcome_id in outs})
-            extra["targets_fallback"] = not related
-            related = related or targets
+            related, fallback = dependent_targets(view, event.payload["contract_id"])
+            extra["targets_fallback"] = fallback
             tags = [f"aggregator:{x}" for x in related]
         elif event.kind == "new_source":
             known = {a.id for a in view.query(ActorProfile)}
@@ -263,6 +260,16 @@ class Router:
             "tokens_remaining": u.tokens_remaining,
             "exhausted": u.reason,
         }
+
+
+def dependent_targets(view: StoreView, contract_id: str) -> tuple[list[str], bool]:
+    """Targets with a current estimate on an outcome involving the driver; all targets (and
+    ``True``) when there are none. Used by the router and the market attributor (4b)."""
+    outs = {o.id for o in view.query(Outcome) if contract_id in o.components}
+    related = sorted({e.target_id for e in view.query(ImpactEstimate) if e.outcome_id in outs})
+    if related:
+        return related, False
+    return sorted(t.id for t in view.query(ImpactTarget)), True
 
 
 def estimates_citing(view: StoreView, about: set[str]) -> list[ImpactEstimate]:

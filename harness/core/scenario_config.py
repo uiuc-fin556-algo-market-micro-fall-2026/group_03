@@ -120,6 +120,10 @@ class AnalysisSettings(BaseModel):
     event_estimation_bars: int = Field(default=70, ge=10)
     event_window_bars: int = Field(default=3, ge=1)
     hac_lags: int | None = Field(default=None, ge=0)
+    # Market attributor (phase 4b): significance level of the regression and the placebo
+    # conditions, and the history it attributes on.
+    attribution_alpha: float = Field(default=0.05, gt=0.0, lt=0.5)
+    attribution_lookback_days: int = Field(default=60, ge=5)
 
 
 class _ScenarioFile(BaseModel):

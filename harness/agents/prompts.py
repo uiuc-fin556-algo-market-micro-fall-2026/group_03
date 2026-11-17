@@ -18,6 +18,7 @@ ROLES: tuple[str, ...] = (
     "reporter",
     "orchestrator",  # phase 3: directives only, no research tools
     "reporter_changelog",  # phase 3d: the reporter's prompt for a changelog entry
+    "market_attributor",  # phase 4b
 )
 _PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _REQUIRED = ("scenario", "context")

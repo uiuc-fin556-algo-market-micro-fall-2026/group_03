@@ -28,6 +28,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 from harness.core.models import (
     ActorProfile,
     Budget,
+    DriverMarket,
     Event,
     ImpactEstimate,
     ImpactTarget,
@@ -42,7 +43,12 @@ from harness.store.logs import DirectiveSource
 from harness.tools.registry import Registry
 
 MAX_REASON_CHARS = 500
-SPAWNABLE_ROLES: tuple[str, ...] = ("stance_researcher", "impact_analyst", "planner")
+SPAWNABLE_ROLES: tuple[str, ...] = (
+    "stance_researcher",
+    "impact_analyst",
+    "planner",
+    "market_attributor",  # phase 4b: one instance per driver (scope contract_id)
+)
 
 # Role-exclusive outputs: granting one would let a role speak for another (the plan, the report,
 # the orchestrator's own directives). Phase 4 adds ``read_sibling_trail`` for independent
@@ -75,15 +81,25 @@ class _Directive(BaseModel):
 
 class Spawn(_Directive):
     kind: Literal["spawn"] = "spawn"
-    role: Literal["stance_researcher", "impact_analyst", "planner"]
+    role: Literal["stance_researcher", "impact_analyst", "planner", "market_attributor"]
     actor_id: NonBlankStr | None = None
     outcome_id: NonBlankStr | None = None
     target_ids: list[NonBlankStr] = Field(default_factory=list)
+    contract_id: NonBlankStr | None = None  # market_attributor: its driver
     notes: str | None = None
 
     @model_validator(mode="after")
     def _scope(self) -> Self:
         has_actor, has_cell = self.actor_id is not None, bool(self.outcome_id or self.target_ids)
+        has_driver = self.contract_id is not None
+        if self.role == "market_attributor":
+            if not has_driver or has_actor or has_cell:
+                raise ValueError(
+                    "a market_attributor needs contract_id and nothing else as its scope"
+                )
+            return self
+        if has_driver:
+            raise ValueError(f"a {self.role} has no contract_id scope")
         if self.role == "stance_researcher" and (not has_actor or has_cell):
             raise ValueError("a stance_researcher needs actor_id and nothing else as its scope")
         if self.role == "impact_analyst" and (
@@ -350,7 +366,11 @@ class DirectiveExecutor:
             if isinstance(d, InvalidDirective):
                 log(i, d, "rejected", errors=d.errors or ["invalid directive"])
                 continue
-            if isinstance(d, Spawn | Rerun) and self.roles_disabled is not None:
+            if (
+                isinstance(d, Spawn | Rerun)
+                and self.roles_disabled is not None
+                and not self._is_attributor(d)
+            ):
                 log(i, d, "rejected", errors=[self.roles_disabled])
                 continue
             if isinstance(d, Spawn):
@@ -367,6 +387,7 @@ class DirectiveExecutor:
                     actor_id=d.actor_id,
                     outcome_id=d.outcome_id,
                     target_ids=tuple(d.target_ids),
+                    contract_id=d.contract_id,
                 )
                 reserved[iid] = inst
                 jobs.append(_Job(i, d, inst, [d.notes] if d.notes else []))
@@ -524,12 +545,30 @@ class DirectiveExecutor:
                 ):
                     return [f"cell ({d.outcome_id}, {t}) is already spawned in this round"]
             return []
+        if d.role == "market_attributor":
+            assert d.contract_id is not None
+            if not view.query(DriverMarket, contract_id=d.contract_id):
+                return [f"driver {d.contract_id} is not in the store at {when}"]
+            live_a = self.registry.live_for_driver(d.contract_id)
+            if live_a is not None:
+                return [f"{d.contract_id} is covered by live {live_a.instance_id}; use rerun"]
+            if any(p.role == d.role and p.contract_id == d.contract_id for p in pending):
+                return [f"an attributor for {d.contract_id} is already spawned in this round"]
+            return []
         live = self.registry.live_planner()
         if live is not None:
             return [f"the planner is live as {live.instance_id}; use rerun"]
         if any(p.role == "planner" for p in pending):
             return ["a planner is already spawned in this round"]
         return []
+
+    def _is_attributor(self, d: Spawn | Rerun) -> bool:
+        """The attributor's code step costs no LLM call, so it runs on degraded days too (its
+        LLM wrapper is then refused by the budget meter)."""
+        if isinstance(d, Spawn):
+            return d.role == "market_attributor"
+        inst = self.registry.get(d.instance_id) if d.instance_id else None
+        return inst is not None and inst.role == "market_attributor"
 
     def _live(self, instance_id: str) -> tuple[RoleInstance | None, list[str]]:
         inst = self.registry.get(instance_id)
