@@ -128,13 +128,19 @@ class TriggerRules(_Frozen):
 
 
 class Budget(_Frozen):
-    """LLM usage caps, in tokens.
+    """LLM usage caps.
+
+    ``per_event`` / ``per_day`` are in tokens (used from phase 3). The ``*_per_run`` and
+    ``max_steps_per_role`` caps are what a single static run checks (phase 2).
 
     ASSUMPTION: defaults are placeholders for open question §16.3; see docs/decisions.md.
     """
 
     per_event: int = Field(default=50_000, gt=0)
     per_day: int = Field(default=1_000_000, gt=0)
+    max_llm_calls_per_run: int = Field(default=100, gt=0)
+    max_tokens_per_run: int = Field(default=500_000, gt=0)
+    max_steps_per_role: int = Field(default=12, gt=0)
 
     @model_validator(mode="after")
     def _event_within_day(self) -> Self:

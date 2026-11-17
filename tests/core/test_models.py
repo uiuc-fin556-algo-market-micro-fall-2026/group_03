@@ -410,6 +410,18 @@ def test_budget_defaults_and_bounds() -> None:
         Budget(per_event=10, per_day=5)
 
 
+def test_budget_run_caps_defaults_and_bounds() -> None:
+    b = Budget()
+    assert (b.max_llm_calls_per_run, b.max_tokens_per_run, b.max_steps_per_role) == (
+        100,
+        500_000,
+        12,
+    )
+    for name in ("max_llm_calls_per_run", "max_tokens_per_run", "max_steps_per_role"):
+        with pytest.raises(ValidationError):
+            Budget(**{name: 0})
+
+
 # ------------------------------------------------------------------ DriverMarket / Outcome
 
 
