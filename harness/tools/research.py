@@ -17,9 +17,9 @@ from harness.data.interfaces import Document
 from harness.tools.context import ToolContext
 from harness.tools.registry import LookbackInput, Tool, ToolOutput, ToolRejected
 
-SNIPPET_CHARS = 300
-DEFAULT_DOCS = 10
-MAX_DOCS = 50
+SNIPPET_CHARS = 120  # ASSUMPTION (2e): sized from the run logs; docs are 300-500 chars
+DEFAULT_DOCS = 5
+MAX_DOCS = 20
 
 # ------------------------------------------------------------------ models
 

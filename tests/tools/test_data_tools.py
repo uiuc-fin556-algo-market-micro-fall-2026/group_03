@@ -129,7 +129,7 @@ def test_company_lookup_needs_exactly_one_key(
 
 
 def test_news_feed_sees_only_published_documents(reg: Registry, ctx: ToolContext) -> None:
-    res = call(reg, ctx, "news_feed_query", query="", limit=50)
+    res = call(reg, ctx, "news_feed_query", query="", limit=20)
     ids = {d["doc_id"] for d in ok(res)["documents"]}
     assert ids == {f"doc_000{i}" for i in range(1, 8)}  # doc_0008 is published at 12:21
     assert all(ts(d["published_at"]) <= AS_OF for d in ok(res)["documents"])
@@ -205,8 +205,8 @@ SWEEP: list[tuple[str, dict[str, Any]]] = [
     ("get_price_history", {"ticker": "SYN_XXUT", "start": START}),
     ("get_factor_returns", {"factor_ids": ["MKT", "RATES"], "start": START}),
     ("company_lookup", {"query": "Synthetic"}),
-    ("news_feed_query", {"query": "", "limit": 50}),
-    ("web_search", {"query": "", "limit": 50}),
+    ("news_feed_query", {"query": "", "limit": 20}),
+    ("web_search", {"query": "", "limit": 20}),
     ("fetch_page", {"doc_id": "doc_0007"}),
 ]
 
@@ -236,3 +236,23 @@ def test_no_result_is_stamped_after_as_of_even_when_asking_later(
     if name == "search_markets":
         stamps = [ts(c["opens_at"]) for c in res.result["contracts"]]  # type: ignore[index]
     assert all(t <= AS_OF for t in stamps), [t for t in stamps if t > AS_OF]
+
+
+# ------------------------------------------------------------------ result size (2e)
+
+
+def test_search_defaults_fit_untruncated(reg: Registry, ctx: ToolContext) -> None:
+    import json
+
+    from harness.tools.registry import DEFAULT_MAX_RESULT_CHARS
+
+    res = call(reg, ctx, "news_feed_query", query="")
+    docs = ok(res)["documents"]
+    assert len(docs) == 5 and not res.truncated
+    assert all(len(d["snippet"]) <= 121 for d in docs)  # 120 characters plus an ellipsis
+    assert len(json.dumps(res.result)) < DEFAULT_MAX_RESULT_CHARS == 4000
+
+
+def test_search_limit_is_capped_at_20(reg: Registry, ctx: ToolContext) -> None:
+    res = call(reg, ctx, "web_search", query="", limit=21)
+    assert res.error is not None and res.error.code == "invalid_args"

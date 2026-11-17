@@ -42,7 +42,7 @@ ErrorCode = Literal[
 ]
 ERROR_CODES: tuple[str, ...] = ErrorCode.__args__  # type: ignore[attr-defined]
 
-DEFAULT_MAX_RESULT_CHARS = 8000  # ASSUMPTION: see docs/decisions.md "Tool layer: registry rules"
+DEFAULT_MAX_RESULT_CHARS = 4000  # ASSUMPTION: see docs/decisions.md "Session 2e: token growth"
 MAX_ERROR_CHARS = 300
 
 UNTRUSTED_NOTICE = (
