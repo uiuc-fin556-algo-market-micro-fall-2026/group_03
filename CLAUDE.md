@@ -103,6 +103,7 @@ Planned layout. The phase in brackets is when each part is first created; don't 
 ```
 harness/
   core/        # [1] core objects (models.py), replay clock (clock.py)
+               # [2] scenario config loader (scenario_config.py), per-run budget meter (budget.py)
   data/        # [1] interfaces.py, canonical schema (schema.py), file-store adapter (filestore.py)
                # [7] recorded-data downloaders write the canonical format; optional live adapter
   llm/         # [1] LLMClient interface, FakeLLM, ClaudeCLIClient, ClaudeAPIClient
@@ -111,7 +112,8 @@ harness/
   tools/       # [2] tool registry, typed tools, per-role permissions, as_of injection, call log
   agents/      # [2] role runner, role definitions; prompts/ holds one .md prompt per role
   quant/       # [2] aggregator; [4] attribution, placebo, Monte Carlo, Bayesian combine; [8] lead-lag
-  runtime/     # [3] event bus, market-move detector, router, orchestrator, directives, budget meter, replay runner
+  runtime/     # [3] event bus, market-move detector, router, orchestrator, directives,
+               #     per-event/day budgets, replay runner
   verify/      # [4] verifier panel gates
   eval/        # [4] scoring vs synthetic truth; [8] resolution scoring
   api/         # [5] FastAPI read + control API, live feed
