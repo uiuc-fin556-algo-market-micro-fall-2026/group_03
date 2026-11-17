@@ -69,6 +69,7 @@ def test_exact_table() -> None:
         },
         "impact_analyst": {
             "analog_search",
+            "event_study",  # phase 4a
             "query_claims",
             "write_claim",
             "fetch_page",

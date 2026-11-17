@@ -13,3 +13,5 @@ research:
   min_target_score: 0.5
   horizon_days: 1
 domain_tags: [test, synthetic]
+analysis:
+  factor_ids: [MKT, SECTOR_ENERGY, SECTOR_UTIL, RATES]

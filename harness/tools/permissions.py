@@ -5,7 +5,8 @@ ASSUMPTION: the impact analyst also holds the price tools, ``fetch_page`` and ``
 (beyond §8), so a price-data reference can be checked and a document quoted. The planner holds
 no write tools: its plan comes back through ``submit_plan`` (validated, stores nothing) and
 runtime code stores it (2c). See docs/decisions.md "Tool layer: permissions".
-Phase 3 adds grant/revoke.
+Phase 3 adds grant/revoke. Phase 4a: the impact analyst gets ``event_study``; ``factor_regression``,
+``placebo_test`` and ``bootstrap_ci`` go to the market attributor in 4b (grantable until then).
 """
 
 from __future__ import annotations
@@ -25,8 +26,12 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "fetch_page",
     "filings_search",
     "voting_record",
-    # analysis (phase 4 adds the rest)
+    # analysis: analog_search (2b); the rest in phase 4a (permissions: below and 4b)
     "analog_search",
+    "factor_regression",
+    "event_study",
+    "placebo_test",
+    "bootstrap_ci",
     # knowledge
     "write_claim",
     "query_claims",
@@ -72,6 +77,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "impact_analyst": frozenset(
         {
             "analog_search",
+            "event_study",  # design §8 (phase 4a)
             "query_claims",
             "write_claim",
             "fetch_page",

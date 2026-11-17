@@ -207,3 +207,47 @@ def test_research_settings_for_token_growth(tmp_path: Path) -> None:
 def test_bad_token_growth_settings_are_rejected(tmp_path: Path, body: str) -> None:
     with pytest.raises(ScenarioConfigError):
         load_scenario(write(tmp_path, MINIMAL + f"research: {body}\n"), created_at=T0)
+
+
+# ------------------------------------------------------------------ analysis settings (phase 4a)
+
+
+def test_analysis_settings_defaults(tmp_path: Path) -> None:
+    from harness.core.scenario_config import AnalysisSettings
+
+    cfg = load_scenario(write(tmp_path, MINIMAL), created_at=T0)
+    assert cfg.analysis == AnalysisSettings()
+    a = cfg.analysis
+    assert a.factor_ids == [] and a.confound_factor_sd == 3.0 and a.placebo_windows == 200
+    assert a.bootstrap_draws == 1000 and a.event_estimation_bars == 70
+    assert a.event_window_bars == 3 and a.hac_lags is None
+
+
+def test_analysis_settings_from_file(tmp_path: Path) -> None:
+    body = "analysis:\n  factor_ids: [MKT, RATES]\n  confound_factor_sd: 4.0\n  hac_lags: 2\n"
+    cfg = load_scenario(write(tmp_path, MINIMAL + body), created_at=T0)
+    assert cfg.analysis.factor_ids == ["MKT", "RATES"]
+    assert cfg.analysis.confound_factor_sd == 4.0 and cfg.analysis.hac_lags == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["{surprise: 1}", "{confound_factor_sd: 0}", "{placebo_windows: 5}", "{factor_ids: ['']}"],
+)
+def test_bad_analysis_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    with pytest.raises(ScenarioConfigError):
+        load_scenario(write(tmp_path, MINIMAL + f"analysis: {body}\n"), created_at=T0)
+
+
+def test_committed_scenarios_name_their_factor_controls() -> None:
+    for path in (SYNTHETIC, DISCOVERY):
+        cfg = load_scenario(path, created_at=T0)
+        assert cfg.analysis.factor_ids, path
+    fixtures = REPO_ROOT / "tests" / "fixtures" / "scenarios"
+    for path in sorted(fixtures.glob("*.yaml")):
+        assert load_scenario(path, created_at=T0).analysis.factor_ids == [
+            "MKT",
+            "SECTOR_ENERGY",
+            "SECTOR_UTIL",
+            "RATES",
+        ], path

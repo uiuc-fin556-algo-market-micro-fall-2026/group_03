@@ -46,3 +46,13 @@ research:
     reporter: 0.05
 
 domain_tags: [us_politics, midterms_2026, synthetic, discovery]
+
+# Analysis tools (phase 4a; placeholders, docs/decisions.md "Analysis tools").
+analysis:
+  factor_ids: [MKT, SECTOR_ENERGY, SECTOR_DEFENSE, SECTOR_UTIL, RATES, VOL]  # factor controls
+  confound_factor_sd: 3.0     # a driver move with a factor return beyond this many robust sds is confounded
+  placebo_windows: 200        # random windows per placebo test
+  bootstrap_draws: 1000       # block-bootstrap draws
+  event_estimation_bars: 70   # bars before an event used to fit the factor model (~10 trading days)
+  event_window_bars: 3        # bars in an event window
+  # hac_lags: 4               # Newey-West lags; unset = the rule floor(4 (n/100)^(2/9))

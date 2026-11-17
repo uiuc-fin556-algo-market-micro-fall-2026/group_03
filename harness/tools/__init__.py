@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from harness.tools import control, knowledge, market, planning, reporting, research, target
+from harness.tools import (
+    analysis,
+    control,
+    knowledge,
+    market,
+    planning,
+    reporting,
+    research,
+    target,
+)
 from harness.tools.context import ToolContext
 from harness.tools.permissions import ROLE_PERMISSIONS
 from harness.tools.registry import DEFAULT_MAX_RESULT_CHARS, Registry, Tool, ToolResult
@@ -17,6 +26,7 @@ ALL_TOOLS: tuple[Tool, ...] = (
     *planning.TOOLS,
     *reporting.TOOLS,
     *control.TOOLS,
+    *analysis.TOOLS,  # phase 4a
 )
 
 

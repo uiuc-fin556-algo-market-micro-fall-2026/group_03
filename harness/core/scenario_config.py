@@ -9,6 +9,7 @@ File layout (unknown keys are rejected)::
     targets: [TICKER, ...]     # may be empty: target discovery
     trigger_rules: {...}       # optional, TriggerRules fields; durations as ISO 8601 ("PT1H")
     budget: {...}              # optional, Budget fields
+    analysis: {...}            # optional, AnalysisSettings fields (phase 4)
     domain_tags: [...]         # optional
     research: {...}            # optional, ResearchSettings fields (how a research pass runs)
 
@@ -22,7 +23,7 @@ Domain words belong in the YAML files, never in this module.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -102,6 +103,25 @@ class ResearchSettings(BaseModel):
     role_token_shares: RoleTokenShares = Field(default_factory=RoleTokenShares)
 
 
+class AnalysisSettings(BaseModel):
+    """Settings of the analysis tools (phase 4a). Not part of the ``Scenario`` object.
+
+    ASSUMPTION: defaults are placeholders; see docs/decisions.md "Analysis tools". ``factor_ids``
+    name the dataset's factor series used as controls (none: the regression tools refuse).
+    ``hac_lags`` None means the Newey-West rule.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    factor_ids: list[NonBlankStr] = Field(default_factory=list)
+    confound_factor_sd: float = Field(default=3.0, gt=0.0)
+    placebo_windows: int = Field(default=200, ge=10)
+    bootstrap_draws: int = Field(default=1000, ge=100)
+    event_estimation_bars: int = Field(default=70, ge=10)
+    event_window_bars: int = Field(default=3, ge=1)
+    hac_lags: int | None = Field(default=None, ge=0)
+
+
 class _ScenarioFile(BaseModel):
     """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
 
@@ -116,6 +136,7 @@ class _ScenarioFile(BaseModel):
     budget: Budget = Field(default_factory=Budget)
     domain_tags: list[NonBlankStr] = Field(default_factory=list)
     research: ResearchSettings = Field(default_factory=ResearchSettings)
+    analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
 
     @model_validator(mode="after")
     def _no_duplicates(self) -> Self:
@@ -135,6 +156,7 @@ class ScenarioConfig:
     research: ResearchSettings
     source_path: Path
     config_hash: str  # sha256 hex of the file bytes, for the runs table
+    analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
 
 
 def driver_market_id(contract_id: str) -> str:
@@ -231,6 +253,7 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         driver_contract_ids=tuple(spec.drivers),
         target_tickers=tuple(spec.targets),
         research=spec.research,
+        analysis=spec.analysis,
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )

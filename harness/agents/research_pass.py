@@ -101,6 +101,7 @@ def run_research_pass(
             store=store,
             budget=budget,
             clock=clock,
+            analysis=cfg.analysis,
         )
 
     s = set_up(cfg, data=data, store=store.objects, as_of=as_of)

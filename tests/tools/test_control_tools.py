@@ -69,9 +69,15 @@ def test_tool_texts_are_generic() -> None:
 
 
 def test_tools_held_by_no_role() -> None:
-    """Registered but unassigned in phase 2 (the approved table gives it to no role)."""
+    """Registered but unassigned (phase 2: get_market_history; phase 4a: the attributor's tools,
+    assigned in 4b and grantable until then)."""
     held = set().union(*ROLE_PERMISSIONS.values())
-    assert set(PHASE_2_TOOLS) - held == {"get_market_history"}
+    assert set(PHASE_2_TOOLS) - held == {
+        "get_market_history",
+        "factor_regression",
+        "placebo_test",
+        "bootstrap_ci",
+    }
 
 
 def test_forbidden_tool_on_the_default_registry_is_denied_and_logged(

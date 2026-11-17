@@ -270,6 +270,12 @@ How a run spends its budget is set in the scenario's `research:` section: `role_
 role always gets some budget), and `keep_recent_results` sets how many recent tool results each role sees in full
 (older ones are shortened). The scenario YAML files in `scenarios/` explain each setting in a comment.
 
+The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
+`analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse
+to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,
+`event_estimation_bars`, `event_window_bars`, `hac_lags`) have defaults. Their outputs label units: a probability
+change `dp` is in probability (1.00 = 100 points) and `beta` is the return per 1.00 change in probability.
+
 ### A replay through the event loop (phase 3)
 
 ```

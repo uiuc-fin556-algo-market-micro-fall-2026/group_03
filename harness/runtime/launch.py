@@ -62,6 +62,7 @@ class RoleLauncher:
             store=self._store,
             budget=self._budget,
             clock=ReplayClock(start=as_of, end=as_of),
+            analysis=self._cfg.analysis,
         )
         registry = self._registry.with_permissions(inst.role, inst.tools)
         if self.setup is None:
