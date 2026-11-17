@@ -22,6 +22,7 @@ from harness.core.models import (
     ImpactEstimate,
     ImpactTarget,
     Outcome,
+    PriceRef,
     Resolution,
     Scenario,
     Stance,
@@ -522,6 +523,34 @@ def test_null_estimate_json_has_no_zero() -> None:
     null = make_estimate(status="no_detectable_effect", mean=None, sd=None)
     dumped = null.model_dump()
     assert dumped["mean"] is None and dumped["sd"] is None
+
+
+def test_claim_and_estimate_created_by_optional() -> None:
+    assert make_claim().created_by is None
+    assert make_claim(created_by="stance_researcher#1").created_by == "stance_researcher#1"
+    assert make_estimate(created_by="impact_analyst#2").created_by == "impact_analyst#2"
+    with pytest.raises(ValidationError):
+        make_claim(created_by="  ")
+
+
+def test_estimate_price_refs_and_rationale() -> None:
+    ref = PriceRef(ticker="AAA", start=T0, end=T1)
+    est = make_estimate(claim_ids=[], price_refs=[ref], rationale="the price moved with the driver")
+    assert est.price_refs == [ref]
+    assert est.rationale == "the price moved with the driver"
+    assert make_estimate().price_refs == [] and make_estimate().rationale is None
+    null = make_estimate(status="no_detectable_effect", mean=None, sd=None, rationale="no evidence")
+    assert null.rationale == "no evidence"
+
+
+def test_price_ref_window_rules() -> None:
+    with pytest.raises(ValidationError, match="start"):
+        PriceRef(ticker="AAA", start=T1, end=T0)
+    with pytest.raises(ValidationError):
+        PriceRef(ticker="AAA", start=NAIVE, end=T1)
+    with pytest.raises(ValidationError):
+        PriceRef(ticker=" ", start=T0, end=T1)
+    assert PriceRef(ticker="AAA", start=T0, end=T0).start == T0
 
 
 # ------------------------------------------------------------------ Forecast

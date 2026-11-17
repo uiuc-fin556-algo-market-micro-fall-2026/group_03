@@ -136,3 +136,15 @@ def test_concurrent_puts_of_the_same_version_admit_exactly_one(run_store: RunSto
         results = list(pool.map(attempt, range(32)))
     assert results.count(True) == 1
     assert [o.version for o in store.history("est_a")] == [1, 2]
+
+
+def test_query_by_created_by(run_store: RunStore) -> None:
+    from harness.core.models import Claim
+
+    store = run_store.objects
+    for obj in sample_objects():
+        store.put(obj)
+    store.put(make_estimate())
+    assert [e.id for e in store.query(ImpactEstimate, created_by="impact_analyst#2")] == ["est_a"]
+    assert [c.id for c in store.query(Claim, created_by="stance_researcher#1")] == ["clm_a"]
+    assert store.query(Claim, created_by=None) == []

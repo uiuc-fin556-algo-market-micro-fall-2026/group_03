@@ -156,6 +156,20 @@ class Resolution(_Frozen):
     resolved_at: UtcDatetime
 
 
+class PriceRef(_Frozen):
+    """A price series window an estimate relies on: one ticker, ``start`` to ``end`` inclusive."""
+
+    ticker: NonBlankStr
+    start: UtcDatetime
+    end: UtcDatetime
+
+    @model_validator(mode="after")
+    def _start_not_after_end(self) -> Self:
+        if self.start > self.end:
+            raise ValueError("start must not be after end")
+        return self
+
+
 class Stance(_Frozen):
     """One position an actor holds on a topic, backed by claims."""
 
@@ -238,6 +252,8 @@ class Claim(VersionedModel):
     published_at: UtcDatetime
     confidence: Unit
     about: list[str] = Field(default_factory=list)
+    # The agent instance that wrote it (e.g. "stance_researcher#1"); None if no agent did.
+    created_by: NonBlankStr | None = None
 
     @model_validator(mode="after")
     def _published_not_after_retrieved(self) -> Self:
@@ -267,7 +283,10 @@ class ImpactEstimate(VersionedModel):
     sd: float | None = Field(default=None, gt=0.0)
     horizon: timedelta
     claim_ids: list[str] = Field(default_factory=list)
+    price_refs: list[PriceRef] = Field(default_factory=list)
     method: NonBlankStr
+    rationale: str | None = None  # why: the reason for a null, or the analyst's note
+    created_by: NonBlankStr | None = None
 
     @field_validator("horizon")
     @classmethod

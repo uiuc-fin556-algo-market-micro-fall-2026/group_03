@@ -13,6 +13,7 @@ from harness.core.models import (
     ImpactEstimate,
     ImpactTarget,
     Outcome,
+    PriceRef,
     Resolution,
     Scenario,
     Stance,
@@ -75,6 +76,7 @@ def sample_objects() -> list[VersionedModel]:
             published_at=T0 - timedelta(days=1),
             confidence=0.8,
             about=["act_a"],
+            created_by="stance_researcher#1",
         ),
         ImpactEstimate(
             id="est_null",
@@ -84,6 +86,8 @@ def sample_objects() -> list[VersionedModel]:
             status="no_detectable_effect",
             horizon=timedelta(days=1),
             method="analyst",
+            created_by="impact_analyst#1",
+            rationale="no source links the outcome to the target",
         ),
         Forecast(
             id="fct_a",
@@ -115,7 +119,9 @@ def make_estimate(version: int = 1, created_at: datetime = T0, **kw: object) -> 
         sd=0.02,
         horizon=timedelta(days=1),
         claim_ids=["clm_a"],
+        price_refs=[PriceRef(ticker="AAA", start=T0, end=T1)],
         method="analyst",
+        created_by="impact_analyst#2",
     )
     return ImpactEstimate.model_validate(base | kw)
 
@@ -124,6 +130,7 @@ def sample_tool_call(**kw: object) -> ToolCallRecord:
     base: dict[str, object] = dict(
         run_id="run_1",
         role="stance_researcher",
+        agent_id="stance_researcher#1",
         tool="news_feed_query",
         args={"query": "t1", "limit": 5},
         result_summary="3 documents",

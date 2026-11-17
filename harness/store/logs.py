@@ -61,10 +61,12 @@ class ToolCallRecord(_CallRecord):
     # ASSUMPTION: log rows get random ids; they are records, not versioned core objects.
     id: str = Field(default_factory=lambda: f"tcl_{uuid4().hex}")
 
+    agent_id: NonBlankStr | None = None  # the role instance, e.g. "impact_analyst#2"
     tool: NonBlankStr
     args: dict[str, Any] = Field(default_factory=dict)
     result_summary: str
-    as_of: UtcDatetime
+    as_of: UtcDatetime  # the as_of the tool ran with
+    as_of_requested: UtcDatetime | None = None  # set when the agent asked for a later one (clipped)
 
 
 class LLMCallRecord(_CallRecord):
@@ -136,11 +138,12 @@ class CallLog:
         *,
         run_id: str | None = None,
         role: str | None = None,
+        agent_id: str | None = None,
         tool: str | None = None,
         ok: bool | None = None,
     ) -> list[ToolCallRecord]:
         """Logged tool calls matching every given filter, in insertion order."""
-        filters = {"run_id": run_id, "role": role, "tool": tool, "ok": ok}
+        filters = {"run_id": run_id, "role": role, "agent_id": agent_id, "tool": tool, "ok": ok}
         return [ToolCallRecord.model_validate_json(b) for b in self._read("tool_calls", filters)]
 
     def llm_calls(

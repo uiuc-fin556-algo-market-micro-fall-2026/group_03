@@ -80,7 +80,11 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
         "impact_targets",
         {"target_id": _field("target_id"), "ticker": _field("ticker")},
     ),
-    TableSpec(Claim, "claims", {"source_id": _field("source_id")}),
+    TableSpec(
+        Claim,
+        "claims",
+        {"source_id": _field("source_id"), "created_by": _field("created_by")},
+    ),
     TableSpec(
         ImpactEstimate,
         "impact_estimates",
@@ -88,6 +92,7 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
             "outcome_id": _field("outcome_id"),
             "target_id": _field("target_id"),
             "status": _field("status"),
+            "created_by": _field("created_by"),
         },
     ),
     TableSpec(
@@ -110,9 +115,10 @@ OBJECT_TABLES: tuple[str, ...] = tuple(s.table for s in OBJECT_SPECS)
 # ``seq`` is the insertion order, assigned inside the write transaction (ties on created_at are
 # common under a replay clock). Record ids are random; log rows are not core objects.
 LOG_COLUMNS: dict[str, tuple[str, ...]] = {
-    "tool_calls": ("run_id", "created_at", "role", "tool", "ok"),
+    "tool_calls": ("run_id", "created_at", "role", "agent_id", "tool", "ok"),
     "llm_calls": ("run_id", "created_at", "role", "backend", "ok"),
 }
+NULLABLE = frozenset({"agent_id"})
 LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs")
 ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
@@ -167,7 +173,10 @@ BEGIN SELECT RAISE(ABORT, 'append-only table {table}: rows cannot be deleted'); 
 def _log_ddl() -> list[str]:
     stmts: list[str] = []
     for table, cols in LOG_COLUMNS.items():
-        col_ddl = "".join(f",\n    {c} {'INTEGER' if c == 'ok' else 'TEXT'} NOT NULL" for c in cols)
+        col_ddl = "".join(
+            f",\n    {c} {'INTEGER' if c == 'ok' else 'TEXT'}{'' if c in NULLABLE else ' NOT NULL'}"
+            for c in cols
+        )
         stmts.append(
             f"""CREATE TABLE IF NOT EXISTS {table} (
     id TEXT PRIMARY KEY,

@@ -91,3 +91,15 @@ def test_log_records_are_not_core_objects(run_store: RunStore) -> None:
     """Logs go through ``logs``; ``objects.put`` refuses them."""
     with pytest.raises(StoreError):
         run_store.objects.put(sample_tool_call())  # type: ignore[arg-type]
+
+
+def test_tool_call_agent_id_and_requested_as_of(run_store: RunStore) -> None:
+    from store_samples import T0, T1
+
+    plain = sample_tool_call()
+    assert plain.agent_id == "stance_researcher#1" and plain.as_of_requested is None
+    clipped = sample_tool_call(as_of=T0, as_of_requested=T1)
+    run_store.logs.log_tool_call(clipped)
+    assert run_store.logs.tool_calls(agent_id="stance_researcher#1") == [clipped]
+    assert run_store.logs.tool_calls(agent_id="other#1") == []
+    assert sample_tool_call(agent_id=None).agent_id is None
