@@ -248,6 +248,22 @@ generator or `harness/synthetic/configs.py` on purpose, `make test` tells you th
 and commit it with your change. Each dataset has a `truth/` folder with the planted answers: only the generator,
 scoring code and tests may read it (CLAUDE.md rule 3), so never point anything else at it.
 
+### A static research run (phase 2)
+
+```
+make run-static SCENARIO=scenarios/midterms_2026_synthetic.yaml AS_OF=2026-10-15T00:00:00Z MAX_LLM_CALLS=60
+```
+
+runs one research pass (planner, stance researchers, impact analysts, reporter) on the scenario's dataset at
+`AS_OF`, and writes `runs/<run_id>/report.md`, `report.json` and `store.sqlite` (all git-ignored). Run
+`make synth` first. It uses real LLM calls on your subscription through the `claude` CLI (or the backend set by
+`HARNESS_LLM_BACKEND`), at most `HARNESS_LLM_MAX_CONCURRENCY` at once. `MAX_LLM_CALLS` is optional and caps this
+one run below the scenario's `max_llm_calls_per_run`; keep it small while trying things out.
+**You should see** three lines: `run id: run_…`, `budget: N LLM calls of M, tokens …` and `report: runs/…/report.md`,
+then `report check: ok`. If the check fails, the problems are listed, both report files are still written, and the
+command exits with status 1. To try the plumbing without any LLM call, put `HARNESS_LLM_BACKEND=fake` in front:
+every role then stops at once and the report shows everything as pending.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---

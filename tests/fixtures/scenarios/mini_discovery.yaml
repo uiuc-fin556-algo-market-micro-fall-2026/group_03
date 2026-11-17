@@ -1,0 +1,15 @@
+# Test scenario on the committed mini fixture (synthetic): target discovery (no targets).
+id: scn_mini_discovery
+question: Which companies would the three synthetic driver outcomes affect, and how?
+dataset: tests/fixtures/mini_dataset
+drivers: [HOUSE_D, SENATE_D, GOV_XX]
+targets: []
+budget:
+  max_llm_calls_per_run: 100
+  max_tokens_per_run: 500000
+  max_steps_per_role: 8
+research:
+  analyst_group_size: 4
+  min_target_score: 0.5
+  horizon_days: 1
+domain_tags: [test, synthetic, discovery]

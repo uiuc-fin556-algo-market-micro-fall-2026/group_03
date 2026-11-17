@@ -1,0 +1,15 @@
+# Test scenario on the committed mini fixture (synthetic). Run from the repo root.
+id: scn_mini_synthetic
+question: How would the three synthetic driver outcomes affect these companies?
+dataset: tests/fixtures/mini_dataset
+drivers: [HOUSE_D, SENATE_D, GOV_XX]
+targets: [SYN_ENRG, SYN_XXUT, SYN_NUL1, SYN_WEAK]
+budget:
+  max_llm_calls_per_run: 100
+  max_tokens_per_run: 500000
+  max_steps_per_role: 8
+research:
+  analyst_group_size: 4
+  min_target_score: 0.5
+  horizon_days: 1
+domain_tags: [test, synthetic]

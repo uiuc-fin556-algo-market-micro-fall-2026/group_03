@@ -1,0 +1,24 @@
+# Overrides mini_synthetic.yaml for stance_researcher#1: a later as_of (clipped), a quote that
+# is not in the document (rejected), a future document (not found), and a tool the role does
+# not hold (refused by the client). The role then does its job and the run finishes.
+
+stance_researcher#1:
+  - - web_search: {query: federal land, as_of: "2026-11-05T00:00:00Z"}
+    - write_claim:
+        source_id: doc_0004
+        quoted_span: they will close every acre of federal land
+        text: A claim whose quote is not in the document.
+        confidence: 0.9
+        about: [act_ACT_SENATE_R]
+    - fetch_page: {doc_id: doc_0008}
+  - - propose_estimate: {outcome_id: out_SENATE_D_yes}
+  - - write_claim:
+        source_id: doc_0004
+        quoted_span: they will open more federal land to oil and gas drilling
+        text: The actor plans to open more federal land to drilling if its side wins.
+        confidence: 0.8
+        about: [act_ACT_SENATE_R]
+  - - update_actor_profile:
+        actor_id: act_ACT_SENATE_R
+        stances:
+          - {topic: federal land drilling, position: opens more land, claim_ids: [clm_stance_researcher-1_001], confidence: 0.8}

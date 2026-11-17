@@ -24,7 +24,7 @@ from harness.agents.roles import analyst_groups, run_impact_analyst, run_stance_
 from harness.agents.runner import RoleResult
 from harness.agents.setup import SetupResult, set_up
 from harness.core.budget import BudgetMeter, BudgetUsage
-from harness.core.clock import ReplayClock
+from harness.core.clock import Clock, ReplayClock
 from harness.core.models import ImpactEstimate, ImpactTarget, Outcome
 from harness.core.scenario_config import ScenarioConfig
 from harness.core.timeutils import ensure_utc
@@ -66,13 +66,18 @@ def run_research_pass(
     as_of: datetime,
     max_concurrency: int = 2,
     registry: Registry | None = None,
+    budget: BudgetMeter | None = None,
+    clock: Clock | None = None,
 ) -> PassResult:
+    """Run the pass. ``budget`` and ``clock`` may be shared with later steps of the run."""
     if max_concurrency < 1:
         raise ValueError("max_concurrency must be at least 1")
     as_of = ensure_utc(as_of)
     registry = registry or default_registry()
-    clock = ReplayClock(start=as_of, end=as_of)  # fixed: a static pass has one moment
-    budget = BudgetMeter(cfg.scenario.budget)
+    clock = clock or ReplayClock(start=as_of, end=as_of)  # fixed: a static pass has one moment
+    if clock.now() != as_of:
+        raise ValueError("the clock must stand at as_of (ctx.as_of == clock.now())")
+    budget = budget or BudgetMeter(cfg.scenario.budget)
 
     def ctx(agent_id: str) -> ToolContext:
         return ToolContext(

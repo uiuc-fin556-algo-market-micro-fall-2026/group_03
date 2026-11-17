@@ -1,0 +1,91 @@
+# FakeLLM script for tests/agents/test_static_run.py on scenarios/mini_synthetic.yaml at
+# as_of 2026-11-03T12:00:00Z. Per agent id: a list of turns; each turn is a list of tool calls
+# written as {tool_name: arguments}. When an agent's turns run out it calls declare_done.
+# The pseudo-tool `null_rest: {reason}` expands to declare_no_effect for every target of the
+# analyst's group that the turn has not already addressed (outcome and targets are read from
+# the analyst's own prompt). Analysts: #1 HOUSE yes, #2 HOUSE no, #3 SENATE yes, #4 SENATE no,
+# #5 GOV yes, #6 GOV no; one group of four targets each.
+
+planner#1:
+  - - company_lookup: {query: Sen., kind: actor}
+  - - submit_plan:
+        actors:
+          - {entity_id: ACT_SENATE_R, why: states a plan for federal land}
+          - {entity_id: ACT_SENATE_D, why: states a plan for drilling permits}
+        tasks:
+          - {actor_id: ACT_SENATE_R, question: "What does the actor plan for drilling on federal land?"}
+          - {actor_id: ACT_SENATE_D, question: "What does the actor plan for drilling permits?"}
+        joint_outcomes:
+          - components: {HOUSE_D: true, SENATE_D: true}
+            why: both chambers together
+  - - declare_done: {summary: two actors to profile}
+
+stance_researcher#1:
+  - - news_feed_query: {query: "", actor_id: ACT_SENATE_R}
+  - - fetch_page: {doc_id: doc_0004}
+  - - write_claim:
+        source_id: doc_0004
+        quoted_span: they will open more federal land to oil and gas drilling
+        text: The actor plans to open more federal land to drilling if its side wins.
+        confidence: 0.8
+        about: [act_ACT_SENATE_R]
+  - - update_actor_profile:
+        actor_id: act_ACT_SENATE_R
+        stances:
+          - {topic: federal land drilling, position: opens more land, claim_ids: [clm_stance_researcher-1_001], confidence: 0.8}
+
+stance_researcher#2:
+  - - news_feed_query: {query: "", actor_id: ACT_SENATE_D}
+  - - write_claim:
+        source_id: doc_0005
+        quoted_span: they will tighten drilling permits on federal land
+        text: The actor plans to tighten drilling permits if its side wins.
+        confidence: 0.8
+        about: [act_ACT_SENATE_D]
+  - - update_actor_profile:
+        actor_id: act_ACT_SENATE_D
+        stances:
+          - {topic: federal land drilling, position: tightens permits, claim_ids: [clm_stance_researcher-2_001], confidence: 0.8}
+
+impact_analyst#1:
+  - - null_rest: {reason: no sourced mechanism links this outcome to the target}
+impact_analyst#2:
+  - - null_rest: {reason: no sourced mechanism links this outcome to the target}
+impact_analyst#3:
+  - - read_sibling_trail: {}
+  - - propose_estimate:
+        outcome_id: out_SENATE_D_yes
+        target_id: tgt_SYN_ENRG
+        status: estimated
+        mean: -0.05
+        sd: 0.03
+        horizon_days: 1
+        claim_ids: [clm_stance_researcher-2_001]
+        method: stated policy mechanism
+        rationale: tighter permits on federal land cut the company's output
+    - null_rest: {reason: no sourced mechanism links this outcome to the target}
+impact_analyst#4:
+  - - propose_estimate:
+        outcome_id: out_SENATE_D_no
+        target_id: tgt_SYN_ENRG
+        status: estimated
+        mean: 0.03
+        sd: 0.03
+        horizon_days: 1
+        claim_ids: [clm_stance_researcher-1_001]
+        method: stated policy mechanism
+        rationale: more federal land open to drilling raises the company's output
+    - null_rest: {reason: no sourced mechanism links this outcome to the target}
+impact_analyst#5:
+  - - null_rest: {reason: no sourced mechanism links this outcome to the target}
+impact_analyst#6:
+  - - null_rest: {reason: no sourced mechanism links this outcome to the target}
+
+reporter#1:
+  - - submit_report:
+        summary: >-
+          Only tgt_SYN_ENRG shows a detectable effect, with an expected change of -0.006 [^f1].
+          The other targets show no detectable effect under any outcome.
+        reading: >-
+          The estimate rests on two direct statements of intent, one per side [^c9] [^c13].
+          No price reaction was used, and both claims come from single documents.

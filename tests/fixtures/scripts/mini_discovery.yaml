@@ -1,0 +1,26 @@
+# Overrides mini_synthetic.yaml for scenarios/mini_discovery.yaml: the planner proposes four
+# targets; SYN_NUL1 (score 0.2) and SYN_GONE (no price data) are dropped; SYN_ENRG and SYN_XXUT
+# are kept. Analyst #3 (SENATE yes) finds an effect on SYN_ENRG.
+
+planner#1:
+  - - submit_plan:
+        actors:
+          - {entity_id: ACT_SENATE_R, why: states a plan for federal land}
+          - {entity_id: ACT_SENATE_D, why: states a plan for drilling permits}
+        tasks:
+          - {actor_id: ACT_SENATE_R, question: "What does the actor plan for drilling on federal land?"}
+          - {actor_id: ACT_SENATE_D, question: "What does the actor plan for drilling permits?"}
+        proposed_targets:
+          - {ticker: SYN_ENRG, mechanism: drilling rules on federal land, score: 0.9}
+          - {ticker: SYN_XXUT, mechanism: state rate decisions, score: 0.6}
+          - {ticker: SYN_NUL1, mechanism: vague consumer link, score: 0.2}
+          - {ticker: SYN_GONE, mechanism: not in the data, score: 0.8}
+  - - declare_done: {summary: planned with four proposed targets}
+
+impact_analyst#4:
+  - - null_rest: {reason: no sourced mechanism links this outcome to the target}
+
+reporter#1:
+  - - submit_report:
+        summary: Of the kept targets, only tgt_SYN_ENRG shows a detectable effect [^f1].
+        reading: The estimate rests on one direct statement of intent [^c5].
