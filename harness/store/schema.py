@@ -132,6 +132,8 @@ DIRECTIVE_COLUMNS: tuple[str, ...] = (
     "instance_id",
 )
 ESCALATION_COLUMNS: tuple[str, ...] = ("run_id", "created_at", "event_id", "status")
+# Forecast changelog (phase-3.md §3d): one entry per event that wrote forecast versions.
+CHANGELOG_COLUMNS: tuple[str, ...] = ("run_id", "created_at", "event_id", "material")
 LOG_TABLES: tuple[str, ...] = (
     "tool_calls",
     "llm_calls",
@@ -139,6 +141,7 @@ LOG_TABLES: tuple[str, ...] = (
     "event_routes",
     "directives",
     "escalations",
+    "changelog",
 )
 ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
@@ -241,9 +244,20 @@ def _log_ddl() -> list[str]:
     body TEXT NOT NULL
 )"""
     )
+    stmts.append(
+        """CREATE TABLE IF NOT EXISTS changelog (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE,
+    run_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    material INTEGER NOT NULL,
+    body TEXT NOT NULL
+)"""
+    )
     stmts += [
         f"CREATE INDEX IF NOT EXISTS {t}_{c} ON {t} ({c})"
-        for t in ("directives", "escalations")
+        for t in ("directives", "escalations", "changelog")
         for c in ("run_id", "event_id")
     ]
     return stmts

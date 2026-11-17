@@ -8,6 +8,7 @@ Tables (phase-2.md §2a):
 - ``event_routes``: what the event router decided for each event (phase-3.md §3b)
 - ``directives``: every orchestrator directive, executed or rejected (phase-3.md §3c)
 - ``escalations``: items for human review (phase-3.md §3c; shown in phase 5)
+- ``changelog``: one entry per event that wrote forecast versions (phase-3.md §3d)
 
 Each record also carries ``run_id`` and ``created_at`` (from the run's clock). Prompts and
 replies are not stored here. The store records what it is given; computing the git commit or
@@ -26,6 +27,7 @@ from harness.core.models import NonBlankStr
 from harness.core.timeutils import UtcDatetime
 from harness.store.objects import StoreError
 from harness.store.schema import (
+    CHANGELOG_COLUMNS,
     DIRECTIVE_COLUMNS,
     ESCALATION_COLUMNS,
     LOG_COLUMNS,
@@ -186,6 +188,49 @@ class EscalationRecord(_Record):
     created_at: UtcDatetime
 
 
+class TargetChange(_Record):
+    """One target's new forecast version within a changelog entry."""
+
+    target_id: NonBlankStr
+    forecast_id: NonBlankStr
+    from_version: Annotated[int, Field(ge=1)] | None
+    to_version: Annotated[int, Field(ge=1)]
+    kind: Literal["initial", "material", "minor"]
+    reasons: list[str] = Field(default_factory=list)
+    old: dict[str, Any] | None = None  # status and numbers of the previous version
+    new: dict[str, Any]
+
+
+class ChangelogRecord(_Record):
+    """What changed in the forecasts after one event, and why.
+
+    ``what_changed`` is always written by code (every number); ``why`` is written by the reporter
+    for a material change caused by research, else by code (``written_by``). ``links`` point to
+    the event, the executed directives (``"<round>.<index>"``), the new input estimates, their
+    claims and the forecast versions. Entries are never revised, so they carry no version.
+    """
+
+    id: Annotated[str, Field(pattern=r"^chg_\S+$")]
+    run_id: NonBlankStr
+    scenario_id: NonBlankStr
+    event_id: EventId
+    trigger: dict[str, Any]
+    changes: list[TargetChange] = Field(min_length=1)
+    unchanged: list[str] = Field(default_factory=list)  # targets re-aggregated with no change
+    material: bool
+    what_changed: NonBlankStr
+    why: NonBlankStr
+    written_by: NonBlankStr
+    links: dict[str, list[str]] = Field(default_factory=dict)
+    created_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _material_matches(self) -> Self:
+        if self.material != any(c.kind == "material" for c in self.changes):
+            raise ValueError("material must be true exactly when a change is material")
+        return self
+
+
 class CallLog:
     """Write and read the call logs of one store file. Append-only: no update, no delete."""
 
@@ -299,6 +344,35 @@ class CallLog:
     def log_escalation(self, rec: EscalationRecord) -> None:
         """Write an escalation. Ids are unique; a second one with the same id raises."""
         self._append_seq("escalations", ESCALATION_COLUMNS, rec, row_id=rec.id)
+
+    def log_changelog(self, rec: ChangelogRecord) -> None:
+        """Write a changelog entry. Ids are unique; a second one with the same id raises."""
+        dumped = rec.model_dump()
+        values = [
+            ts(dumped[c]) if c == "created_at" else int(dumped[c]) if c == "material" else dumped[c]
+            for c in CHANGELOG_COLUMNS
+        ]
+        names = ", ".join(("id", "seq", *CHANGELOG_COLUMNS, "body"))
+        marks = ", ".join("?" for _ in range(len(CHANGELOG_COLUMNS) + 3))
+        with self._db.write() as conn:
+            seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM changelog").fetchone()[0]
+            try:
+                conn.execute(
+                    f"INSERT INTO changelog ({names}) VALUES ({marks})",
+                    (rec.id, seq, *values, rec.model_dump_json()),
+                )
+            except sqlite3.IntegrityError:
+                raise StoreError(f"changelog: id {rec.id} already logged") from None
+
+    def changelog(
+        self,
+        *,
+        run_id: str | None = None,
+        event_id: str | None = None,
+        material: bool | None = None,
+    ) -> list[ChangelogRecord]:
+        filters = {"run_id": run_id, "event_id": event_id, "material": material}
+        return [ChangelogRecord.model_validate_json(b) for b in self._read("changelog", filters)]
 
     def escalations(
         self, *, run_id: str | None = None, event_id: str | None = None

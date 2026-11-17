@@ -20,11 +20,13 @@ from harness.core.models import (
     VersionedModel,
 )
 from harness.store import (
+    ChangelogRecord,
     DirectiveRecord,
     EscalationRecord,
     LLMCallRecord,
     RouteRecord,
     RunRecord,
+    TargetChange,
     ToolCallRecord,
 )
 
@@ -218,3 +220,32 @@ def sample_escalation(**kw: object) -> EscalationRecord:
         created_at=T0,
     )
     return EscalationRecord.model_validate(base | kw)
+
+
+def sample_changelog(**kw: object) -> ChangelogRecord:
+    base: dict[str, object] = dict(
+        id="chg_evt_market_move_c1_x",
+        run_id="run_1",
+        scenario_id=SCENARIO_ID,
+        event_id="evt_market_move_c1_x",
+        trigger={"kind": "market_move", "summary": "c1 moved 6 pts"},
+        changes=[
+            TargetChange(
+                target_id="tgt_a",
+                forecast_id="fct_tgt_a",
+                from_version=1,
+                to_version=2,
+                kind="material",
+                reasons=["mean moved 0.80 sd (threshold 0.5)"],
+                old={"status": "estimated", "mean": 0.01},
+                new={"status": "estimated", "mean": 0.02},
+            )
+        ],
+        material=True,
+        what_changed="tgt_a: mean 0.0100 -> 0.0200",
+        why="p(c1) moved; the estimates did not change.",
+        written_by="code",
+        links={"events": ["evt_market_move_c1_x"]},
+        created_at=T0,
+    )
+    return ChangelogRecord.model_validate(base | kw)

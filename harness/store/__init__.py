@@ -11,11 +11,13 @@ from typing import Self
 
 from harness.store.logs import (
     CallLog,
+    ChangelogRecord,
     DirectiveRecord,
     EscalationRecord,
     LLMCallRecord,
     RouteRecord,
     RunRecord,
+    TargetChange,
     ToolCallRecord,
 )
 from harness.store.objects import ObjectStore, StoreError, StoreView, VersionConflictError
@@ -23,6 +25,8 @@ from harness.store.schema import Database
 
 __all__ = [
     "CallLog",
+    "ChangelogRecord",
+    "TargetChange",
     "DirectiveRecord",
     "EscalationRecord",
     "LLMCallRecord",

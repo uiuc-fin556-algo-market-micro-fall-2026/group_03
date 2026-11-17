@@ -228,3 +228,39 @@ def test_escalations_round_trip_and_unique(run_store: RunStore) -> None:
         sample_escalation(id="bad_id")
     with pytest.raises(ValidationError, match="reason"):
         sample_escalation(reason="  ")
+
+
+# ------------------------------------------------------------------ changelog (3d)
+
+
+def test_changelog_round_trip_and_unique(run_store: RunStore) -> None:
+    from store_samples import sample_changelog
+
+    logs = run_store.logs
+    a = sample_changelog()
+    b = sample_changelog(
+        id="chg_evt_heartbeat_x",
+        event_id="evt_heartbeat_x",
+        changes=[a.changes[0].model_copy(update={"kind": "minor", "reasons": []})],
+        material=False,
+    )
+    logs.log_changelog(a)
+    logs.log_changelog(b)
+    assert logs.changelog() == [a, b]
+    assert logs.changelog(material=True) == [a]
+    assert logs.changelog(event_id="evt_heartbeat_x") == [b]
+    with pytest.raises(StoreError, match="already logged"):
+        logs.log_changelog(a)
+
+
+def test_changelog_material_flag_must_match_the_changes() -> None:
+    from store_samples import sample_changelog
+
+    with pytest.raises(ValidationError, match="material"):
+        sample_changelog(material=False)
+    with pytest.raises(ValidationError):
+        sample_changelog(changes=[])
+    with pytest.raises(ValidationError):
+        sample_changelog(id="log_1")
+    with pytest.raises(ValidationError, match="why"):
+        sample_changelog(why=" ")

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from store_samples import (
     SCENARIO_ID,
+    sample_changelog,
     sample_directive,
     sample_escalation,
     sample_llm_call,
@@ -42,6 +43,7 @@ def filled_db(tmp_path: Path) -> Path:
         store.logs.log_route(sample_route())
         store.logs.log_directive(sample_directive())
         store.logs.log_escalation(sample_escalation())
+        store.logs.log_changelog(sample_changelog())
     return path
 
 
@@ -100,5 +102,6 @@ def test_all_tables_covers_objects_and_logs() -> None:
         "event_routes",
         "directives",
         "escalations",
+        "changelog",
     }
     assert set(ALL_TABLES) == set(OBJECT_TABLES) | set(LOG_TABLES)
