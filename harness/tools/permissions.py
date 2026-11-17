@@ -34,6 +34,7 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "bootstrap_ci",
     # knowledge
     "write_claim",
+    "write_market_claim",  # phase 4b: the attributor's claims on market evidence
     "query_claims",
     "update_actor_profile",
     "read_sibling_trail",
@@ -87,6 +88,20 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "company_lookup",
             "propose_estimate",
             "declare_no_effect",
+            "report_to_orchestrator",
+            "declare_done",
+        }
+    ),
+    "market_attributor": frozenset(  # phase 4b: quant code wrapped by an LLM (design §8)
+        {
+            "get_price_history",
+            "get_factor_returns",
+            "get_market_history",
+            "factor_regression",
+            "placebo_test",
+            "bootstrap_ci",
+            "query_claims",
+            "write_market_claim",
             "report_to_orchestrator",
             "declare_done",
         }

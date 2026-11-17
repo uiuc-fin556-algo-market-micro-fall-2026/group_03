@@ -12,11 +12,20 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
-from harness.core.models import ActorProfile, Claim, ImpactEstimate, NonBlankStr, Stance, Unit
+from harness.core.footnotes import numbers_in
+from harness.core.models import (
+    ActorProfile,
+    Claim,
+    ImpactEstimate,
+    MarketEvidence,
+    NonBlankStr,
+    Stance,
+    Unit,
+)
 from harness.store import StoreError, StoreView
 from harness.tools.context import ToolContext
 from harness.tools.registry import LookbackInput, Tool, ToolInput, ToolOutput, ToolRejected
@@ -182,6 +191,113 @@ def write_claim(args: WriteClaimIn, ctx: ToolContext, as_of: datetime) -> WriteC
     )
 
 
+# ------------------------------------------------------------------ write_market_claim (4b)
+
+MARKET_FLAGS = (
+    "thin_liquidity",
+    "sign_opposite_prior",
+    "few_windows",
+    "confounded_nearby",
+    "large_cross_venue_gap",
+    "other",
+)
+MarketFlag = Literal[
+    "thin_liquidity",
+    "sign_opposite_prior",
+    "few_windows",
+    "confounded_nearby",
+    "large_cross_venue_gap",
+    "other",
+]
+MAX_MARKET_CLAIM_WORDS = 120
+
+
+def render_evidence(m: MarketEvidence) -> str:
+    """The code-written quote of a market-evidence record: every number the claim rests on."""
+    return (
+        f"market evidence {m.id} v{m.version} at {m.as_of.isoformat()}: target {m.target_id}, "
+        f"driver {m.contract_id} on {m.venue}; beta {m.beta:.4f} (se {m.se:.4f}, "
+        f"{m.beta_units}); p {m.p_value:.4g}; n {m.n} bars; {m.n_windows} event windows; "
+        f"placebo p {m.placebo_p:.4g} over {m.placebo_n} windows; "
+        f"{len(m.excluded_windows)} confounded bars excluded; se {m.se_method}"
+    )
+
+
+class WriteMarketClaimIn(ToolInput):
+    evidence_id: NonBlankStr = Field(description="id of a market-evidence record that passed.")
+    text: NonBlankStr = Field(
+        description="Your reading of the numbers in words: no decimal numbers or percentages."
+    )
+    flags: list[MarketFlag] = Field(
+        default_factory=list, description=f"Anything odd, from: {', '.join(MARKET_FLAGS)}."
+    )
+
+
+class WriteMarketClaimOut(ToolOutput):
+    claim_id: str
+    source_id: str
+    quoted_span: str
+    confidence: float
+    flags: list[str]
+
+
+def write_market_claim(
+    args: WriteMarketClaimIn, ctx: ToolContext, as_of: datetime
+) -> WriteMarketClaimOut:
+    ev = (
+        ctx.store.objects.as_of(as_of).get(args.evidence_id)
+        if args.evidence_id.startswith("mev_")
+        else None
+    )
+    if not isinstance(ev, MarketEvidence):
+        raise ToolRejected(
+            "rejected", f"market evidence {args.evidence_id!r} is not visible at {as_of}"
+        )
+    if ev.status != "passed":
+        raise ToolRejected(
+            "rejected", f"{ev.id} has status {ev.status}: only passed evidence can be cited"
+        )
+    nums = [n for n in numbers_in(args.text) if "." in n or n.endswith("%")]
+    if nums:
+        raise ToolRejected(
+            "rejected",
+            f"text: no decimal numbers or percentages ({', '.join(nums)}); the numbers come "
+            "from the evidence record and are quoted by code",
+        )
+    words = len(args.text.split())
+    if words > MAX_MARKET_CLAIM_WORDS:
+        raise ToolRejected("rejected", f"text: {words} words, at most {MAX_MARKET_CLAIM_WORDS}")
+    flags: list[str] = list(dict.fromkeys(args.flags))
+    text = args.text.strip()
+    if flags:
+        text += f" Flags: {', '.join(flags)}."
+    assert ev.p_value is not None and ev.placebo_p is not None
+    # ASSUMPTION: confidence is set by code from the evidence, never by the model.
+    confidence = round(min(0.99, max(0.0, 1.0 - max(ev.p_value, ev.placebo_p))), 4)
+    mine = ctx.store.objects.query(Claim, created_by=ctx.agent_id)
+    claim = Claim(
+        id=f"clm_{agent_slug(ctx.agent_id)}_{len(mine) + 1:03d}",
+        created_at=ctx.clock.now(),
+        text=text,
+        source_id=f"{ev.id}@v{ev.version}",
+        source_url=f"store://market_evidence/{ev.id}?version={ev.version}",
+        quoted_span=render_evidence(ev),
+        retrieved_at=as_of,
+        published_at=ev.as_of,
+        confidence=confidence,
+        about=[ev.target_id, f"mkt_{ev.contract_id}"],
+        created_by=ctx.agent_id,
+    )
+    ctx.store.objects.put(claim)
+    return WriteMarketClaimOut(
+        claim_id=claim.id,
+        source_id=claim.source_id,
+        quoted_span=claim.quoted_span,
+        confidence=confidence,
+        flags=flags,
+    )
+
+
 # ------------------------------------------------------------------ query_claims
 
 
@@ -294,6 +410,14 @@ def read_sibling_trail(args: SiblingTrailIn, ctx: ToolContext, as_of: datetime) 
 
 
 TOOLS = [
+    Tool(
+        "write_market_claim",
+        "Write a claim about a passed market-evidence record: your reading in words (no decimal "
+        "numbers or percentages) plus flags. The record's numbers are quoted by code.",
+        WriteMarketClaimIn,
+        WriteMarketClaimOut,
+        write_market_claim,
+    ),
     Tool(
         "write_claim",
         "Store one sourced claim. `source_id` must be a document you can see now, and "

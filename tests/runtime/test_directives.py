@@ -131,7 +131,15 @@ def test_parse_rejects_a_non_list() -> None:
 
 def test_never_grantable_is_the_role_exclusive_outputs() -> None:
     assert (
-        frozenset({"submit_plan", "submit_report", "submit_changelog", "submit_directives"})
+        frozenset(
+            {
+                "submit_plan",
+                "submit_report",
+                "submit_changelog",
+                "submit_directives",
+                "write_market_claim",
+            }
+        )
         == NEVER_GRANTABLE
     )
 

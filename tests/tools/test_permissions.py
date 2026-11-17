@@ -7,8 +7,14 @@ from harness.tools.permissions import PHASE_2_TOOLS, ROLE_PERMISSIONS
 WRITE_TOOLS = {"write_claim", "update_actor_profile", "propose_estimate", "declare_no_effect"}
 
 
-def test_roles_of_phase_2() -> None:
-    assert set(ROLE_PERMISSIONS) == {"planner", "stance_researcher", "impact_analyst", "reporter"}
+def test_roles() -> None:
+    assert set(ROLE_PERMISSIONS) == {
+        "planner",
+        "stance_researcher",
+        "impact_analyst",
+        "reporter",
+        "market_attributor",  # phase 4b
+    }
 
 
 def test_every_permission_names_a_phase_2_tool() -> None:
@@ -79,6 +85,18 @@ def test_exact_table() -> None:
             "company_lookup",
             "propose_estimate",
             "declare_no_effect",
+            "report_to_orchestrator",
+            "declare_done",
+        },
+        "market_attributor": {
+            "get_price_history",
+            "get_factor_returns",
+            "get_market_history",
+            "factor_regression",
+            "placebo_test",
+            "bootstrap_ci",
+            "query_claims",
+            "write_market_claim",
             "report_to_orchestrator",
             "declare_done",
         },
