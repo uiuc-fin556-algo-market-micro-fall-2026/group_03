@@ -47,7 +47,9 @@ SPAWNABLE_ROLES: tuple[str, ...] = ("stance_researcher", "impact_analyst", "plan
 # Role-exclusive outputs: granting one would let a role speak for another (the plan, the report,
 # the orchestrator's own directives). Phase 4 adds ``read_sibling_trail`` for independent
 # double-estimate instances (docs/decisions.md "Directives and orchestrators").
-NEVER_GRANTABLE: frozenset[str] = frozenset({"submit_plan", "submit_report", "submit_directives"})
+NEVER_GRANTABLE: frozenset[str] = frozenset(
+    {"submit_plan", "submit_report", "submit_changelog", "submit_directives"}
+)
 
 
 def _short(value: str) -> str:

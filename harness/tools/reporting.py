@@ -85,4 +85,69 @@ def submit_report_tool(allowed: frozenset[str] | None) -> Tool:
     )
 
 
-TOOLS = [submit_report_tool(None)]
+# ------------------------------------------------------------------ changelog (phase 3d)
+
+MAX_WHY_WORDS = 150
+LINK_ID = re.compile(r"\b(?:evt|est|clm|fct|act|tgt|out|mkt)_[\w.:#-]*\w")
+
+
+class ChangelogIn(ToolInput):
+    why: NonBlankStr = Field(
+        description="Why the forecast changed, in plain sentences, citing the ids it rests on."
+    )
+
+
+class ChangelogOut(ToolOutput):
+    why: str
+    cited: list[str]
+    note: str
+
+
+def check_why(text: str, allowed: frozenset[str] | None) -> list[str]:
+    """Validate the changelog's ``why``; return the link ids it cites. Raises ToolRejected."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("#", "|")):
+            raise ToolRejected("rejected", "why: plain sentences only (no headings or tables)")
+    if REF.search(text) or DEFINITION.search(text):
+        raise ToolRejected("rejected", "why: no footnotes here; cite ids from the links instead")
+    words = len(text.split())
+    if words > MAX_WHY_WORDS:
+        raise ToolRejected("rejected", f"why: {words} words, at most {MAX_WHY_WORDS} words")
+    nums = [n for _, found in unfootnoted_prose_numbers(text) for n in found]
+    if nums:
+        raise ToolRejected(
+            "rejected",
+            f"why: no decimal numbers or percentages ({', '.join(nums)}); the numbers are "
+            "already in the entry, written by code",
+        )
+    cited = list(dict.fromkeys(LINK_ID.findall(text)))
+    if allowed is not None:
+        unknown = [c for c in cited if c not in allowed]
+        if unknown:
+            raise ToolRejected("rejected", f"why: {', '.join(unknown)} not in the entry's links")
+    if not cited:
+        raise ToolRejected("rejected", "why: cite at least one id from the entry's links")
+    return cited
+
+
+def submit_changelog_tool(allowed: frozenset[str] | None) -> Tool:
+    """The reporter's changelog prose, bound to one entry's link ids (``None``: any id)."""
+
+    def submit_changelog(args: ChangelogIn, ctx: ToolContext, as_of: datetime) -> ChangelogOut:
+        cited = check_why(args.why, allowed)
+        return ChangelogOut(
+            why=args.why, cited=cited, note="recorded; a later submission replaces it"
+        )
+
+    return Tool(
+        "submit_changelog",
+        "Submit why the forecast changed (`why`): plain sentences that cite ids from the "
+        "entry's links; no numbers of your own.",
+        ChangelogIn,
+        ChangelogOut,
+        submit_changelog,
+    )
+
+
+TOOLS = [submit_report_tool(None), submit_changelog_tool(None)]

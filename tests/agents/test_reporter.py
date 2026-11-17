@@ -81,10 +81,12 @@ def test_default_tool_checks_reference_shape_only(run_store: RunStore) -> None:
 def test_only_the_reporter_submits_a_report() -> None:
     for role, tools in ROLE_PERMISSIONS.items():
         assert ("submit_report" in tools) == (role == "reporter"), role
+        assert ("submit_changelog" in tools) == (role == "reporter"), role
     assert ROLE_PERMISSIONS["reporter"] == {
         "query_claims",
         "read_sibling_trail",
         "submit_report",
+        "submit_changelog",
         "declare_done",
     }
 

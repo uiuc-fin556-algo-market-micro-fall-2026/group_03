@@ -81,7 +81,13 @@ def test_exact_table() -> None:
             "report_to_orchestrator",
             "declare_done",
         },
-        "reporter": {"query_claims", "read_sibling_trail", "submit_report", "declare_done"},
+        "reporter": {
+            "query_claims",
+            "read_sibling_trail",
+            "submit_report",
+            "submit_changelog",  # phase 3d
+            "declare_done",
+        },
     }
     assert expected == ROLE_PERMISSIONS
 

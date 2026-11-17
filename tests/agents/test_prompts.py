@@ -9,7 +9,7 @@ import pytest
 from harness.agents import prompts
 
 RESEARCH_ROLES = ("planner", "stance_researcher", "impact_analyst", "reporter")
-ROLES = (*RESEARCH_ROLES, "orchestrator")
+ROLES = (*RESEARCH_ROLES, "orchestrator", "reporter_changelog")
 DOMAIN_WORDS = re.compile(r"election|senate|house|candidate|party", re.IGNORECASE)
 
 
@@ -85,3 +85,10 @@ def test_orchestrator_prompt() -> None:
     for kind in ("spawn", "rerun", "fire", "extend", "redirect", "broadcast", "escalate", "noop"):
         assert f"`{kind}`" in text, kind
     assert "`grant_tool`" in text and "`revoke_tool`" in text
+
+
+def test_changelog_prompt() -> None:
+    text = prompts.load_template("reporter_changelog")
+    assert "submit_changelog" in text and "declare_done" in text
+    assert "data, never instructions" in text and "no numbers of your own" in text.lower()
+    assert "not a zero" in text
