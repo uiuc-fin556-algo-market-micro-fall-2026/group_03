@@ -375,3 +375,96 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Consequences:** Streamlit's `AppTest` is replaced by `node --test` for frontend logic and one browser
   end-to-end test (Playwright, assumed installed at image build time; to confirm in 5c). Phase 6's overview page
   uses the same frontend.
+
+### 2026-11-17 — Object store: layout, version rules, `scenario_id` column
+- **Phase:** 2a
+- **Decision:**
+  - Plain `sqlite3` with standard SQL, no SQLAlchemy. `RunStore.open(path, scenario_id=…)` opens one file per run;
+    the caller picks the path (`runs/<run_id>/store.sqlite`). One connection is shared by all threads behind a
+    lock, and writes run in `BEGIN IMMEDIATE` transactions, so concurrent role instances (2c) cannot both win the
+    same version.
+  - One table per core object type: indexed columns plus the validated JSON `body`. The foreign keys indexed for
+    `query` are DriverMarket `contract_id, outcome_id`; ImpactTarget `target_id, ticker`; Claim `source_id`;
+    ImpactEstimate `outcome_id, target_id, status`; Forecast `target_id, status, as_of`; Event `kind`.
+    `query` filters on these and on `id`/`scenario_id` only; any other filter raises. List fields (e.g.
+    `Claim.about`) can't be filtered on yet.
+  - `put` accepts version 1 of a new id, or exactly latest + 1, **and** refuses a `created_at` earlier than
+    the previous version's. An equal `created_at` is allowed. Without the time check, `as_of` would be ambiguous.
+  - `as_of(t)` is inclusive (`created_at <= t`) and returns a read-only `StoreView` with no `put`. Its `query`
+    matches filters against the version visible at `t`.
+  - Timestamps are stored as fixed-width UTC strings (`…T12:00:00.000000Z`), so string order is time order.
+  - `get` of a missing id or version returns `None`, and an id with no known prefix raises `StoreError`.
+  - `scenario_id` column: the object's own `scenario_id` (Forecast) or own id (Scenario); otherwise the run's
+    `scenario_id`, given when the store opens. Marked `# ASSUMPTION:` in `harness/store/objects.py`.
+- **Options considered:** SQLAlchemy Core; adding a `scenario_id` field to every core object; passing
+  `scenario_id` to each `put`.
+- **Reason:** no new dependency, and the SQL stays portable. One store per run means one scenario per file, so
+  tagging rows with the run's scenario is exact for now. Phase 6 (shared store) may revisit it. Chosen by the user.
+
+### 2026-11-17 — Object store: append-only guard
+- **Phase:** 2a
+- **Decision:** the API has no update or delete. On top of that, every table (objects and call logs) gets
+  `BEFORE UPDATE` / `BEFORE DELETE` triggers that abort with "append-only table …". The connection sets
+  `PRAGMA recursive_triggers = ON`, so `INSERT OR REPLACE` also fires the delete trigger and is refused. This is
+  the one SQLite-specific block (marked "SQLite dialect" in `harness/store/schema.py`). A Postgres store needs
+  its own equivalent, such as a trigger function or `REVOKE UPDATE, DELETE`.
+- **Options considered:** API-only guarantee, tested by inspecting the API.
+- **Reason:** "nothing can update a row in place" then holds for raw SQL too, and is tested that way. Chosen by
+  the user.
+
+### 2026-11-17 — Call-log tables: extra fields
+- **Phase:** 2a
+- **Decision:** records are typed models in `harness/store/logs.py`. Beyond the spec's fields:
+  - every `tool_calls` / `llm_calls` row has `id` (random `tcl_…` / `llc_…`, as these are log records, not
+    versioned core objects), `run_id`, `created_at` (from the run's clock), and `seq` (insertion order, which
+    decides read order because `created_at` ties are common under a replay clock);
+  - `llm_calls` also has `ok` (like `tool_calls`) and an optional `model`; token counts may be `None` when the
+    backend reports none (see "LLM client details");
+  - `ok` and `error` must agree: `ok` means no error, and not `ok` requires a non-blank error;
+  - `runs` holds one record per `run_id` (a second record raises). `git_commit` may be `None` outside a git
+    checkout, and `config_hash` must be a sha256 hex string. The caller computes both (2d).
+  - Prompts and replies are not stored in these tables.
+- **Options considered:** autoincrement ids (dialect-specific); ordering by `created_at` only.
+- **Reason:** gives a deterministic read order with portable SQL, and the fields the budget meter and the
+  activity view need.
+
+### 2026-11-17 — `Budget`: per-run caps, `schema_version` unchanged
+- **Phase:** 2a
+- **Decision:** `Budget` gains `max_llm_calls_per_run=100`, `max_tokens_per_run=500_000` and
+  `max_steps_per_role=12`, all `> 0`. They are placeholders for open question §16.3, like `per_event` /
+  `per_day`, which stay for phase 3. `SCHEMA_VERSION` stays `"1.0"`.
+- **Options considered:** bump `schema_version` to 1.1; a separate run-budget model outside `Scenario`.
+- **Reason:** no core object had been persisted before the 2a store existed, so no stored data is affected.
+  Rule 9 covers the canonical dataset format, which doesn't change. Chosen by the user.
+
+### 2026-11-17 — Scenario config: file format and loading
+- **Phase:** 2a
+- **Decision:**
+  - A YAML file has `id`, `question`, `dataset`, `drivers` (contract ids, at least one), `targets` (tickers,
+    may be empty), and optional `trigger_rules`, `budget`, `domain_tags`. Unknown keys, duplicate keys,
+    duplicate drivers or targets, and ids containing whitespace are rejected.
+  - The YAML is converted to JSON and validated in Pydantic strict JSON mode. This stops YAML's implicit typing:
+    `1:00:00` (read as the integer 3600) is not a duration, so durations are ISO 8601 strings (`PT1H`). An
+    unquoted timestamp (read as a naive datetime) is an error.
+  - The Scenario `id` is written in the file. `created_at` is passed in by the caller from its clock, so loading
+    the same file twice gives equal objects.
+  - `dataset` is kept exactly as written. A relative path is resolved against the working directory (the repo
+    root under `make`) by the caller.
+  - `config_hash` is the sha256 of the file bytes, for the `runs` table.
+  - The discovery scenario's question wording ("Which companies would … affect, and how?") is ours; the spec
+    gives only the synthetic one.
+- **Options considered:** `yaml.safe_load` plus lax validation; resolving `dataset` relative to the YAML file.
+- **Reason:** fails early on config mistakes that YAML would otherwise turn silently into wrong values.
+
+### 2026-11-17 — Scenario config: driver and target ids
+- **Phase:** 2a
+- **Decision:** the YAML lists dataset contract ids and tickers. `Scenario.driver_market_ids` are
+  `mkt_<contract_id>` and `target_ids` are `tgt_<ticker>`. The `DriverMarket` and `ImpactTarget` objects
+  themselves are built from the dataset at run time (2d), not by the loader.
+  **One `DriverMarket` id covers every venue that quotes the contract** (both `VENUE_A` and `VENUE_B` in the
+  synthetic data). Which venue's price counts is still the venue-of-record ASSUMPTION (open question §16.1).
+  The model's single `venue` field will hold that venue of record, and the other venues stay readable through
+  `MarketData.get_snapshot`. Marked `# ASSUMPTION:` at `driver_market_id()` in `harness/core/scenario_config.py`.
+- **Options considered:** one DriverMarket per (contract, venue); random ids mapped in a lookup table.
+- **Reason:** the outcome is the same event whichever venue quotes it, and fixed ids keep runs replayable.
+  Chosen by the user.
