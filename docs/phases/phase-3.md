@@ -110,8 +110,8 @@ frontend, real data, parallel event handling.
 ## Acceptance checklist
 - [x] All five event kinds are produced from the dataset, with no future data.
 - [x] Router debounce, dedupe, classify and context tests pass.
-- [ ] Directive executor validates and logs every directive; escalations are stored.
-- [ ] `RuleOrchestrator` and `LLMOrchestrator` share one interface; fallback works.
+- [x] Directive executor validates and logs every directive; escalations are stored.
+- [x] `RuleOrchestrator` and `LLMOrchestrator` share one interface; fallback works.
 - [ ] Forecast versions on every relevant event; probability-only updates use no LLM.
 - [ ] Changelog entries only on material changes.
 - [ ] `make replay` with checkpoints and resume; deterministic with fake or rule components.

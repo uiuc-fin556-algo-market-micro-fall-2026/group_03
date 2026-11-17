@@ -854,3 +854,65 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   possible code-only fix later: route by ticker or company name in the title to that target's impact
   analysts.
 - **Reason:** deterministic, testable routing that is safe to resume, with no LLM calls.
+
+### 2026-11-17 — Directives and orchestrators
+- **Phase:** 3c
+- **Decision** (`harness/runtime/directives.py`, `instances.py`, `launch.py`, `orchestrator.py`,
+  `harness/agents/prompts/orchestrator.md`), approved by the user (Q1–Q4 with the recommended
+  defaults; Q5 with the stricter option):
+  - **Directives:** one Pydantic model per kind, combined into one type keyed on `kind`; every
+    directive has a required `reason` (at most 500 characters). Spawnable roles (Q4):
+    `stance_researcher` (scope `actor_id`), `impact_analyst` (`outcome_id` + `target_ids`), `planner`
+    (no scope). The reporter waits for 3d; the attributor and verifiers for phase 4.
+  - **Grants (Q5):** `grant_tool` rejects any tool in the code-defined `NEVER_GRANTABLE` set
+    (`submit_plan`, `submit_report`, `submit_directives`: role-exclusive outputs) with the reason
+    "`<tool>` is never grantable (a role-exclusive output)", and tools not in the registry.
+    `revoke_tool` is allowed for any tool the instance holds; revoking one it does not hold is
+    rejected as a no-op.
+  - **Phase 4 must** add `read_sibling_trail` to `NEVER_GRANTABLE` for the independent double-estimate
+    instances (design §10), so the orchestrator can never break their independence.
+  - **Executor:** every directive is validated against the run's state at the event's time and
+    logged in `directives` (executed or rejected with reasons, plus who issued it: `rule`, `llm`,
+    `rule_fallback`, `setup`). Items of an LLM output that do not parse are logged as rejected too.
+    Within one round, state changes apply immediately in order; `spawn` and `rerun` are validated in
+    order but run after them, in parallel (`HARNESS_LLM_MAX_CONCURRENCY`), and are logged after
+    them in directive order. So an instance spawned in a round can be addressed from the next round,
+    and a rerun of an instance fired later in the same round is rejected. A crashing role run is an
+    executed directive whose `result.run` has status `error`.
+  - **Rejection rules:** spawn scope not visible at event time; scope already covered by a live
+    instance ("use rerun"), or spawned twice in a round; unknown or fired instance; extend past
+    `Budget.per_day`; a rerun of an estimate that no live analyst wrote; an instance scheduled to run
+    twice in a round.
+  - **Token caps (ASSUMPTION):** a spawned instance's per-run cap is `Budget.per_event`; `extend`
+    may raise it up to `Budget.per_day`. Real per-event/per-day accounting is 3e.
+  - **Role instances:** `RoleRegistry` is a fold over the executed `directives` rows (no new object
+    table), so a registry rebuilt from the store equals the live one. Ids are `<role>#<n>`, one past
+    the highest used. `DirectiveExecutor.adopt` records setup-pass instances (event id `evt_setup`,
+    source `setup`) without running them, for 3e.
+  - **Notes for a run:** direction (latest `redirect`), broadcasts not yet delivered, the directive's
+    notes, and the instance's previous run (status, summary, up to 20 written ids). They reach the
+    role as a delimited `<orchestrator_notes>` data block (researcher, analyst and planner gained an
+    optional `notes` input). The launcher also passes the event's time to the scenario block; before,
+    a role woken by an event saw the setup pass's `as_of` as the current time.
+  - **Rounds (Q1):** up to 3 rounds per event (ASSUMPTION). A round ends the event when it executed
+    only `noop`, or nothing (unless the LLM decided it: it gets another round).
+  - **Rule orchestrator** (round numbers count the rounds the rules decided): probability events →
+    `noop`; `new_source` → rerun or spawn each tagged actor's researcher, then (Q2) rerun the live
+    analysts whose current estimates cite a claim about an actor whose profile the run changed;
+    `heartbeat` → rerun the oldest estimate's writer, or the live instance covering its cell, or spawn
+    an analyst for that cell; `user_edit` → rerun or spawn the planner, then spawn researchers for
+    the actors it added.
+  - **LLM orchestrator:** one `submit_directives` tool call per round (the only tool it is offered),
+    through `LLMClient` and the run's budget meter, logged in `llm_calls` with role `orchestrator`.
+    A bad output is an LLM error, no `submit_directives` call, an empty list, no item that parses, or a
+    round in which every directive was rejected. It is told why and asked again; after two bad outputs
+    in a row, or when the budget meter refuses the call, it falls back to the rule orchestrator for the
+    rest of the event. The fallback is logged as a warning and stored as `result.fallback_reason` on the
+    rule's directives. Partly valid output runs the valid part.
+  - **User edit (Q3):** re-runs the planner with the edit description as a note. `apply_plan` is
+    now safe to re-run (existing profiles and targets are kept, `new_actor_ids` lists the new ones).
+- **Known gap:** the structured `changes` of a user edit (trigger rules, budget, new targets) are not
+  applied in phase 3; only the description reaches the planner. The phase 5 API is the place to
+  define them.
+- **Reason:** the orchestrator only ever produces directives; one executor acts on them the same way
+  whichever orchestrator issued them, and replays stay deterministic with rules or a scripted LLM.
