@@ -5,6 +5,8 @@
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(./secrets/**)",
+      "Read(./data/**/truth/**)",
+      "Read(./tests/fixtures/**/truth/**)",
       "Bash(git push --force*)",
       "Bash(git push -f*)"
     ],

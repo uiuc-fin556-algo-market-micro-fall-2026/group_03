@@ -247,6 +247,7 @@ generator or `harness/synthetic/configs.py` on purpose, `make test` tells you th
 `uv run python scripts/generate_synthetic.py --config mini --out tests/fixtures/mini_dataset --overwrite`
 and commit it with your change. Each dataset has a `truth/` folder with the planted answers: only the generator,
 scoring code and tests may read it (CLAUDE.md rule 3), so never point anything else at it.
+`.claude/settings.json` also blocks Claude Code from reading any `truth/` folder; for an authorised truth comparison, add a temporary `Read` allow rule to your `.claude/settings.local.json` and remove it afterwards.
 
 ### A static research run (phase 2)
 

@@ -798,3 +798,15 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     It uses the scenario loader's YAML rules (no duplicate keys, quoted times). `changes` is free-form
     until 3c gives it a meaning.
 - **Reason:** simple, testable, deterministic event production, with no read past the clock.
+
+### 2026-11-17 — Sealed truth folders blocked for Claude sessions
+- **Phase:** between 3a and 3b (security change asked for by the user)
+- **Decision:** `.claude/settings.json` denies `Read(./data/**/truth/**)` and
+  `Read(./tests/fixtures/**/truth/**)`. The sealed `truth/` folders are now blocked for Claude Code
+  sessions too, not only for adapters, tools and agents (CLAUDE.md rule 3). The generator, the tests and
+  the scoring code still read them through Python as before.
+- **Authorised comparisons:** an authorised truth comparison by hand (like the phase 2 manual-run
+  write-ups) needs a temporary allow rule in the user's own `.claude/settings.local.json`, removed
+  afterwards.
+- **Reason:** rule 3 was enforced only by convention for interactive sessions, and a planning command in
+  session 3a tried to read `truth.json`; the permission system refused it, which is the behaviour wanted.
