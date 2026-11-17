@@ -74,22 +74,27 @@ class Series:
     factors: pd.DataFrame
 
 
-def load(root: Path, seed: int) -> dict[str, Series]:
+def dataset(root: Path, seed: int) -> Path:
+    """The generated dataset of ``seed`` under ``root`` (generated on first use)."""
     ds = root / f"cov_{seed}"
     if not ds.exists():
         generate(planted_config(seed), ds)
-    data = FileStoreAdapter(ds)
+    return ds
+
+
+def load(root: Path, seed: int, as_of: datetime = END) -> dict[str, Series]:
+    data = FileStoreAdapter(dataset(root, seed))
     quotes = data.markets.get_history(
-        "SENATE_D", START - timedelta(days=7), as_of=END, venue="VENUE_A"
+        "SENATE_D", START - timedelta(days=7), as_of=as_of, venue="VENUE_A"
     )
     prob = probability_series(quotes, venue="VENUE_A")
-    f = data.prices.get_factor_returns(FACTORS, START, as_of=END)
+    f = data.prices.get_factor_returns(FACTORS, START, as_of=as_of)
     wide = f.pivot_table(index="ts", columns="factor_id", values="value_return")
     wide.index = pd.DatetimeIndex(wide.index)
     out = {}
     for ticker in PLANTED:
-        bars = data.prices.get_bars(ticker, START, as_of=END)
-        rets = data.prices.get_returns(ticker, START, as_of=END)
+        bars = data.prices.get_bars(ticker, START, as_of=as_of)
+        rets = data.prices.get_returns(ticker, START, as_of=as_of)
         al = align_driver_to_bars(prob, pd.DatetimeIndex(bars["ts"]))
         out[ticker] = Series(
             pd.Series(rets["ret"].to_numpy(), index=pd.DatetimeIndex(rets["ts"])),
