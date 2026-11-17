@@ -9,12 +9,22 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from harness.store.logs import CallLog, LLMCallRecord, RouteRecord, RunRecord, ToolCallRecord
+from harness.store.logs import (
+    CallLog,
+    DirectiveRecord,
+    EscalationRecord,
+    LLMCallRecord,
+    RouteRecord,
+    RunRecord,
+    ToolCallRecord,
+)
 from harness.store.objects import ObjectStore, StoreError, StoreView, VersionConflictError
 from harness.store.schema import Database
 
 __all__ = [
     "CallLog",
+    "DirectiveRecord",
+    "EscalationRecord",
     "LLMCallRecord",
     "RouteRecord",
     "RunRecord",

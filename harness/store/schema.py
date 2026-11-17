@@ -122,7 +122,24 @@ NULLABLE = frozenset({"agent_id"})
 # Router decisions (phase-3.md §3b): one row per routing of an event, in ``seq`` order. An event
 # can be routed more than once (a resume re-polls a step), so the event id is not unique here.
 ROUTE_COLUMNS: tuple[str, ...] = ("run_id", "created_at", "event_id", "kind", "status")
-LOG_TABLES: tuple[str, ...] = ("tool_calls", "llm_calls", "runs", "event_routes")
+# Orchestrator directives (phase-3.md §3c), executed or rejected, and the escalation queue.
+DIRECTIVE_COLUMNS: tuple[str, ...] = (
+    "run_id",
+    "created_at",
+    "event_id",
+    "kind",
+    "status",
+    "instance_id",
+)
+ESCALATION_COLUMNS: tuple[str, ...] = ("run_id", "created_at", "event_id", "status")
+LOG_TABLES: tuple[str, ...] = (
+    "tool_calls",
+    "llm_calls",
+    "runs",
+    "event_routes",
+    "directives",
+    "escalations",
+)
 ALL_TABLES: tuple[str, ...] = OBJECT_TABLES + LOG_TABLES
 
 
@@ -205,6 +222,28 @@ def _log_ddl() -> list[str]:
     )
     stmts += [
         f"CREATE INDEX IF NOT EXISTS event_routes_{c} ON event_routes ({c})"
+        for c in ("run_id", "event_id")
+    ]
+    directive_ddl = "".join(
+        f",\n    {c} TEXT{'' if c == 'instance_id' else ' NOT NULL'}" for c in DIRECTIVE_COLUMNS
+    )
+    stmts.append(
+        f"""CREATE TABLE IF NOT EXISTS directives (
+    seq INTEGER PRIMARY KEY{directive_ddl},
+    body TEXT NOT NULL
+)"""
+    )
+    escalation_ddl = "".join(f",\n    {c} TEXT NOT NULL" for c in ESCALATION_COLUMNS)
+    stmts.append(
+        f"""CREATE TABLE IF NOT EXISTS escalations (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL UNIQUE{escalation_ddl},
+    body TEXT NOT NULL
+)"""
+    )
+    stmts += [
+        f"CREATE INDEX IF NOT EXISTS {t}_{c} ON {t} ({c})"
+        for t in ("directives", "escalations")
         for c in ("run_id", "event_id")
     ]
     return stmts

@@ -6,6 +6,8 @@ Tables (phase-2.md §2a):
 - ``llm_calls``: role, backend, tokens in/out, latency, error
 - ``runs``: run_id, scenario, dataset manifest, git commit, config hash
 - ``event_routes``: what the event router decided for each event (phase-3.md §3b)
+- ``directives``: every orchestrator directive, executed or rejected (phase-3.md §3c)
+- ``escalations``: items for human review (phase-3.md §3c; shown in phase 5)
 
 Each record also carries ``run_id`` and ``created_at`` (from the run's clock). Prompts and
 replies are not stored here. The store records what it is given; computing the git commit or
@@ -23,7 +25,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from harness.core.models import NonBlankStr
 from harness.core.timeutils import UtcDatetime
 from harness.store.objects import StoreError
-from harness.store.schema import LOG_COLUMNS, ROUTE_COLUMNS, Database, ts
+from harness.store.schema import (
+    DIRECTIVE_COLUMNS,
+    ESCALATION_COLUMNS,
+    LOG_COLUMNS,
+    ROUTE_COLUMNS,
+    Database,
+    ts,
+)
 
 NonNegInt = Annotated[int, Field(ge=0)]
 
@@ -130,6 +139,53 @@ class RouteRecord(_Record):
         return self
 
 
+DirectiveStatus = Literal["executed", "rejected"]
+DirectiveSource = Literal["rule", "llm", "rule_fallback", "setup"]
+EventId = Annotated[str, Field(pattern=r"^evt_\S+$")]
+
+
+class DirectiveRecord(_Record):
+    """One directive an orchestrator issued for an event, and what the executor did with it.
+
+    ``round`` is the orchestration round inside the event (from 1), ``index`` the directive's
+    position in that round's output. ``directive`` is the directive as JSON. A rejected directive
+    has its reasons in ``errors``; an executed one may carry a ``result`` summary. ``source`` says
+    who issued it: the rule orchestrator, the LLM orchestrator, the rule orchestrator as the LLM's
+    fallback, or the runtime adopting setup-pass instances. Rows have no id (``seq`` orders them).
+    """
+
+    run_id: NonBlankStr
+    event_id: EventId
+    round: Annotated[int, Field(ge=1)]
+    index: Annotated[int, Field(ge=0)]
+    kind: NonBlankStr
+    status: DirectiveStatus
+    instance_id: str | None = None
+    directive: dict[str, Any]
+    errors: list[str] = Field(default_factory=list)
+    result: dict[str, Any] = Field(default_factory=dict)
+    source: DirectiveSource
+    created_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _errors_match_status(self) -> Self:
+        if (self.status == "rejected") != bool(self.errors):
+            raise ValueError("errors are required when status is 'rejected', and only then")
+        return self
+
+
+class EscalationRecord(_Record):
+    """An item for human review. Nothing blocks on it in replay; phase 5 shows the queue."""
+
+    id: Annotated[str, Field(pattern=r"^esc_\S+$")]
+    run_id: NonBlankStr
+    event_id: EventId
+    reason: NonBlankStr
+    links: list[str] = Field(default_factory=list)
+    status: Literal["open"] = "open"
+    created_at: UtcDatetime
+
+
 class CallLog:
     """Write and read the call logs of one store file. Append-only: no update, no delete."""
 
@@ -195,17 +251,60 @@ class CallLog:
         filters = {"run_id": run_id, "role": role, "agent_id": agent_id, "ok": ok}
         return [LLMCallRecord.model_validate_json(b) for b in self._read("llm_calls", filters)]
 
-    def log_route(self, rec: RouteRecord) -> None:
+    def _append_seq(
+        self, table: str, cols: tuple[str, ...], rec: _Record, row_id: str | None = None
+    ) -> None:
+        """Append to a ``seq``-ordered table; ``row_id`` for tables with an ``id`` key."""
         dumped = rec.model_dump()
-        values = [ts(dumped[c]) if c == "created_at" else dumped[c] for c in ROUTE_COLUMNS]
-        names = ", ".join(("seq", *ROUTE_COLUMNS, "body"))
-        marks = ", ".join("?" for _ in range(len(ROUTE_COLUMNS) + 2))
+        values = [ts(dumped[c]) if c == "created_at" else dumped[c] for c in cols]
+        keys = ("id", "seq") if row_id is not None else ("seq",)
+        names = ", ".join((*keys, *cols, "body"))
+        marks = ", ".join("?" for _ in range(len(keys) + len(cols) + 1))
         with self._db.write() as conn:
-            seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM event_routes").fetchone()[0]
-            conn.execute(
-                f"INSERT INTO event_routes ({names}) VALUES ({marks})",
-                (seq, *values, rec.model_dump_json()),
-            )
+            seq = conn.execute(f"SELECT COALESCE(MAX(seq), 0) + 1 FROM {table}").fetchone()[0]
+            head = (row_id, seq) if row_id is not None else (seq,)
+            try:
+                conn.execute(
+                    f"INSERT INTO {table} ({names}) VALUES ({marks})",
+                    (*head, *values, rec.model_dump_json()),
+                )
+            except sqlite3.IntegrityError:
+                raise StoreError(f"{table}: id {row_id} already logged") from None
+
+    def log_route(self, rec: RouteRecord) -> None:
+        self._append_seq("event_routes", ROUTE_COLUMNS, rec)
+
+    def log_directive(self, rec: DirectiveRecord) -> None:
+        self._append_seq("directives", DIRECTIVE_COLUMNS, rec)
+
+    def directives(
+        self,
+        *,
+        run_id: str | None = None,
+        event_id: str | None = None,
+        kind: str | None = None,
+        status: DirectiveStatus | None = None,
+        instance_id: str | None = None,
+    ) -> list[DirectiveRecord]:
+        """Logged directives matching every given filter, in insertion order."""
+        filters = {
+            "run_id": run_id,
+            "event_id": event_id,
+            "kind": kind,
+            "status": status,
+            "instance_id": instance_id,
+        }
+        return [DirectiveRecord.model_validate_json(b) for b in self._read("directives", filters)]
+
+    def log_escalation(self, rec: EscalationRecord) -> None:
+        """Write an escalation. Ids are unique; a second one with the same id raises."""
+        self._append_seq("escalations", ESCALATION_COLUMNS, rec, row_id=rec.id)
+
+    def escalations(
+        self, *, run_id: str | None = None, event_id: str | None = None
+    ) -> list[EscalationRecord]:
+        filters = {"run_id": run_id, "event_id": event_id}
+        return [EscalationRecord.model_validate_json(b) for b in self._read("escalations", filters)]
 
     def routes(
         self,

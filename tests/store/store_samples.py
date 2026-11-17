@@ -19,7 +19,14 @@ from harness.core.models import (
     Stance,
     VersionedModel,
 )
-from harness.store import LLMCallRecord, RouteRecord, RunRecord, ToolCallRecord
+from harness.store import (
+    DirectiveRecord,
+    EscalationRecord,
+    LLMCallRecord,
+    RouteRecord,
+    RunRecord,
+    ToolCallRecord,
+)
 
 SCENARIO_ID = "scn_test"
 T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -183,3 +190,31 @@ def sample_route(**kw: object) -> RouteRecord:
         created_at=T0,
     )
     return RouteRecord.model_validate(base | kw)
+
+
+def sample_directive(**kw: object) -> DirectiveRecord:
+    base: dict[str, object] = dict(
+        run_id="run_1",
+        event_id="evt_new_source_d1",
+        round=1,
+        index=0,
+        kind="spawn",
+        status="executed",
+        instance_id="stance_researcher#1",
+        directive={"kind": "spawn", "role": "stance_researcher", "reason": "new document"},
+        source="rule",
+        created_at=T0,
+    )
+    return DirectiveRecord.model_validate(base | kw)
+
+
+def sample_escalation(**kw: object) -> EscalationRecord:
+    base: dict[str, object] = dict(
+        id="esc_evt_new_source_d1_1",
+        run_id="run_1",
+        event_id="evt_new_source_d1",
+        reason="conflicting high-confidence claims",
+        links=["clm_1", "clm_2"],
+        created_at=T0,
+    )
+    return EscalationRecord.model_validate(base | kw)

@@ -169,3 +169,62 @@ def test_route_status_fields_must_agree() -> None:
         sample_route(event_id="not_an_event")
     with pytest.raises(ValidationError):
         sample_route(created_at=datetime(2026, 10, 1, 12, 0))
+
+
+# ------------------------------------------------------------------ directives, escalations (3c)
+
+
+def test_directives_round_trip_in_insertion_order(run_store: RunStore) -> None:
+    from store_samples import sample_directive
+
+    logs = run_store.logs
+    a = sample_directive()
+    b = sample_directive(
+        index=1,
+        kind="grant_tool",
+        status="rejected",
+        errors=["submit_plan is never grantable"],
+        directive={"kind": "grant_tool", "tool": "submit_plan", "reason": "x"},
+    )
+    c = sample_directive(event_id="evt_heartbeat_x", kind="noop", instance_id=None, source="llm")
+    for rec in (a, b, c):
+        logs.log_directive(rec)
+    assert logs.directives() == [a, b, c]
+    assert logs.directives(status="rejected") == [b]
+    assert logs.directives(event_id="evt_heartbeat_x") == [c]
+    assert logs.directives(instance_id="stance_researcher#1") == [a, b]
+    assert logs.directives(run_id="run_other") == []
+
+
+def test_directive_status_and_errors_must_agree() -> None:
+    from store_samples import sample_directive
+
+    with pytest.raises(ValidationError, match="errors"):
+        sample_directive(status="rejected")
+    with pytest.raises(ValidationError, match="errors"):
+        sample_directive(errors=["boom"])
+    with pytest.raises(ValidationError):
+        sample_directive(round=0)
+    with pytest.raises(ValidationError):
+        sample_directive(source="someone")
+    with pytest.raises(ValidationError):
+        sample_directive(event_id="nope")
+
+
+def test_escalations_round_trip_and_unique(run_store: RunStore) -> None:
+    from store_samples import sample_escalation
+
+    logs = run_store.logs
+    a = sample_escalation()
+    b = sample_escalation(id="esc_evt_x_1", event_id="evt_x", links=[])
+    logs.log_escalation(a)
+    logs.log_escalation(b)
+    assert logs.escalations() == [a, b]
+    assert logs.escalations(event_id="evt_x") == [b]
+    assert a.status == "open"
+    with pytest.raises(StoreError, match="already logged"):
+        logs.log_escalation(a)
+    with pytest.raises(ValidationError):
+        sample_escalation(id="bad_id")
+    with pytest.raises(ValidationError, match="reason"):
+        sample_escalation(reason="  ")
