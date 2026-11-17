@@ -61,6 +61,28 @@ def _unique(name: str, values: list[str]) -> None:
         raise ValueError(f"duplicate {name}: {sorted(seen)}")
 
 
+class RoleTokenShares(BaseModel):
+    """Share of ``max_tokens_per_run`` each role kind may spend in total (session 2e).
+
+    ASSUMPTION: placeholder values; the rest (5%) is slack for calls already in flight.
+    Each instance gets its kind's share divided by the number of instances of that kind.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    planner: float = Field(default=0.05, gt=0.0, le=1.0)
+    stance_researcher: float = Field(default=0.35, gt=0.0, le=1.0)
+    impact_analyst: float = Field(default=0.50, gt=0.0, le=1.0)
+    reporter: float = Field(default=0.05, gt=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _fits(self) -> Self:
+        total = self.planner + self.stance_researcher + self.impact_analyst + self.reporter
+        if total > 1.0 + 1e-9:
+            raise ValueError(f"role token shares add up to {total:g}, more than 1")
+        return self
+
+
 class ResearchSettings(BaseModel):
     """How one research pass is run. Not part of the ``Scenario`` object.
 
@@ -76,6 +98,8 @@ class ResearchSettings(BaseModel):
     )  # discovery: lower-scored targets are dropped
     horizon_days: float = Field(default=1.0, gt=0.0)  # one horizon for every estimate in a run
     venue_of_record: NonBlankStr | None = None
+    keep_recent_results: int = Field(default=3, ge=1)  # tool-result turns sent in full (2e)
+    role_token_shares: RoleTokenShares = Field(default_factory=RoleTokenShares)
 
 
 class _ScenarioFile(BaseModel):

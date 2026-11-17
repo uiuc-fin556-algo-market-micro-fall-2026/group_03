@@ -25,7 +25,7 @@ from datetime import datetime
 from typing import Any
 
 from harness.agents import prompts
-from harness.agents.runner import RoleResult, run_role
+from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_role
 from harness.agents.setup import SetupResult, build_target, has_prices, scenario_block
 from harness.core.models import ActorProfile, ImpactTarget
 from harness.core.scenario_config import ScenarioConfig
@@ -161,6 +161,8 @@ def run_planner(
     llm: LLMClient,
     registry: Registry,
     ctx: ToolContext,
+    max_role_tokens: int | None = None,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
 ) -> tuple[RoleResult, PlanOutcome]:
     system = prompts.render("planner", scenario=scenario_block(cfg, s), context=planner_context(s))
     result = run_role(
@@ -171,6 +173,8 @@ def run_planner(
         registry=registry,
         ctx=ctx,
         max_steps=ctx.budget.max_steps_per_role,
+        max_role_tokens=max_role_tokens,
+        keep_recent_results=keep_recent_results,
     )
     submitted = result.last_results.get("submit_plan")
     plan = PlanIn.model_validate_json(json.dumps(submitted["plan"])) if submitted else None

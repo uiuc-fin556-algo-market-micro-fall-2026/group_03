@@ -182,3 +182,28 @@ def test_committed_scenarios_spell_out_research_settings() -> None:
     for path in (SYNTHETIC, DISCOVERY):
         assert "research:" in path.read_text()
         assert load_scenario(path, created_at=T0).research.analyst_group_size == 4
+
+
+def test_research_settings_for_token_growth(tmp_path: Path) -> None:
+    research = load_scenario(write(tmp_path, MINIMAL), created_at=T0).research
+    assert research.keep_recent_results == 3
+    shares = research.role_token_shares
+    assert (shares.planner, shares.stance_researcher, shares.impact_analyst, shares.reporter) == (
+        0.05,
+        0.35,
+        0.50,
+        0.05,
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{keep_recent_results: 0}",
+        "{role_token_shares: {planner: 0.5, stance_researcher: 0.5, impact_analyst: 0.5}}",
+        "{role_token_shares: {planner: 0}}",
+    ],
+)
+def test_bad_token_growth_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    with pytest.raises(ScenarioConfigError):
+        load_scenario(write(tmp_path, MINIMAL + f"research: {body}\n"), created_at=T0)

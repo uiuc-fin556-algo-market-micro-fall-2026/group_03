@@ -291,3 +291,35 @@ def test_clock_is_fixed_at_as_of(tmp_path: Path, run_store: RunStore) -> None:
 def test_max_concurrency_must_be_positive(tmp_path: Path, run_store: RunStore, bad: int) -> None:
     with pytest.raises(ValueError):
         run(tmp_path, run_store, Script(), max_concurrency=bad)
+
+
+# ------------------------------------------------------------------ per-role budgets (2e)
+
+
+def test_role_caps_follow_the_shares() -> None:
+    from harness.agents.research_pass import role_token_cap
+    from harness.core.scenario_config import ResearchSettings
+
+    r = ResearchSettings()
+    assert role_token_cap(r, 1_000_000, "planner", 1) == 50_000
+    assert role_token_cap(r, 1_000_000, "stance_researcher", 7) == 50_000
+    assert role_token_cap(r, 1_000_000, "impact_analyst", 12) == 41_666
+    assert role_token_cap(r, 1_000_000, "reporter", 1) == 50_000
+    assert role_token_cap(r, 1_000_000, "stance_researcher", 0) == 350_000
+
+
+def test_researchers_that_never_finish_leave_budget_for_the_analysts(
+    tmp_path: Path, run_store: RunStore
+) -> None:
+    from harness.core.models import Budget
+
+    class Endless(Script):
+        def respond(self, agent: str, step: int, req: LLMRequest) -> LLMResponse:
+            if agent.startswith("stance_researcher"):
+                return reply(("web_search", {"query": "x"}))  # never declares done
+            return super().respond(agent, step, req)
+
+    budget = Budget(max_llm_calls_per_run=1000, max_tokens_per_run=3000, max_steps_per_role=50)
+    res = run(tmp_path, run_store, Endless(), budget=budget, max_concurrency=1)
+    assert all(r.status == "role_budget_exhausted" for r in res.researchers)
+    assert all(r.steps > 0 for r in res.analysts)

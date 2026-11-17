@@ -303,7 +303,7 @@ def test_old_tool_results_are_shortened_and_requests_stop_growing(run_store: Run
     full_block = sizes[1] - sizes[0]  # one full result turn plus one model turn
     late_growth = [b - a for a, b in zip(sizes[5:], sizes[6:], strict=False)]
     assert full_block > 1000
-    assert max(late_growth) < full_block / 3, (full_block, late_growth)
+    assert max(late_growth) < full_block / 2, (full_block, late_growth)  # digest + model turn
     last = llm.calls[-1].messages
     assert sum("<tool_results>" in m.content for m in last) == 3
     assert sum("<tool_results_digest" in m.content for m in last) == 8
@@ -352,3 +352,46 @@ def test_runtime_notes_survive_shortening(run_store: RunStore) -> None:
         keep_recent_results=1,
     )
     assert "<runtime_error>" in "".join(m.content for m in llm.calls[-1].messages)
+
+
+# ------------------------------------------------------------------ per-role token budget (2e)
+
+
+def _role(llm: FakeLLM, ctx: ToolContext, **kw: Any):  # type: ignore[no-untyped-def]
+    return run_role(
+        role="stance_researcher",
+        system=SYSTEM,
+        task=TASK,
+        llm=llm,
+        registry=default_registry(),
+        ctx=ctx,
+        **({"max_steps": 10} | kw),
+    )
+
+
+def test_role_token_cap_stops_the_role(run_store: RunStore) -> None:
+    llm = FakeLLM(lambda req: reply(("web_search", {"query": "x"})))  # 15 tokens per call
+    res = _role(llm, ctx_for(run_store), max_role_tokens=40)
+    assert (res.status, res.steps) == ("role_budget_exhausted", 3)  # 15, 30, 45 >= 40
+
+
+def test_save_note_when_two_steps_are_left(run_store: RunStore) -> None:
+    from harness.agents.runner import SAVE_NOTE
+
+    llm = FakeLLM(lambda req: reply(("web_search", {"query": "x"})))
+    _role(llm, ctx_for(run_store), max_steps=5)
+    texts = ["".join(m.content for m in r.messages[-1:]) for r in llm.calls]
+    flagged = [SAVE_NOTE in t for t in texts]
+    assert flagged == [False, False, False, True, False]  # said once, before the last 2 steps
+    assert SAVE_NOTE in "".join(m.content for m in llm.calls[-1].messages)  # and kept
+
+
+def test_save_note_when_the_role_budget_is_nearly_spent(run_store: RunStore) -> None:
+    from harness.agents.runner import SAVE_NOTE
+
+    llm = FakeLLM(lambda req: reply(("web_search", {"query": "x"})))
+    _role(llm, ctx_for(run_store), max_steps=50, max_role_tokens=100)
+    first_flag = next(
+        i for i, r in enumerate(llm.calls) if SAVE_NOTE in "".join(m.content for m in r.messages)
+    )
+    assert first_flag == 6  # 6 calls x 15 = 90 tokens spent: 10 left, under 15% of 100

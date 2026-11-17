@@ -41,13 +41,19 @@ from harness.store.logs import LLMCallRecord
 from harness.tools.context import ToolContext
 from harness.tools.registry import Registry, ToolResult
 
-RoleStatus = Literal["done", "step_cap", "budget_exhausted", "llm_error"]
+RoleStatus = Literal["done", "step_cap", "budget_exhausted", "role_budget_exhausted", "llm_error"]
 
 NUDGE = (
     "You replied without calling a tool. Continue with a tool call; when your work is "
     "complete, call declare_done."
 )
 MAX_ERROR_CHARS = 300
+SAVE_NOTE = (
+    "Runtime note: your step or token budget is nearly used up. Save your work now "
+    "(store what you have found with the tools), then call declare_done."
+)
+SAVE_WHEN_STEPS_LEFT = 2
+SAVE_WHEN_TOKENS_LEFT = 0.15  # share of the role's token cap
 DEFAULT_KEEP_RECENT_RESULTS = 3  # ASSUMPTION (2e): see docs/decisions.md "Session 2e"
 
 # Which field of a write tool's result names the object it wrote.
@@ -215,6 +221,7 @@ def run_role(
     max_steps: int,
     max_tokens: int = DEFAULT_MAX_TOKENS,
     keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
+    max_role_tokens: int | None = None,
 ) -> RoleResult:
     """Run one role instance to completion. Never raises for model or tool misbehaviour."""
     if max_steps < 1:
@@ -269,7 +276,18 @@ def run_role(
         else:
             history.append(_Turn("user", text))
 
+    warned = False
     while steps < max_steps:
+        spent = tokens_in + tokens_out
+        if max_role_tokens is not None and spent >= max_role_tokens:
+            return finish("role_budget_exhausted")
+        low_tokens = (
+            max_role_tokens is not None
+            and max_role_tokens - spent < SAVE_WHEN_TOKENS_LEFT * max_role_tokens
+        )
+        if not warned and (max_steps - steps <= SAVE_WHEN_STEPS_LEFT or low_tokens):
+            tell(SAVE_NOTE)
+            warned = True
         if not ctx.budget.try_acquire_call():
             return finish("budget_exhausted")
         steps += 1

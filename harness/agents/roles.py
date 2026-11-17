@@ -11,7 +11,7 @@ import json
 from collections.abc import Sequence
 
 from harness.agents import prompts
-from harness.agents.runner import RoleResult, run_role
+from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_role
 from harness.agents.setup import SetupResult, scenario_block
 from harness.core.models import ActorProfile, ImpactTarget, Outcome
 from harness.core.scenario_config import ScenarioConfig
@@ -53,6 +53,8 @@ def run_stance_researcher(
     llm: LLMClient,
     registry: Registry,
     ctx: ToolContext,
+    max_role_tokens: int | None = None,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
 ) -> RoleResult:
     system = prompts.render(
         "stance_researcher",
@@ -67,6 +69,8 @@ def run_stance_researcher(
         registry=registry,
         ctx=ctx,
         max_steps=ctx.budget.max_steps_per_role,
+        max_role_tokens=max_role_tokens,
+        keep_recent_results=keep_recent_results,
     )
 
 
@@ -122,6 +126,8 @@ def run_impact_analyst(
     llm: LLMClient,
     registry: Registry,
     ctx: ToolContext,
+    max_role_tokens: int | None = None,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
 ) -> RoleResult:
     profiles = ctx.store.objects.as_of(ctx.as_of).query(ActorProfile)
     system = prompts.render(
@@ -137,4 +143,6 @@ def run_impact_analyst(
         registry=registry,
         ctx=ctx,
         max_steps=ctx.budget.max_steps_per_role,
+        max_role_tokens=max_role_tokens,
+        keep_recent_results=keep_recent_results,
     )

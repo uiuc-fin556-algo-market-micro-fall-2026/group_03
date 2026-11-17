@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from harness.agents.planner import PlanOutcome, run_planner
 from harness.agents.roles import analyst_groups, run_impact_analyst, run_stance_researcher
@@ -25,8 +26,8 @@ from harness.agents.runner import RoleResult
 from harness.agents.setup import SetupResult, set_up
 from harness.core.budget import BudgetMeter, BudgetUsage
 from harness.core.clock import Clock, ReplayClock
-from harness.core.models import ImpactEstimate, ImpactTarget, Outcome
-from harness.core.scenario_config import ScenarioConfig
+from harness.core.models import ActorProfile, ImpactEstimate, ImpactTarget, Outcome
+from harness.core.scenario_config import ResearchSettings, ScenarioConfig
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
@@ -36,7 +37,7 @@ from harness.tools.context import ToolContext
 from harness.tools.knowledge import agent_slug
 from harness.tools.registry import Registry
 
-__all__ = ["PassResult", "analyst_groups", "run_research_pass"]
+__all__ = ["PassResult", "analyst_groups", "role_token_cap", "run_research_pass"]
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,17 @@ class PassResult:
     pending: list[str]  # ids of the pending estimates the runtime wrote
     not_started: list[str]  # agent ids that got no LLM call (budget exhausted first)
     budget: BudgetUsage
+
+
+RoleKind = Literal["planner", "stance_researcher", "impact_analyst", "reporter"]
+
+
+def role_token_cap(
+    research: ResearchSettings, max_tokens_per_run: int, kind: RoleKind, n: int
+) -> int:
+    """Token cap of one instance: its kind's share of the run budget, split over ``n`` instances."""
+    share: float = getattr(research.role_token_shares, kind)
+    return int(share * max_tokens_per_run / max(n, 1))
 
 
 def _run_all[T](jobs: Sequence[Callable[[], T]], max_concurrency: int) -> list[T]:
@@ -92,37 +104,63 @@ def run_research_pass(
         )
 
     s = set_up(cfg, data=data, store=store.objects, as_of=as_of)
-    planner, plan = run_planner(cfg, s, llm=llm, registry=registry, ctx=ctx("planner#1"))
+    total = cfg.scenario.budget.max_tokens_per_run
+    keep = cfg.research.keep_recent_results
 
-    research_jobs = [
-        (
-            lambda p=p, i=i: run_stance_researcher(
-                cfg,
-                s,
-                p,
-                plan.tasks_by_actor.get(p.id, []),
-                llm=llm,
-                registry=registry,
-                ctx=ctx(f"stance_researcher#{i}"),
-            )
+    def cap(kind: RoleKind, n: int) -> int:
+        return role_token_cap(cfg.research, total, kind, n)
+
+    planner, plan = run_planner(
+        cfg,
+        s,
+        llm=llm,
+        registry=registry,
+        ctx=ctx("planner#1"),
+        max_role_tokens=cap("planner", 1),
+        keep_recent_results=keep,
+    )
+
+    researcher_cap = cap("stance_researcher", len(plan.actor_profiles))
+
+    def researcher(i: int, profile: ActorProfile) -> Callable[[], RoleResult]:
+        return lambda: run_stance_researcher(
+            cfg,
+            s,
+            profile,
+            plan.tasks_by_actor.get(profile.id, []),
+            llm=llm,
+            registry=registry,
+            ctx=ctx(f"stance_researcher#{i}"),
+            max_role_tokens=researcher_cap,
+            keep_recent_results=keep,
         )
-        for i, p in enumerate(plan.actor_profiles, start=1)
-    ]
-    researchers = _run_all(research_jobs, max_concurrency)
+
+    researchers = _run_all(
+        [researcher(i, p) for i, p in enumerate(plan.actor_profiles, start=1)], max_concurrency
+    )
 
     cells: list[tuple[str, Outcome, list[ImpactTarget]]] = []
     for outcome in s.outcomes:
         for group in analyst_groups(plan.targets, cfg.research.analyst_group_size):
             cells.append((f"impact_analyst#{len(cells) + 1}", outcome, group))
-    analyst_jobs = [
-        (
-            lambda a=a, o=o, g=g: run_impact_analyst(
-                cfg, s, o, g, llm=llm, registry=registry, ctx=ctx(a)
-            )
+    analyst_cap = cap("impact_analyst", len(cells))
+
+    def analyst(
+        agent_id: str, outcome: Outcome, group: list[ImpactTarget]
+    ) -> Callable[[], RoleResult]:
+        return lambda: run_impact_analyst(
+            cfg,
+            s,
+            outcome,
+            group,
+            llm=llm,
+            registry=registry,
+            ctx=ctx(agent_id),
+            max_role_tokens=analyst_cap,
+            keep_recent_results=keep,
         )
-        for a, o, g in cells
-    ]
-    analysts = _run_all(analyst_jobs, max_concurrency)
+
+    analysts = _run_all([analyst(a, o, g) for a, o, g in cells], max_concurrency)
 
     pending: list[str] = []
     for (agent_id, outcome, group), result in zip(cells, analysts, strict=True):

@@ -24,7 +24,7 @@ from harness.agents.report import (
 )
 from harness.agents.report_check import CheckResult, check_report
 from harness.agents.reporter import footnote_ids, run_reporter
-from harness.agents.research_pass import PassResult, run_research_pass
+from harness.agents.research_pass import PassResult, role_token_cap, run_research_pass
 from harness.agents.runner import RoleResult
 from harness.agents.setup import scenario_block
 from harness.core.budget import BudgetMeter, BudgetUsage
@@ -205,6 +205,10 @@ def run_static(
             registry=registry,
             ctx=ctx,
             scenario=scenario_block(cfg, pr.setup),
+            max_role_tokens=role_token_cap(
+                cfg.research, cfg.scenario.budget.max_tokens_per_run, "reporter", 1
+            ),
+            keep_recent_results=cfg.research.keep_recent_results,
         )
 
         usage = budget.usage()

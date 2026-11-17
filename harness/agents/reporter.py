@@ -10,7 +10,7 @@ from collections.abc import Set
 
 from harness.agents import prompts
 from harness.agents.report import ReportData
-from harness.agents.runner import RoleResult, run_role
+from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_role
 from harness.llm.client import LLMClient
 from harness.tools.context import ToolContext
 from harness.tools.registry import Registry
@@ -38,6 +38,8 @@ def run_reporter(
     registry: Registry,
     ctx: ToolContext,
     scenario: str | None = None,
+    max_role_tokens: int | None = None,
+    keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
 ) -> tuple[RoleResult, dict[str, str] | None]:
     """Run the reporter; return its result and the last accepted prose (or None)."""
     system = prompts.render(
@@ -53,6 +55,8 @@ def run_reporter(
         registry=registry,
         ctx=ctx,
         max_steps=ctx.budget.max_steps_per_role,
+        max_role_tokens=max_role_tokens,
+        keep_recent_results=keep_recent_results,
     )
     submitted = result.last_results.get("submit_report")
     if submitted is None:
