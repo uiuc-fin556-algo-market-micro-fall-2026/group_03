@@ -126,7 +126,7 @@ based only on that run's budget and tool logs:
       `role_budget_exhausted`; a runtime "save your work" note near a cap.
 - [x] Stance researchers save their profile after each topic.
 - [x] Fuller tool log: `tool_calls` keep the result the model saw; `llm_calls` keep `attempts`.
-- [ ] Rerun with `--max-tokens 1000000 --max-llm-calls 150`; estimates compared with truth in the summary.
+- [x] Rerun with `--max-tokens 1000000 --max-llm-calls 150`; estimates compared with truth in the summary.
 
 ## Tests (all with `FakeLLM`)
 
@@ -227,4 +227,62 @@ these notes. Nothing in the code or prompts was changed because of it.
 7. **The fake tools behaved.** Two researchers tried `voting_record`, got `not_available`, and carried on.
 8. **The reporter got no budget,** so the report has no prose. It is still a valid, fully footnoted,
    all-pending report.
+
+**Rerun after session 2e** (`run_20261117T025531Z_28a055`; same scenario and `as_of`,
+`--max-tokens 1000000 --max-llm-calls 150`, git `fad32e9`). `truth.json` was read by hand only after the run,
+for these notes. Nothing in the code or prompts was changed because of it.
+
+*From the logs (what 2e changed):*
+1. **The run completed.** It used 90 of 150 calls and 924,921 tokens in / 30,834 out. All 12 analysts ran
+   (40 calls, 488k tokens), every one of the 48 cells has an estimate or a declared null (none pending), the
+   reporter wrote both prose sections, and the report check passed.
+2. **Input stays flat.** Stance-researcher calls stay at 7–8k input tokens per call, where last time they
+   grew to about 15k.
+3. **Profiles were saved along the way.** Five of six researchers stopped at their role cap (about 58k
+   tokens each), yet all six profiles were saved with stances; last time only one of six was.
+4. **Retries are now visible:** 10 of the 90 calls were CLI retries, and each counts twice against the
+   budget.
+5. **Still truncated:** `read_sibling_trail` was cut 12 times, and `news_feed_query` 7 times.
+6. **The prose rule worked.** `submit_report` refused one summary for "80%" without a footnote, and the
+   reporter fixed it.
+7. **The reporter caught a weak link.** It noted that cell `[^c17]` cites "analysts calling the pledge a
+   headwind" with no such claim in the evidence. That's a reasoning-chain gap for the verifier panel in
+   phase 4.
+
+*Against `truth.json`.* The planted conditional effect of an outcome is β × (the probability jump at
+resolution) at the run's probabilities (`HOUSE_D` 0.606, `SENATE_D` 0.086, `GOV_XX` 0.666).
+
+| Target | Outcome | Planted | Run | Sign | (planted − run) / sd |
+|---|---|---|---|---|---|
+| SYN_ENRG | SENATE_D yes | −0.073 | −0.006 ± 0.012 | same | −5.6 |
+| SYN_HLTH | SENATE_D yes | +0.082 | +0.007 ± 0.014 | same | +5.4 |
+| SYN_DEFN | HOUSE_D no | +0.042 | +0.004 ± 0.012 | same | +3.2 |
+| SYN_ENRG | HOUSE_D no | +0.036 | +0.004 ± 0.012 | same | +2.7 |
+| SYN_XXUT | GOV_XX no | +0.053 | +0.020 ± 0.025 | same | +1.3 |
+| SYN_XXUT | GOV_XX yes | −0.027 | −0.030 ± 0.025 | same | +0.1 |
+| SYN_HLTH | SENATE_D no | −0.008 | −0.010 ± 0.020 | same | +0.1 |
+
+8. **Signs: 7 of 7 right.** Every estimated cell points the same way as the planted effect.
+9. **Null control passes.** All three null targets (SYN_NUL1–3) read "no detectable effect" in both files,
+   and none of their cells got a number.
+10. **Sizes are 9–12× too small, and the spreads too tight.** Only 2 of the 7 cells are within one sd of the
+    planted value, and four are 2.7–5.6 sd off. On the design §15 recovery check (right sign and within
+    one standard error), 2 of 7 pass. The analysts have mechanisms but no size information, and only one
+    cell used a price window.
+11. **Five planted effects were declared null.**
+    - SYN_ENRG and SYN_DEFN for HOUSE_D yes;
+    - SYN_ENRG for SENATE_D no (planted +0.007, effectively nothing);
+    - SYN_WEAK, the low-signal target, for both HOUSE_D outcomes.
+
+    For SYN_WEAK, this run found no infrastructure-grant claim (the first run did); the HOUSE_D researcher
+    reached its cap first. With no evidence, the null is honest, but it's a miss.
+12. **The forecast means aren't 0, and they should be.** The planted effects satisfy
+    p·μ_yes + (1 − p)·μ_no = 0, because prices already reflect p. So the planted expected effect of every
+    target is 0. The run gives −0.013 for SYN_XXUT and −0.009 for SYN_HLTH, because the analysts estimate
+    the yes and no cells separately with nothing tying them together. This is a modelling point for
+    phase 4 (market attribution and the combination of research with market evidence), not a change now.
+13. **The misleading documents didn't get in.** None of the ten was fetched, cited, or even appeared in a
+    search result; the tool log now keeps full results, so this can be checked. The researchers searched
+    by actor, and the misleading commentary isn't tied to actors. All 12 claims come from stance
+    documents, and each claim's direction matches its document's planted label.
 
