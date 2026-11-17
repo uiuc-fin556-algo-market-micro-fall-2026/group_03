@@ -564,3 +564,79 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   runner must put tool results in the conversation as clearly delimited data (with the notice where set),
   never as system or instruction text.
 - **Reason:** a guard against prompt injection, needed before real news arrives in phase 7. Requested by the user.
+
+### 2026-11-17 — Scenario config: research settings
+- **Phase:** 2c
+- **Decision:** an optional `research:` section in the scenario YAML. It becomes `ScenarioConfig.research`,
+  not a field of the `Scenario` model. The fields, with placeholder defaults:
+  - `analyst_group_size: 4`: targets per impact analyst.
+  - `min_target_score: 0.5`: discovery cut-off. A score equal to the cut-off is kept.
+  - `horizon_days: 1`: one horizon for every estimate in a run. Analysts are told it, and pending cells use it.
+  - `venue_of_record`: unset means the first venue alphabetically. ASSUMPTION for open question §16.1.
+
+  The setting is `min_target_score`, not "candidate score": "candidate" is a domain word that the guard on
+  `harness/core` rejects. Prompts and tool texts say "proposed targets" for the same reason.
+- **Options considered:** fields on `Scenario` (a core-model change); hard-coded values.
+- **Reason:** these say how a pass runs, not what the scenario asks. Chosen by the user.
+
+### 2026-11-17 — Research pass: setup by code, plan by the planner
+- **Phase:** 2c
+- **Decision:**
+  - **Setup is code.** It stores the `Scenario`, one `DriverMarket` per driver (`mkt_<contract>`, `venue` =
+    venue of record), the two marginal outcomes `out_<contract>_yes` / `_no`, and one `ImpactTarget` per
+    configured ticker. A target's name and attributes come from the entity whose `ticker` attribute matches.
+    Everything is stamped `as_of`. A driver that isn't open at `as_of`, or isn't on the configured venue,
+    stops the run with `SetupError`.
+  - **`submit_plan`** (planner only) validates the plan and stores nothing. Code applies the last accepted
+    plan after the role ends, even if the role stopped at a cap:
+    - actor profiles v1 (`act_<entity_id>`, no stances);
+    - tasks per actor;
+    - joint outcomes, listed with status "deferred to phase 4" and not stored as `Outcome`s.
+
+    No plan at all means no stance researchers, and zero proposals in a discovery run.
+  - **Discovery:** every proposed target is stored as an `ImpactTarget` with
+    `metadata.discovery = {status: pending|dropped, score, mechanism, accepted_by: "auto" | reason}`.
+    A proposal is dropped if its score is below `min_target_score` or its ticker has no price data at
+    `as_of`. Each drop is logged with its reason. The kept list is accepted automatically, because the
+    run is non-interactive. The planner is not told the cut-off, so it can't aim its scores just above it.
+  - **Order:** the planner, then all stance researchers (one per actor), then all impact analysts (one
+    per outcome × group of targets). Agent ids are deterministic (`planner#1`, `stance_researcher#<n>`,
+    `impact_analyst#<n>`). Same-role instances run in a thread pool of `max_concurrency`; the caller reads
+    `HARNESS_LLM_MAX_CONCURRENCY`, and agents code reads no environment.
+  - **One moment:** all agents share one budget meter and a `ReplayClock` fixed at `as_of`, so
+    `ctx.as_of == clock.now()`.
+  - **Pending cells:** each outcome × target cell an analyst left without an estimate is written by the
+    runtime as `pending`. That covers an analyst that stopped early, one that never started because the
+    budget ran out, and one that finished without an estimate. The cell gets `created_by = None`,
+    `method = "runtime"`, and the reason in `rationale`.
+- **Options considered:** parsing the planner's last text reply as JSON; the planner creating outcomes.
+- **Reason:** determinism to code, judgment to the LLM, and every dropped target on record for honest
+  counts in the report. Chosen by the user.
+
+### 2026-11-17 — Role runner: conversation format and failure handling
+- **Phase:** 2c
+- **Decision:**
+  - One step is one LLM call, and the budget is checked before each one. The statuses are `done`,
+    `step_cap`, `budget_exhausted` and `llm_error`. The step cap is `Budget.max_steps_per_role`.
+  - **Conversation format:** `Message` carries only text, so every backend sees the same thing.
+    - The model's turn is JSON `{"text", "tool_calls"}`.
+    - Tool results go in one user message, as `<tool_results>` holding a `<tool_result id tool ok
+      untrusted>` block per call. The `ToolResult` JSON is inside, with `<` escaped as `<`.
+      Attribute values are HTML-escaped.
+    - Untrusted results add a `NOTICE:` line.
+    - Actor profiles in the analyst prompt are passed the same way, as delimited JSON data.
+
+    This is how the 2b prompt-injection requirement is met.
+  - A text-only reply gets a fixed nudge and counts as a step.
+  - **Unusable replies:** a reply the client rejects (`LLMResponseFormatError`, e.g. a call to a tool
+    that wasn't offered) is logged. The role then gets a `<runtime_error>` with code `invalid_reply`,
+    merged into the user turn so roles keep alternating, and continues. So the spec's "a role that tries
+    a forbidden tool gets the right structured error, and the run continues" holds even though every
+    backend refuses calls to tools that weren't offered. Any other `LLMError` stops the role with
+    `llm_error`.
+  - Every LLM call (including failed ones) is written to `llm_calls`, now with `agent_id`. It's also
+    recorded in the meter, with no token counts for a failed call.
+  - `RoleResult` keeps the ids written (claims, profiles, estimates) and the last ok result of each tool.
+    The planner reads its plan from the last `submit_plan`.
+- **Reason:** the same loop for every role, nothing that can crash a run, and an audit trail of every
+  call.
