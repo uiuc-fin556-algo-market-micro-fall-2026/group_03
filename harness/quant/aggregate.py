@@ -28,6 +28,9 @@ driver effects are additive and independent; correlated drivers make the interva
 until phase 4 models joint outcomes. The interval is normal-approximate at ``ci_level``
 (default 0.8). Any pending cell or missing probability -> ``pending``; every cell null ->
 ``no_detectable_effect`` with no number; otherwise ``estimated``.
+
+Phase 4c adds ``aggregation="bayesian"`` (:mod:`harness.quant.bayesian`) behind the scenario's
+``analysis.aggregation`` flag; this simple method stays the default.
 """
 
 from __future__ import annotations
@@ -37,9 +40,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import NormalDist
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from harness.core.models import Claim, Forecast, ImpactEstimate, ImpactTarget
+
+if TYPE_CHECKING:
+    from harness.quant.bayesian import BayesInputs
 
 PRICE_REF_CONFIDENCE = 0.5  # ASSUMPTION: a price window is one source of middling confidence
 DEFAULT_CI_LEVEL = 0.8  # ASSUMPTION: matches the 80% coverage check of design §15
@@ -66,6 +72,14 @@ class Cell:
     null_ids: tuple[str, ...] = ()
     pending_ids: tuple[str, ...] = ()
     note: str | None = None
+    # aggregation: bayesian (phase 4c) only; see harness/quant/bayesian.py
+    method: Literal["research", "research_and_market", "market_led"] | None = None
+    prior_mean: float | None = None  # the research (or neutral) prior before market evidence
+    prior_sd: float | None = None
+    market_evidence_ref: str | None = None  # "mev_<...>@v<n>"
+    gap_mean: float | None = None  # posterior yes - no of the driver (beta units)
+    gap_sd: float | None = None
+    market_weight: float | None = None  # share of the gap's precision from the market
 
 
 @dataclass(frozen=True)
@@ -159,8 +173,32 @@ def aggregate(
     estimates: Sequence[ImpactEstimate],
     claims: Mapping[str, Claim],
     ci_level: float = DEFAULT_CI_LEVEL,
+    aggregation: Literal["simple", "bayesian"] = "simple",
+    bayes: BayesInputs | None = None,
 ) -> AggregateResult:
-    """One Forecast per target (id ``fct_<target id>``, created at ``as_of``) and every cell."""
+    """One Forecast per target (id ``fct_<target id>``, created at ``as_of``) and every cell.
+
+    ``aggregation="bayesian"`` (phase 4c) needs ``bayes`` and is computed by
+    :func:`harness.quant.bayesian.aggregate_bayesian`; ``simple`` is the phase 2 method below.
+    """
+    if aggregation == "bayesian":
+        if bayes is None:
+            raise ValueError("aggregation 'bayesian' needs bayes inputs")
+        from harness.quant.bayesian import aggregate_bayesian
+
+        return aggregate_bayesian(
+            scenario_id=scenario_id,
+            as_of=as_of,
+            targets=targets,
+            drivers=drivers,
+            probabilities=probabilities,
+            estimates=estimates,
+            claims=claims,
+            ci_level=ci_level,
+            bayes=bayes,
+        )
+    if aggregation != "simple":
+        raise ValueError(f"unknown aggregation {aggregation!r}")
     z = NormalDist().inv_cdf(0.5 + ci_level / 2)
     cells: dict[tuple[str, str], Cell] = {}
     forecasts: list[Forecast] = []
