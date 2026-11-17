@@ -117,6 +117,7 @@ class FactorRegressionOut(_PairOut):
     loading_se: dict[str, float]
     r2: float
     hac_lags: int
+    se_method: str  # "hac_hc3" (leverage-adjusted Newey-West, the default) or "hac"
 
 
 class EventStudyOut(ToolOutput):

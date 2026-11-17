@@ -2,8 +2,17 @@
 
     r_t = a + beta * dp_t + sum_f lam_f * F_f,t + e_t
 
-OLS with an intercept and Newey-West (HAC) standard errors, ``maxlags`` from the rule
-``floor(4 (n / 100) ** (2/9))`` unless given. ``beta`` is in :data:`BETA_UNITS`: return per 1.00
+OLS with an intercept. Standard errors (``se_method``):
+
+- ``"hac_hc3"`` (default since 4b): Newey-West (Bartlett) HAC on **leverage-adjusted** residuals
+  ``e_i / (1 - h_ii)`` (HC3-style). On generated data the plain HAC's 80% intervals covered the
+  planted beta only ~59% of the time: a few large driver-jump bars have high leverage and plain
+  sandwich errors understate their influence. This one covered ~75% (effect) and ~83% (null)
+  over 150 seeds (docs/decisions.md "Market attributor").
+- ``"hac"``: statsmodels' Newey-West HAC (phase 4a).
+
+``maxlags`` from the rule ``floor(4 (n / 100) ** (2/9))`` unless given; p-values are two-sided
+normal, as statsmodels' HAC. ``beta`` is in :data:`BETA_UNITS`: return per 1.00
 change in probability (= 100 points). Rows are aligned on time (inner join); ``exclude`` drops
 rows (e.g. confounded bars). See docs/decisions.md "Analysis tools".
 """
@@ -12,13 +21,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
+from scipy import stats
 
 from harness.quant.align import BETA_UNITS
+
+SeMethod = Literal["hac_hc3", "hac"]
 
 
 class InsufficientData(ValueError):
@@ -44,6 +56,7 @@ class RegressionResult:
     hac_lags: int
     residuals: pd.Series = field(repr=False)
     beta_units: str = BETA_UNITS
+    se_method: SeMethod = "hac_hc3"
 
     def summary(self) -> dict[str, Any]:
         """JSON-native numbers (no residual series)."""
@@ -60,6 +73,7 @@ class RegressionResult:
             "loading_se": dict(self.loading_se),
             "r2": self.r2,
             "hac_lags": self.hac_lags,
+            "se_method": self.se_method,
         }
 
 
@@ -84,6 +98,7 @@ def factor_regression(
     *,
     exclude: pd.Series | None = None,
     hac_lags: int | None = None,
+    se_method: SeMethod = "hac_hc3",
 ) -> RegressionResult:
     data, excluded = _design(returns, dp, factors, exclude)
     k = 2 + factors.shape[1]
@@ -93,8 +108,16 @@ def factor_regression(
         raise InsufficientData("dp has no variation in these rows")
     x = sm.add_constant(data[["__dp", *factors.columns]], has_constant="add")
     lags = newey_west_lags(len(data)) if hac_lags is None else hac_lags
-    fit = sm.OLS(data["__r"], x).fit(cov_type="HAC", cov_kwds={"maxlags": lags})
-    params, bse, tv, pv = fit.params, fit.bse, fit.tvalues, fit.pvalues
+    if se_method == "hac":
+        fit = sm.OLS(data["__r"], x).fit(cov_type="HAC", cov_kwds={"maxlags": lags})
+        params, bse, tv, pv = fit.params, fit.bse, fit.tvalues, fit.pvalues
+    else:
+        fit = sm.OLS(data["__r"], x).fit()
+        params = fit.params
+        cov = _hac_hc3(x.to_numpy(), np.asarray(fit.resid), lags)
+        bse = pd.Series(np.sqrt(np.diag(cov)), index=params.index)
+        tv = params / bse
+        pv = pd.Series(2 * stats.norm.sf(np.abs(tv.to_numpy())), index=params.index)
     return RegressionResult(
         beta=float(params["__dp"]),
         se=float(bse["__dp"]),
@@ -108,4 +131,20 @@ def factor_regression(
         r2=float(fit.rsquared),
         hac_lags=lags,
         residuals=pd.Series(np.asarray(fit.resid), index=data.index, name="residual"),
+        se_method=se_method,
     )
+
+
+def _hac_hc3(x: np.ndarray, resid: np.ndarray, lags: int) -> np.ndarray:
+    """Newey-West covariance of OLS coefficients on leverage-adjusted residuals."""
+    xtx_inv = np.linalg.pinv(x.T @ x)
+    h = np.einsum("ij,jk,ik->i", x, xtx_inv, x)
+    u = resid / np.clip(1.0 - h, 1e-8, None)
+    g = x * u[:, None]
+    s = g.T @ g
+    for lag in range(1, lags + 1):
+        w = 1.0 - lag / (lags + 1.0)
+        c = g[lag:].T @ g[:-lag]
+        s += w * (c + c.T)
+    cov: np.ndarray = xtx_inv @ s @ xtx_inv
+    return cov

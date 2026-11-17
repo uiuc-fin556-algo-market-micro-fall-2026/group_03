@@ -118,3 +118,24 @@ def test_event_study_needs_enough_history() -> None:
     r, f, _ = returns_with_event(0.0)
     with pytest.raises(InsufficientData, match="estimation"):
         event_study(r, f, r.index[20], estimation_bars=70)
+
+
+def test_leverage_adjusted_hac_is_the_default_and_wider_on_jump_bars() -> None:
+    """A few huge dp bars (debate jumps) have high leverage; plain HAC understates their weight."""
+    r, dp, f = frame(n=300, seed=8)  # few bars: each jump bar has leverage h of about 0.1
+    dp = dp.copy()
+    rng = np.random.default_rng(8)
+    jumps = rng.choice(len(dp), 6, replace=False)
+    dp.iloc[jumps] = 0.25 * np.sign(rng.normal(size=6))
+    r = (
+        0.05 * dp
+        + 0.8 * f["MKT"]
+        - 0.3 * f["RATES"]
+        + rng.normal(0, 0.002, len(dp)) * (1 + 20 * (dp.abs() > 0.2))
+    )
+    default = factor_regression(r, dp, f)
+    plain = factor_regression(r, dp, f, se_method="hac")
+    assert default.se_method == "hac_hc3" and plain.se_method == "hac"
+    assert default.beta == pytest.approx(plain.beta)  # same estimate, different se
+    assert default.se > 1.1 * plain.se
+    assert default.summary()["se_method"] == "hac_hc3"
