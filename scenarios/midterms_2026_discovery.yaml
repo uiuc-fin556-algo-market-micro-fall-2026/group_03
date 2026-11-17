@@ -58,3 +58,11 @@ analysis:
   # hac_lags: 4               # Newey-West lags; unset = the rule floor(4 (n/100)^(2/9))
   attribution_alpha: 0.05     # market attributor: significance of the regression and the placebo
   attribution_lookback_days: 60  # history the attributor uses, up to as_of
+  # Aggregation (phase 4c; docs/decisions.md "Bayesian combine" and the entries after it).
+  aggregation: bayesian       # simple = phase 2 evidence-score weighting; bayesian = prior + passed market evidence, Monte Carlo
+  mc_draws: 20000             # Monte Carlo draws per forecast
+  band_fallback_spread: 0.10  # probability: spread assumed when the venue of record's book is empty
+  neutral_prior_sd: 0.10      # return: prior sd of a cell research left without a number, when market evidence passed
+  min_prior_sd: 0.02          # return: floor on a research cell's sd when it is combined with market evidence
+  copula_lookback_days: 60    # history of logit changes for the copula's correlation
+  copula_min_obs: 48          # fewer paired hourly changes: drivers treated as independent

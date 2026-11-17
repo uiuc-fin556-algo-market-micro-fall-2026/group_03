@@ -267,7 +267,21 @@ def build_report_data(
         fid = f"f{i}"
         refs = " ".join(f"[^{cell_fn[k]}]" for k in cell_fn if k[1] == t)
         prefs = " ".join(f"[^{v}]" for v in prob_fn.values())
-        if fct.status == "estimated":
+        if fct.status == "estimated" and fct.method != "simple":
+            mev = ", ".join(fct.market_evidence_refs) or "none"
+            led = (
+                " Market-led: passed market evidence filled a cell research left without a "
+                "number (wide neutral prior)."
+                if fct.method == "bayesian_market_led"
+                else ""
+            )
+            text = (
+                f"{fct.id}: research prior combined with passed market evidence ({mev}) by "
+                f"precision; {fct.mc_draws} Monte Carlo draws over each driver's probability "
+                f"band and the joint outcome model ({fct.joint_model}); central "
+                f"{fct.ci_level:.0%} interval.{led} Cells {refs}; probabilities {prefs}."
+            )
+        elif fct.status == "estimated":
             text = (
                 f"{fct.id}: sum over drivers of p·mean(yes) + (1−p)·mean(no), variances added "
                 f"(drivers assumed independent); normal {fct.ci_level:.0%} interval. "

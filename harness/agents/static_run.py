@@ -15,7 +15,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from harness.agents.probabilities import DriverProbability, driver_probabilities
+from harness.agents.probabilities import (
+    DriverProbability,
+    bayes_inputs,
+    driver_probabilities,
+)
 from harness.agents.report import (
     DiscoverySummary,
     ReportData,
@@ -47,6 +51,14 @@ ASSUMPTION_NOTES = (
     "Assumption (open question 16.5): driver effects add and are independent; correlated "
     "drivers make the interval too narrow until joint outcomes are modelled (phase 4).",
 )
+BAYESIAN_NOTES = (
+    "Assumption (open question 16.1): driver probabilities are the mid of the venue of record; "
+    "the band around it comes from its spread and the gap to other venues.",
+    "Assumption (open question 16.5): driver effects add; the drivers' outcomes are joined by a "
+    "Gaussian copula on the correlation of their logit changes.",
+    "Research estimates are the prior; only market evidence that passed the attributor's tests "
+    "is combined with them. Intervals are central Monte Carlo intervals.",
+)
 
 
 @dataclass(frozen=True)
@@ -68,6 +80,7 @@ def _notes(
     usage: BudgetUsage,
     reporter: RoleResult,
     prose: Mapping[str, str] | None,
+    aggregation: str = "simple",
 ) -> list[str]:
     notes: list[str] = []
     if usage.reason:
@@ -98,7 +111,7 @@ def _notes(
         )
     if prose is None:
         notes.append("The reporter submitted no prose.")
-    return [*notes, *ASSUMPTION_NOTES]
+    return [*notes, *(BAYESIAN_NOTES if aggregation == "bayesian" else ASSUMPTION_NOTES)]
 
 
 def _discovery(pr: PassResult, agg: AggregateResult) -> DiscoverySummary | None:
@@ -164,14 +177,20 @@ def run_static(
             Driver(m.contract_id, f"out_{m.contract_id}_yes", f"out_{m.contract_id}_no")
             for m in pr.setup.driver_markets
         ]
+        probs = {k: v.p for k, v in probabilities.items()}
+        bayes = None
+        if cfg.analysis.aggregation == "bayesian":
+            bayes, _ = bayes_inputs(data, view, pr.setup.driver_markets, as_of, probs, cfg.analysis)
         agg = aggregate(
             scenario_id=scenario_id,
             as_of=as_of,
             targets=pr.plan.targets,
             drivers=drivers,
-            probabilities={k: v.p for k, v in probabilities.items()},
+            probabilities=probs,
             estimates=view.query(ImpactEstimate),
             claims={c.id: c for c in view.query(Claim)},
+            aggregation=cfg.analysis.aggregation,
+            bayes=bayes,
         )
         for f in agg.forecasts:
             store.objects.put(f)
@@ -219,7 +238,9 @@ def run_static(
         data_final: ReportData = draft.model_copy(
             update={
                 "prose": dict(prose or {}),
-                "notes": _notes(pr, probabilities, usage, reporter, prose),
+                "notes": _notes(
+                    pr, probabilities, usage, reporter, prose, cfg.analysis.aggregation
+                ),
                 "run_info": {
                     "budget": {
                         "llm_calls": usage.llm_calls,

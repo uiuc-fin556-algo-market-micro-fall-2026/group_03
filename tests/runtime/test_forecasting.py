@@ -516,3 +516,71 @@ def test_two_runs_give_identical_changelogs(tmp_path: Path) -> None:
                 )
             )
     assert outs[0] == outs[1]
+
+
+# ------------------------------------------------------------------ aggregation: bayesian (4c)
+
+
+def bayes_forecaster(store: RunStore) -> Forecaster:
+    from harness.core.scenario_config import AnalysisSettings
+
+    return Forecaster(
+        store,
+        StubData(markets()),  # type: ignore[arg-type]
+        scenario_id="scn_test",
+        rules=TriggerRules(),
+        analysis=AnalysisSettings(aggregation="bayesian", mc_draws=5000),
+    )
+
+
+def passed_evidence(target: str, at: datetime) -> Any:
+    from harness.core.models import MarketEvidence
+
+    return MarketEvidence(
+        id=f"mev_{target}_C",
+        created_at=at,
+        target_id=target,
+        contract_id="C",
+        venue="VENUE_A",
+        as_of=at,
+        lookback_start=at - timedelta(days=60),
+        status="passed",
+        move_past_threshold=True,
+        residual_significant=True,
+        placebo_clear=True,
+        move_pts=8.0,
+        beta=-0.06,
+        se=0.005,
+        placebo_p=0.01,
+    )
+
+
+def test_the_flag_switches_the_forecaster_to_monte_carlo(fstore: RunStore) -> None:
+    f = bayes_forecaster(fstore)
+    f.update(["tgt_a", "tgt_b"], hour(10))
+    a = fstore.objects.get("fct_tgt_a")
+    assert isinstance(a, Forecast) and a.method == "bayesian"
+    assert a.mc_draws == 5000 and [i.level for i in a.intervals] == [0.5, 0.8, 0.95]
+    assert a.joint_model == "gaussian_copula" and a.probability_band_sd["C"] > 0
+    b = fstore.objects.get("fct_tgt_b")
+    assert isinstance(b, Forecast) and b.status == "no_detectable_effect"
+
+
+def test_same_inputs_at_a_later_event_write_no_new_version(fstore: RunStore) -> None:
+    """The Monte Carlo seed does not depend on as_of, so unchanged inputs give unchanged numbers."""
+    f = bayes_forecaster(fstore)
+    f.update(["tgt_a"], hour(10))
+    first = f.update(["tgt_a"], hour(10))
+    assert first.updates == [] and first.unchanged == ["tgt_a"]
+
+
+def test_passed_evidence_is_used_only_once_visible(fstore: RunStore) -> None:
+    fstore.objects.put(passed_evidence("tgt_b", hour(20)))
+    f = bayes_forecaster(fstore)
+    f.update(["tgt_b"], hour(10))
+    early = fstore.objects.get("fct_tgt_b")
+    assert isinstance(early, Forecast) and early.status == "no_detectable_effect"
+    [u] = f.update(["tgt_b"], hour(21)).updates
+    assert u.new.status == "estimated" and u.new.method == "bayesian_market_led"
+    assert u.new.market_evidence_refs == ["mev_tgt_b_C@v1"]
+    assert u.materiality.kind == "material"  # status changed

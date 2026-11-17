@@ -239,6 +239,38 @@ def test_bad_analysis_settings_are_rejected(tmp_path: Path, body: str) -> None:
         load_scenario(write(tmp_path, MINIMAL + f"analysis: {body}\n"), created_at=T0)
 
 
+def test_aggregation_settings_defaults_and_file(tmp_path: Path) -> None:
+    from harness.core.scenario_config import AnalysisSettings
+
+    a = AnalysisSettings()
+    assert a.aggregation == "simple" and a.mc_draws == 20_000
+    assert a.band_fallback_spread == 0.10 and a.neutral_prior_sd == 0.10
+    assert a.min_prior_sd == 0.02 and a.copula_lookback_days == 60 and a.copula_min_obs == 48
+    body = "analysis:\n  aggregation: bayesian\n  min_prior_sd: null\n  mc_draws: 5000\n"
+    cfg = load_scenario(write(tmp_path, MINIMAL + body), created_at=T0)
+    assert cfg.analysis.aggregation == "bayesian" and cfg.analysis.min_prior_sd is None
+    assert cfg.analysis.mc_draws == 5000
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{aggregation: fancy}",
+        "{mc_draws: 10}",
+        "{neutral_prior_sd: 0}",
+        "{band_fallback_spread: 2}",
+    ],
+)
+def test_bad_aggregation_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    with pytest.raises(ScenarioConfigError):
+        load_scenario(write(tmp_path, MINIMAL + f"analysis: {body}\n"), created_at=T0)
+
+
+def test_the_committed_midterms_scenarios_use_bayesian_aggregation() -> None:
+    for path in (SYNTHETIC, DISCOVERY):
+        assert load_scenario(path, created_at=T0).analysis.aggregation == "bayesian", path
+
+
 def test_committed_scenarios_name_their_factor_controls() -> None:
     for path in (SYNTHETIC, DISCOVERY):
         cfg = load_scenario(path, created_at=T0)

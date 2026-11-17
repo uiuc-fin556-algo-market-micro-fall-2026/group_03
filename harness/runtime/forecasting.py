@@ -38,7 +38,7 @@ from statistics import NormalDist
 from typing import Any, Literal
 
 from harness.agents.changelog import run_changelog_reporter
-from harness.agents.probabilities import driver_probabilities
+from harness.agents.probabilities import bayes_inputs, driver_probabilities
 from harness.core.budget import BudgetMeter
 from harness.core.clock import ReplayClock
 from harness.core.models import (
@@ -50,6 +50,7 @@ from harness.core.models import (
     Outcome,
     TriggerRules,
 )
+from harness.core.scenario_config import AnalysisSettings
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
@@ -68,6 +69,16 @@ _CONTENT = (
     "ci_level",
     "input_estimate_ids",
     "probabilities_used",
+    # aggregation: bayesian (phase 4c); defaults for simple forecasts
+    "method",
+    "units",
+    "sd",
+    "intervals",
+    "mc_draws",
+    "mc_seed",
+    "joint_model",
+    "market_evidence_refs",
+    "probability_band_sd",
 )
 
 _EPS = 1e-12
@@ -84,8 +95,12 @@ class Materiality:
 
 
 def forecast_sd(f: Forecast) -> float | None:
-    """The sd implied by an estimated forecast's normal interval, or None."""
-    if f.status != "estimated" or f.ci_low is None or f.ci_high is None or f.ci_level is None:
+    """The stored Monte Carlo sd, else the sd implied by a normal interval, or None."""
+    if f.status != "estimated":
+        return None
+    if f.sd is not None:
+        return f.sd
+    if f.ci_low is None or f.ci_high is None or f.ci_level is None:
         return None
     z = NormalDist().inv_cdf(0.5 + f.ci_level / 2)
     return (f.ci_high - f.ci_low) / (2 * z)
@@ -165,12 +180,14 @@ class Forecaster:
         scenario_id: str,
         rules: TriggerRules,
         ci_level: float = DEFAULT_CI_LEVEL,
+        analysis: AnalysisSettings | None = None,
     ) -> None:
         self._store = store
         self._data = data
         self._scenario_id = scenario_id
         self._rules = rules
         self._ci_level = ci_level
+        self._analysis = analysis or AnalysisSettings()
 
     def affected(self, routed: RoutedEvent, written: Iterable[str]) -> list[str]:
         """Target ids to re-aggregate after ``routed``, given the ids written while handling it."""
@@ -205,6 +222,9 @@ class Forecaster:
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
         markets, drivers = _drivers(view)
         probs = self.probabilities(markets, at)
+        bayes = None
+        if self._analysis.aggregation == "bayesian":
+            bayes, _ = bayes_inputs(self._data, view, markets, at, probs, self._analysis)
         agg = aggregate(
             scenario_id=self._scenario_id,
             as_of=at,
@@ -214,6 +234,8 @@ class Forecaster:
             estimates=view.query(ImpactEstimate),
             claims={c.id: c for c in view.query(Claim)},
             ci_level=self._ci_level,
+            aggregation=self._analysis.aggregation,
+            bayes=bayes,
         )
         updates: list[ForecastUpdate] = []
         unchanged: list[str] = []
@@ -242,6 +264,7 @@ class Forecaster:
 def _numbers(f: Forecast) -> dict[str, Any]:
     return {
         "version": f.version,
+        "method": f.method,
         "status": f.status,
         "mean": f.mean,
         "ci_low": f.ci_low,

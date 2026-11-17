@@ -186,3 +186,26 @@ def test_all_null_target_reads_no_detectable_effect_in_both_files_never_zero(
     for c in js["matrix"]:
         if c["target_id"] == "tgt_SYN_NUL1":
             assert c["status"] == "no_detectable_effect" and c["mean"] is None
+
+
+def test_scripted_run_with_bayesian_aggregation(tmp_path: Path) -> None:
+    """``analysis.aggregation: bayesian`` (phase 4c): Monte Carlo forecasts, notes say so."""
+    cfg = config()
+    cfg = ScenarioConfig(
+        **{**cfg.__dict__, "analysis": cfg.analysis.model_copy(update={"aggregation": "bayesian"})}
+    )
+    res = run(tmp_path, cfg)
+    assert res.check.ok, res.check.problems
+    md, js = report(res)
+    by_target = {f["target_id"]: f for f in js["forecasts"]}
+    assert by_target["tgt_SYN_ENRG"]["status"] == "estimated"
+    for t in ("tgt_SYN_XXUT", "tgt_SYN_NUL1", "tgt_SYN_WEAK"):
+        assert by_target[t]["status"] == "no_detectable_effect" and by_target[t]["mean"] is None
+    s = store_of(res)
+    try:
+        f = s.objects.get("fct_tgt_SYN_ENRG")
+        assert f is not None and f.method == "bayesian"  # type: ignore[attr-defined]
+        assert f.mc_draws == cfg.analysis.mc_draws  # type: ignore[attr-defined]
+    finally:
+        s.close()
+    assert "Gaussian copula" in md and "Monte Carlo" in md

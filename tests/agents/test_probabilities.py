@@ -74,3 +74,44 @@ def test_no_price_at_all_gives_none() -> None:
     data = _Data({"C": {"VENUE_A": quote(bid=None, ask=None, last=None)}})
     p = driver_probabilities(data, [market("C")], AS_OF)["C"]  # type: ignore[arg-type]
     assert p.p is None and p.note is not None
+
+
+# ------------------------------------------------------------------ phase 4c: bands, history
+
+
+def test_band_uses_the_record_spread_and_the_cross_venue_gap() -> None:
+    from harness.agents.probabilities import probability_bands
+
+    data = _Data(
+        {
+            "C": {
+                "VENUE_A": quote(bid=0.40, ask=0.44),
+                "VENUE_B": quote(venue="VENUE_B", bid=None, ask=None, last=0.47),
+            }
+        }
+    )
+    b = probability_bands(data, [market("C")], AS_OF, {"C": 0.42}, fallback_spread=0.1)["C"]  # type: ignore[arg-type]
+    assert b.p == 0.42 and b.spread == pytest.approx(0.04)
+    assert b.cross_venue_gap == pytest.approx(0.05)
+    assert b.sd == pytest.approx((0.02**2 + 0.05**2) ** 0.5)
+
+
+def test_band_falls_back_on_an_empty_book_and_is_zero_once_resolved() -> None:
+    from harness.agents.probabilities import probability_bands
+
+    data = _Data({"C": {"VENUE_A": quote(bid=None, ask=None, last=0.3)}})
+    b = probability_bands(data, [market("C")], AS_OF, {"C": 0.3}, fallback_spread=0.1)["C"]  # type: ignore[arg-type]
+    assert b.sd == pytest.approx(0.05) and b.spread is None and "fallback" in (b.note or "")
+    done = probability_bands(data, [market("C")], AS_OF, {"C": 1.0}, fallback_spread=0.1)["C"]  # type: ignore[arg-type]
+    assert done.sd == 0.0
+    assert probability_bands(data, [market("C")], AS_OF, {"C": None}, fallback_spread=0.1) == {}  # type: ignore[arg-type]
+
+
+def test_history_on_the_fixture_stops_at_as_of() -> None:
+    from harness.agents.probabilities import probability_history
+
+    data = FileStoreAdapter(FIXTURE)
+    h = probability_history(data, [market("HOUSE_D")], AS_OF, timedelta(days=10))["HOUSE_D"]
+    assert len(h) > 24
+    assert h.index.max() <= AS_OF and h.index.min() >= AS_OF - timedelta(days=10)
+    assert h.between(0, 1).all()

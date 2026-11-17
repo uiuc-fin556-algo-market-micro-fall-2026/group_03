@@ -371,7 +371,11 @@ class ReplayRunner:
                 scenario=scenario_at,
             )
         forecaster = Forecaster(
-            store, self.data, scenario_id=cfg.scenario.id, rules=cfg.scenario.trigger_rules
+            store,
+            self.data,
+            scenario_id=cfg.scenario.id,
+            rules=cfg.scenario.trigger_rules,
+            analysis=cfg.analysis,
         )
         reporter = ChangelogReporter(
             store=store,
@@ -561,7 +565,11 @@ class ReplayRunner:
             setup = set_up(cfg, data=self.data, store=store.objects, as_of=s.start)
             targets = setup.targets
         forecaster = Forecaster(
-            store, self.data, scenario_id=cfg.scenario.id, rules=cfg.scenario.trigger_rules
+            store,
+            self.data,
+            scenario_id=cfg.scenario.id,
+            rules=cfg.scenario.trigger_rules,
+            analysis=cfg.analysis,
         )
         forecaster.update([t.id for t in targets], s.start)
         return setup

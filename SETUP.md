@@ -288,6 +288,14 @@ regression and its placebo test) and `attribution_lookback_days` (default 60). O
 `MarketEvidence` record per dependent target in code; it makes LLM calls only when some evidence passed its three
 tests.
 
+How forecasts are combined (phase 4c) is set by `analysis.aggregation`: `simple` (the default in code; phase 2's
+evidence-score weighting with a normal interval) or `bayesian` (the committed midterms scenarios use it). `bayesian`
+treats the analysts' estimates as the prior, combines them with market evidence that passed the attributor's tests,
+and takes the mean and the 50 / 80 / 95% intervals from seeded Monte Carlo draws over each driver's probability band
+and a Gaussian copula for joint outcomes. Its settings, all with defaults: `mc_draws` (20000),
+`band_fallback_spread` (0.10, probability), `neutral_prior_sd` (0.10, return), `min_prior_sd` (0.02, return; set it
+to `null` to turn the floor off), `copula_lookback_days` (60) and `copula_min_obs` (48). Nothing else to install.
+
 ### A replay through the event loop (phase 3)
 
 ```
