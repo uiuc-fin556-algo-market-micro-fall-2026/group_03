@@ -358,3 +358,71 @@ class Event(VersionedModel):
     kind: Literal["market_move", "new_source", "heartbeat", "user_edit", "resolution"]
     occurred_at: UtcDatetime
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+MARKET_BETA_UNITS = "return per 1.00 change in probability (= 100 points)"
+MarketEvidenceStatus = Literal["passed", "no_detectable_market_evidence", "insufficient_data"]
+
+
+class MarketEvidence(VersionedModel):
+    """What price reactions say about one target and one driver at ``as_of`` (phase 4b).
+
+    A tenth core object next to design §5's nine (docs/decisions.md "Market attributor"). Written
+    by code (the attributor's quant step), one id per (target, driver), a new version per
+    attribution. ``passed`` only when design §9's three conditions all hold; otherwise
+    ``no_detectable_market_evidence`` (not "no effect") naming a failed condition, or
+    ``insufficient_data``. ``beta`` is in :data:`MARKET_BETA_UNITS`; beta and se are kept as
+    diagnostics whatever the status, but only ``passed`` evidence may be used (4c) or cited.
+    """
+
+    ID_PREFIX: ClassVar[str] = "mev_"
+
+    target_id: NonBlankStr
+    contract_id: NonBlankStr
+    venue: NonBlankStr
+    event_id: str | None = None  # the market_move that triggered it
+    as_of: UtcDatetime
+    lookback_start: UtcDatetime
+    status: MarketEvidenceStatus
+    move_past_threshold: bool
+    residual_significant: bool | None = None
+    placebo_clear: bool | None = None
+    move_pts: float  # the triggering move, in probability points
+    beta: float | None = None
+    se: float | None = Field(default=None, gt=0.0)
+    t: float | None = None
+    p_value: float | None = Field(default=None, ge=0.0, le=1.0)
+    beta_units: str = MARKET_BETA_UNITS
+    n: int = Field(default=0, ge=0)
+    se_method: str | None = None
+    hac_lags: int | None = Field(default=None, ge=0)
+    n_windows: int = Field(default=0, ge=0)
+    window_starts: list[UtcDatetime] = Field(default_factory=list)
+    excluded_windows: list[dict[str, Any]] = Field(default_factory=list)  # confounded bars
+    placebo_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    placebo_n: int = Field(default=0, ge=0)
+    note: str | None = None
+    created_by: NonBlankStr | None = None
+
+    @field_validator("beta_units")
+    @classmethod
+    def _units(cls, value: str) -> str:
+        if value != MARKET_BETA_UNITS:
+            raise ValueError(f"beta_units must be {MARKET_BETA_UNITS!r}")
+        return value
+
+    @model_validator(mode="after")
+    def _status_rules(self) -> Self:
+        conds = (self.move_past_threshold, self.residual_significant, self.placebo_clear)
+        if self.status == "passed":
+            if not all(c is True for c in conds):
+                raise ValueError("passed evidence needs all three conditions true")
+            for name in ("beta", "se", "placebo_p"):
+                if getattr(self, name) is None:
+                    raise ValueError(f"passed evidence needs {name}")
+        elif self.status == "no_detectable_market_evidence":
+            if not any(c is False for c in conds):
+                raise ValueError("no_detectable_market_evidence must name a failed condition")
+        elif not (self.note and self.note.strip()):
+            raise ValueError("insufficient_data needs a note saying what is missing")
+        return self

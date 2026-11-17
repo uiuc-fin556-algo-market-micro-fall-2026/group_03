@@ -23,8 +23,10 @@ from datetime import datetime
 
 import pandas as pd
 
+from harness.core.models import MARKET_BETA_UNITS
+
 DP_UNITS = "probability (0-1); 1.00 = 100 points"
-BETA_UNITS = "return per 1.00 change in probability (= 100 points)"
+BETA_UNITS = MARKET_BETA_UNITS  # "return per 1.00 change in probability (= 100 points)"
 
 
 def _utc_index(index: pd.Index) -> pd.DatetimeIndex:

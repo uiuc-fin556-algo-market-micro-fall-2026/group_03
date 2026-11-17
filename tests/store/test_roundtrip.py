@@ -15,8 +15,8 @@ from harness.store import RunStore
 SAMPLES = sample_objects()
 
 
-def test_samples_cover_all_nine_types() -> None:
-    assert len({type(o) for o in SAMPLES}) == 9
+def test_samples_cover_every_core_type() -> None:
+    assert len({type(o) for o in SAMPLES}) == 10  # nine + MarketEvidence (4b)
 
 
 @pytest.mark.parametrize("obj", SAMPLES, ids=lambda o: type(o).__name__)

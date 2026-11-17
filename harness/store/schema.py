@@ -30,6 +30,7 @@ from harness.core.models import (
     Forecast,
     ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     Outcome,
     Scenario,
     VersionedModel,
@@ -105,6 +106,15 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
         },
     ),
     TableSpec(Event, "events", {"kind": _field("kind")}),
+    TableSpec(
+        MarketEvidence,
+        "market_evidence",
+        {
+            "target_id": _field("target_id"),
+            "contract_id": _field("contract_id"),
+            "status": _field("status"),
+        },
+    ),
 )
 
 SPEC_BY_MODEL: dict[type[VersionedModel], TableSpec] = {s.model: s for s in OBJECT_SPECS}

@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from harness.core.models import (
+    MARKET_BETA_UNITS,
     SCHEMA_VERSION,
     ActorProfile,
     Budget,
@@ -21,6 +22,7 @@ from harness.core.models import (
     Forecast,
     ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     Outcome,
     PriceRef,
     Resolution,
@@ -155,6 +157,37 @@ def make_event(**kw: Any) -> Event:
     return Event(**(base | kw))
 
 
+def make_market_evidence(**kw: Any) -> MarketEvidence:
+    base: dict[str, Any] = dict(
+        id="mev_tgt_a_C",
+        created_at=T0,
+        target_id="tgt_a",
+        contract_id="C",
+        venue="VENUE_A",
+        event_id="evt_market_move_C_x",
+        as_of=T0,
+        lookback_start=T0 - timedelta(days=60),
+        status="passed",
+        move_past_threshold=True,
+        residual_significant=True,
+        placebo_clear=True,
+        move_pts=8.0,
+        beta=-0.07,
+        se=0.006,
+        t=-11.7,
+        p_value=1e-9,
+        n=440,
+        se_method="hac_hc3",
+        hac_lags=5,
+        n_windows=3,
+        window_starts=[T0 - timedelta(days=3)],
+        excluded_windows=[{"ts": "2026-07-15T15:30:00+00:00", "factor_id": "MKT", "z": 12.0}],
+        placebo_p=0.005,
+        placebo_n=200,
+    )
+    return MarketEvidence.model_validate(base | kw)
+
+
 FACTORIES: dict[str, Callable[..., VersionedModel]] = {
     "Scenario": make_scenario,
     "DriverMarket": make_driver_market,
@@ -165,6 +198,7 @@ FACTORIES: dict[str, Callable[..., VersionedModel]] = {
     "ImpactEstimate": make_estimate,
     "Forecast": make_forecast,
     "Event": make_event,
+    "MarketEvidence": make_market_evidence,
 }
 
 EXPECTED_PREFIX = {
@@ -177,6 +211,7 @@ EXPECTED_PREFIX = {
     "ImpactEstimate": "est_",
     "Forecast": "fct_",
     "Event": "evt_",
+    "MarketEvidence": "mev_",
 }
 
 # Every top-level datetime field per object (nested ones are tested separately).
@@ -190,6 +225,7 @@ DATETIME_FIELDS = {
     "ImpactEstimate": ["created_at"],
     "Forecast": ["created_at", "as_of"],
     "Event": ["created_at", "occurred_at"],
+    "MarketEvidence": ["created_at", "as_of", "lookback_start"],
 }
 
 all_objects = pytest.mark.parametrize("name", list(FACTORIES))
@@ -198,8 +234,8 @@ all_objects = pytest.mark.parametrize("name", list(FACTORIES))
 # ------------------------------------------------------------------ shared base
 
 
-def test_all_nine_objects_covered() -> None:
-    assert len(FACTORIES) == 9
+def test_all_core_objects_covered() -> None:
+    assert len(FACTORIES) == 10  # design §5's nine, plus MarketEvidence (phase 4b)
 
 
 @all_objects
@@ -607,3 +643,53 @@ def test_event_kinds() -> None:
         assert make_event(kind=kind).kind == kind
     with pytest.raises(ValidationError):
         make_event(kind="other")
+
+
+# ------------------------------------------------------------------ MarketEvidence (4b)
+
+
+def test_market_evidence_labels_beta_units() -> None:
+    m = make_market_evidence()
+    assert (
+        m.beta_units == MARKET_BETA_UNITS == "return per 1.00 change in probability (= 100 points)"
+    )
+    with pytest.raises(ValidationError, match="beta_units"):
+        make_market_evidence(beta_units="bps per point")
+
+
+def test_passed_evidence_needs_every_condition_and_its_numbers() -> None:
+    with pytest.raises(ValidationError, match="all three"):
+        make_market_evidence(placebo_clear=False)
+    for missing in ("beta", "se", "placebo_p"):
+        with pytest.raises(ValidationError, match=missing):
+            make_market_evidence(**{missing: None})
+
+
+def test_no_detectable_market_evidence_names_a_failed_condition() -> None:
+    m = make_market_evidence(status="no_detectable_market_evidence", placebo_clear=False)
+    assert m.beta is not None  # numbers stay as diagnostics
+    with pytest.raises(ValidationError, match="failed"):
+        make_market_evidence(status="no_detectable_market_evidence")
+
+
+def test_insufficient_data_may_have_no_numbers() -> None:
+    m = make_market_evidence(
+        status="insufficient_data",
+        residual_significant=None,
+        placebo_clear=None,
+        beta=None,
+        se=None,
+        t=None,
+        p_value=None,
+        placebo_p=None,
+        placebo_n=0,
+        n=0,
+        n_windows=0,
+        window_starts=[],
+        note="regression: 4 rows for 6 parameters",
+    )
+    assert m.beta is None
+    with pytest.raises(ValidationError, match="note"):
+        make_market_evidence(
+            status="insufficient_data", residual_significant=None, placebo_clear=None
+        )

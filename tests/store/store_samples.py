@@ -12,6 +12,7 @@ from harness.core.models import (
     Forecast,
     ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     Outcome,
     PriceRef,
     Resolution,
@@ -38,7 +39,7 @@ T3 = T0 + timedelta(hours=3)
 
 
 def sample_objects() -> list[VersionedModel]:
-    """One instance of each of the nine core object types, with nested and optional fields set."""
+    """One instance of each core object type (design §5's nine plus MarketEvidence)."""
     return [
         Scenario(
             id=SCENARIO_ID,
@@ -113,6 +114,32 @@ def sample_objects() -> list[VersionedModel]:
             probabilities_used={"out_c1": 0.55},
         ),
         Event(id="evt_a", created_at=T0, kind="heartbeat", occurred_at=T0, payload={"n": 1}),
+        MarketEvidence(
+            id="mev_tgt_a_c1",
+            created_at=T1,
+            target_id="tgt_a",
+            contract_id="c1",
+            venue="VENUE_A",
+            event_id="evt_market_move_c1_x",
+            as_of=T1,
+            lookback_start=T0,
+            status="no_detectable_market_evidence",
+            move_past_threshold=True,
+            residual_significant=True,
+            placebo_clear=False,
+            move_pts=6.0,
+            beta=0.02,
+            se=0.01,
+            t=2.0,
+            p_value=0.045,
+            n=120,
+            se_method="hac_hc3",
+            hac_lags=3,
+            n_windows=2,
+            window_starts=[T0],
+            placebo_p=0.4,
+            placebo_n=200,
+        ),
     ]
 
 
