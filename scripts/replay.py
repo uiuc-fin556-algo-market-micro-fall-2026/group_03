@@ -1,0 +1,145 @@
+"""Replay a scenario on recorded or synthetic data (phase-3.md §3e). `make replay ...`
+
+    uv run python scripts/replay.py --scenario scenarios/midterms_2026_synthetic.yaml \\
+        --start 2026-10-01T00:00:00Z --end 2026-10-15T00:00:00Z [--step 1h] [--orch rule|llm] \\
+        [--edits edits.yaml] [--max-llm-calls N] [--max-tokens N] [--runs-dir runs] \\
+        [--run-id ID] [--resume ID]
+
+Writes ``runs/<run_id>/store.sqlite``, ``changelog.md``, ``run_manifest.json`` and
+``checkpoints/``. ``--resume <run_id>`` continues that run from its last checkpoint (same scenario,
+window, step and orchestrator). Prints the run id, the days, any degraded days, the LLM usage and
+the paths. Exits 2 on a usage error.
+
+The LLM backend comes from ``HARNESS_LLM_BACKEND`` (empty: the ``claude`` CLI on your
+subscription login) and concurrency from ``HARNESS_LLM_MAX_CONCURRENCY`` (default 1 here, so a
+replay is deterministic with fake or rule components). Refuses to run when ``ANTHROPIC_API_KEY``
+is set (CLAUDE.md "Stack"). Never prints credentials.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from run_static import config_hash, git_commit, parse_as_of, with_overrides  # noqa: E402
+
+from harness.core.scenario_config import ScenarioConfigError, load_scenario  # noqa: E402
+from harness.data.filestore import FileStoreAdapter  # noqa: E402
+from harness.llm.client import LLMClient, get_llm_client  # noqa: E402
+from harness.runtime.replay import ReplayError, ReplayRunner, ReplaySettings  # noqa: E402
+
+_STEP = re.compile(r"^(\d+)([smhd])$")
+_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
+
+
+def parse_step(value: str) -> timedelta:
+    m = _STEP.match(value.strip())
+    if not m or int(m[1]) == 0:
+        raise argparse.ArgumentTypeError(
+            f"--step must be a positive number with a unit s, m, h or d, like 1h ({value!r})"
+        )
+    return timedelta(**{_UNITS[m[2]]: int(m[1])})
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    llm: LLMClient | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(description="Replay a scenario through the event loop.")
+    parser.add_argument("--scenario", required=True, type=Path)
+    parser.add_argument("--start", required=True, type=parse_as_of)
+    parser.add_argument("--end", required=True, type=parse_as_of)
+    parser.add_argument("--step", type=parse_step, default=timedelta(hours=1))
+    parser.add_argument("--orch", choices=("rule", "llm"), default="rule")
+    parser.add_argument("--edits", type=Path, help="user-edit script (YAML)")
+    parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    parser.add_argument("--run-id", help="run id for a new run (default: generated)")
+    parser.add_argument("--resume", metavar="RUN_ID", help="continue this run from its checkpoint")
+    parser.add_argument("--max-llm-calls", type=int, help="override max_llm_calls_per_run")
+    parser.add_argument("--max-tokens", type=int, help="override max_tokens_per_run")
+    args = parser.parse_args(argv)
+
+    if env is None:
+        from dotenv import find_dotenv, load_dotenv
+
+        load_dotenv(find_dotenv(usecwd=True), override=False)
+        env = os.environ
+    if llm is None and env.get("ANTHROPIC_API_KEY"):
+        parser.error(
+            "ANTHROPIC_API_KEY is set. Remove it (use HARNESS_ANTHROPIC_API_KEY for the api "
+            "backend), open a new terminal, and try again."
+        )
+    raw = env.get("HARNESS_LLM_MAX_CONCURRENCY", "").strip()
+    try:
+        concurrency = int(raw) if raw else 1
+        if concurrency < 1:
+            raise ValueError
+    except ValueError:
+        parser.error("HARNESS_LLM_MAX_CONCURRENCY must be a positive whole number")
+    if args.resume and args.run_id and args.resume != args.run_id:
+        parser.error("--run-id and --resume name different runs")
+    if args.edits is not None and not args.edits.is_file():
+        parser.error(f"--edits: no such file {args.edits}")
+
+    overrides: dict[str, Any] = {}
+    if args.max_llm_calls is not None:
+        overrides["max_llm_calls_per_run"] = args.max_llm_calls
+    if args.max_tokens is not None:
+        overrides["max_tokens_per_run"] = args.max_tokens
+    try:
+        cfg = with_overrides(load_scenario(args.scenario, created_at=args.start), overrides)
+        settings = ReplaySettings(
+            start=args.start,
+            end=args.end,
+            step=args.step,
+            orchestrator=args.orch,
+            edits=args.edits,
+            max_concurrency=concurrency,
+        )
+    except (ScenarioConfigError, ReplayError, ValueError) as exc:
+        parser.error(str(exc))
+
+    run_id = (
+        args.resume or args.run_id or f"replay_{datetime.now(UTC):%Y%m%dT%H%M%SZ}_{uuid4().hex[:6]}"
+    )
+    runner = ReplayRunner(
+        cfg,
+        data=FileStoreAdapter(cfg.dataset),
+        llm=llm or get_llm_client(env),
+        run_dir=args.runs_dir / run_id,
+        run_id=run_id,
+        settings=settings,
+        git_commit=git_commit(Path(__file__).resolve().parents[1]),
+        config_hash=config_hash(args.scenario, overrides),
+    )
+    try:
+        result = runner.run(resume=bool(args.resume))
+    except ReplayError as exc:
+        parser.error(str(exc))
+    u = cfg.scenario.budget
+    print(f"run id: {result.run_id}")
+    print(f"days: {len(result.days)} ({result.days[0].day} to {result.days[-1].day})")
+    print(f"degraded days: {', '.join(result.degraded_days) or 'none'}")
+    print(
+        f"LLM: {result.llm_calls} calls of {u.max_llm_calls_per_run}, "
+        f"{result.tokens} tokens of {u.max_tokens_per_run}"
+    )
+    print(f"changelog: {result.run_dir / 'changelog.md'}")
+    print(f"manifest: {result.run_dir / 'run_manifest.json'}")
+    print(f"store digest: {result.digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static
+.PHONY: install test lint typecheck check doctor synth run-static replay
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -38,3 +38,12 @@ synth:
 run-static:
 	@test -n "$(SCENARIO)" -a -n "$(AS_OF)" || { echo "usage: make run-static SCENARIO=path AS_OF=iso-time [MAX_LLM_CALLS=n]"; exit 2; }
 	uv run python scripts/run_static.py --scenario $(SCENARIO) --as-of $(AS_OF) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS))
+
+# Replay a scenario through the event loop (phase 3). Writes runs/<run_id>/store.sqlite,
+# changelog.md, run_manifest.json and checkpoints/. Defaults: STEP=1h ORCH=rule.
+# Example: make replay SCENARIO=scenarios/midterms_2026_synthetic.yaml \
+#            START=2026-10-01T00:00:00Z END=2026-10-15T00:00:00Z ORCH=llm MAX_LLM_CALLS=150
+# Optional: EDITS=file.yaml (user edits), RESUME=<run_id>, MAX_LLM_CALLS=n, MAX_TOKENS=n.
+replay:
+	@test -n "$(SCENARIO)" -a -n "$(START)" -a -n "$(END)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [MAX_LLM_CALLS=n] [MAX_TOKENS=n]"; exit 2; }
+	uv run python scripts/replay.py --scenario $(SCENARIO) --start $(START) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS))

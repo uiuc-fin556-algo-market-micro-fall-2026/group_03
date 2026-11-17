@@ -270,6 +270,28 @@ How a run spends its budget is set in the scenario's `research:` section: `role_
 role always gets some budget), and `keep_recent_results` sets how many recent tool results each role sees in full
 (older ones are shortened). The scenario YAML files in `scenarios/` explain each setting in a comment.
 
+### A replay through the event loop (phase 3)
+
+```
+make replay SCENARIO=scenarios/midterms_2026_synthetic.yaml START=2026-10-01T00:00:00Z END=2026-10-15T00:00:00Z ORCH=rule
+```
+
+walks a replay clock from `START` to `END` (default `STEP=1h`) through the scenario's dataset. It first runs the
+research pass at `START`, then turns market moves, new documents, heartbeats, resolutions and user edits into
+events, lets the orchestrator decide which roles to wake (`ORCH=rule`: fixed rules, no orchestrator LLM calls;
+`ORCH=llm`: an LLM orchestrator that falls back to the rules), re-weights the forecasts and keeps a changelog. It
+writes `runs/<run_id>/store.sqlite`, `changelog.md`, `run_manifest.json` and `checkpoints/` (all git-ignored). Run
+`make synth` first. Roles use real LLM calls on your subscription (or the backend set by `HARNESS_LLM_BACKEND`).
+Optional: `MAX_LLM_CALLS=n` and `MAX_TOKENS=n` cap the whole run below the scenario's `max_llm_calls_per_run` and
+`max_tokens_per_run`; the scenario's `budget:` section also caps each event and each simulated day
+(`max_llm_calls_per_event`, `max_llm_calls_per_day`, `per_event` and `per_day` tokens). When a day's budget runs out,
+the rest of that day runs on the rules with no LLM roles. `EDITS=file.yaml` injects user edits (a list of
+`{at: "<time with zone>", edit: {description, changes}}`).
+**You should see** `run id: replay_…`, the days covered, `degraded days: …`, the LLM calls and tokens used, and the
+paths of the changelog and the manifest. A replay stopped part-way (Ctrl-C, a crash) continues from its last daily
+checkpoint with the same settings plus `RESUME=<run_id>`. Concurrency here defaults to 1
+(`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---
