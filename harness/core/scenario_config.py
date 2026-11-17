@@ -181,6 +181,19 @@ def _to_json(data: Any) -> str:
     return json.dumps(data, default=reject)
 
 
+def yaml_as_json(raw: bytes) -> str:
+    """Strict YAML -> JSON text: no duplicate keys, no unquoted timestamps, safe loader only.
+
+    Raises ``ScenarioConfigError`` (without a file name) for bad YAML. Shared by other config
+    files (e.g. replay user-edit scripts) so they validate the same way.
+    """
+    try:
+        data = yaml.load(raw, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+    except yaml.YAMLError as exc:
+        raise ScenarioConfigError(f"not valid YAML: {exc}") from None
+    return _to_json(data)
+
+
 def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
     """Read and validate the scenario file at ``path``.
 
