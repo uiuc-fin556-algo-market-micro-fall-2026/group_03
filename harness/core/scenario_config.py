@@ -10,6 +10,7 @@ File layout (unknown keys are rejected)::
     trigger_rules: {...}       # optional, TriggerRules fields; durations as ISO 8601 ("PT1H")
     budget: {...}              # optional, Budget fields
     domain_tags: [...]         # optional
+    research: {...}            # optional, ResearchSettings fields (how a research pass runs)
 
 The YAML is converted to JSON and validated in Pydantic's strict JSON mode, so YAML's implicit
 typing cannot slip through: ``1:00:00`` (which YAML reads as the integer 3600) is not a duration,
@@ -60,6 +61,23 @@ def _unique(name: str, values: list[str]) -> None:
         raise ValueError(f"duplicate {name}: {sorted(seen)}")
 
 
+class ResearchSettings(BaseModel):
+    """How one research pass is run. Not part of the ``Scenario`` object.
+
+    ASSUMPTION: defaults are placeholders; see docs/decisions.md "Scenario config: research
+    settings". ``venue_of_record`` None means the first venue alphabetically (open question §16.1).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    analyst_group_size: int = Field(default=4, ge=1)  # targets per impact analyst
+    min_target_score: float = Field(
+        default=0.5, ge=0.0, le=1.0
+    )  # discovery: lower-scored targets are dropped
+    horizon_days: float = Field(default=1.0, gt=0.0)  # one horizon for every estimate in a run
+    venue_of_record: NonBlankStr | None = None
+
+
 class _ScenarioFile(BaseModel):
     """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
 
@@ -73,6 +91,7 @@ class _ScenarioFile(BaseModel):
     trigger_rules: TriggerRules = Field(default_factory=TriggerRules)
     budget: Budget = Field(default_factory=Budget)
     domain_tags: list[NonBlankStr] = Field(default_factory=list)
+    research: ResearchSettings = Field(default_factory=ResearchSettings)
 
     @model_validator(mode="after")
     def _no_duplicates(self) -> Self:
@@ -89,6 +108,7 @@ class ScenarioConfig:
     dataset: Path
     driver_contract_ids: tuple[str, ...]
     target_tickers: tuple[str, ...]
+    research: ResearchSettings
     source_path: Path
     config_hash: str  # sha256 hex of the file bytes, for the runs table
 
@@ -173,6 +193,7 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         dataset=Path(spec.dataset),
         driver_contract_ids=tuple(spec.drivers),
         target_tickers=tuple(spec.targets),
+        research=spec.research,
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )

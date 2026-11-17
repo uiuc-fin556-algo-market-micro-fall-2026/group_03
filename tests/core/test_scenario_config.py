@@ -140,3 +140,45 @@ def test_iso_duration_strings_are_accepted(tmp_path: Path) -> None:
     assert rules.window == timedelta(hours=2)
     assert rules.debounce == timedelta(minutes=15)
     assert rules.min_move_pts == 3.0
+
+
+# ------------------------------------------------------------------ research settings
+
+
+def test_research_settings_defaults(tmp_path: Path) -> None:
+    research = load_scenario(write(tmp_path, MINIMAL), created_at=T0).research
+    assert research.analyst_group_size == 4
+    assert research.min_target_score == 0.5
+    assert research.horizon_days == 1.0
+    assert research.venue_of_record is None
+
+
+def test_research_settings_from_file(tmp_path: Path) -> None:
+    text = MINIMAL + (
+        "research:\n  analyst_group_size: 2\n  min_target_score: 0.7\n"
+        "  horizon_days: 5\n  venue_of_record: VENUE_B\n"
+    )
+    research = load_scenario(write(tmp_path, text), created_at=T0).research
+    assert (research.analyst_group_size, research.min_target_score) == (2, 0.7)
+    assert (research.horizon_days, research.venue_of_record) == (5.0, "VENUE_B")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{analyst_group_size: 0}",
+        "{min_target_score: 1.5}",
+        "{horizon_days: 0}",
+        "{venue_of_record: ' '}",
+        "{surprise: 1}",
+    ],
+)
+def test_bad_research_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    with pytest.raises(ScenarioConfigError):
+        load_scenario(write(tmp_path, MINIMAL + f"research: {body}\n"), created_at=T0)
+
+
+def test_committed_scenarios_spell_out_research_settings() -> None:
+    for path in (SYNTHETIC, DISCOVERY):
+        assert "research:" in path.read_text()
+        assert load_scenario(path, created_at=T0).research.analyst_group_size == 4

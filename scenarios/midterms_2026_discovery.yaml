@@ -31,4 +31,11 @@ budget:
   max_tokens_per_run: 500000
   max_steps_per_role: 12
 
+# How a research pass runs (placeholders; docs/decisions.md "Scenario config: research settings").
+research:
+  analyst_group_size: 4      # targets per impact analyst
+  min_target_score: 0.5      # target discovery: proposed targets below this are dropped
+  horizon_days: 1            # one horizon for every estimate in the run
+  # venue_of_record: VENUE_A # unset: first venue alphabetically (open question 16.1)
+
 domain_tags: [us_politics, midterms_2026, synthetic, discovery]
