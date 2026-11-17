@@ -30,6 +30,7 @@ from pydantic import Field
 from harness.core.models import DriverMarket, NonBlankStr, Scenario, TriggerRules
 from harness.core.timeutils import UtcDatetime
 from harness.quant.align import BETA_UNITS, DP_UNITS, align_driver_to_bars, probability_series
+from harness.quant.attribution import abnormal_returns, event_windows, signed_abnormal_statistic
 from harness.quant.bootstrap import bootstrap_ci
 from harness.quant.confound import ConfoundResult, flag_confounded
 from harness.quant.event_study import event_study as run_event_study
@@ -292,46 +293,30 @@ def event_study(args: EventStudyIn, ctx: ToolContext, as_of: datetime) -> EventS
     return EventStudyOut(ticker=args.ticker, **res.summary())
 
 
-def _abnormal(pair: _Pair) -> pd.Series:
-    """Factor-model abnormal returns (no dp), fitted on the non-confounded bars."""
-    keep = ~pair.confound.mask.reindex(pair.dp.index, fill_value=False).astype(bool)
-    x = np.column_stack([np.ones(len(pair.factors)), pair.factors.to_numpy()])
-    coef, *_ = np.linalg.lstsq(
-        x[keep.to_numpy()], pair.returns.to_numpy()[keep.to_numpy()], rcond=None
-    )
-    return pd.Series(pair.returns.to_numpy() - x @ coef, index=pair.returns.index)
-
-
 def placebo_test(args: PlaceboTestIn, ctx: ToolContext, as_of: datetime) -> PlaceboTestOut:
     pair = _load(ctx, args, as_of)
     length = ctx.analysis.event_window_bars
-    ar, dp = _abnormal(pair).to_numpy(), pair.dp.to_numpy()
     index = pair.dp.index
-    confounded = {
-        int(i)
-        for i in np.flatnonzero(pair.confound.mask.reindex(index, fill_value=False).to_numpy())
-    }
+    mask = pair.confound.mask.reindex(index, fill_value=False).to_numpy(dtype=bool)
+    confounded = {int(i) for i in np.flatnonzero(mask)}
+    dp = pair.dp.to_numpy()
     if args.event_times:
-        starts = [int(index.searchsorted(pd.Timestamp(t))) for t in args.event_times]
+        windows: list[tuple[int, int]] = []
+        for s in sorted({int(index.searchsorted(pd.Timestamp(t))) for t in args.event_times}):
+            if s + length <= len(index) and all(s >= e for _, e in windows):
+                windows.append((s, s + length))
     else:
-        big = np.abs(dp) * 100.0 >= pair.rules.min_move_pts - 1e-9
-        starts = [int(i) for i in np.flatnonzero(big) if int(i) not in confounded]
-    windows: list[tuple[int, int]] = []
-    for s in sorted(set(starts)):
-        if s + length <= len(index) and all(s >= e for _, e in windows):
-            windows.append((s, s + length))
+        windows = event_windows(
+            dp, min_move_pts=pair.rules.min_move_pts, window_bars=length, blocked=confounded
+        )
     if not windows:
         raise ToolRejected("rejected", "no event window: no driver move reached the trigger size")
-
-    def statistic(ws: list[tuple[int, int]]) -> float:
-        vals = [float(np.sign(dp[a:b].sum()) * ar[a:b].sum()) for a, b in ws]
-        return float(np.mean(vals))
-
+    ar = abnormal_returns(pair.returns, pair.factors, ~mask)
     seed = _seed(ctx, as_of, "placebo_test", args.ticker, args.contract_id)
     try:
         res = run_placebo(
             len(index),
-            statistic,
+            signed_abnormal_statistic(dp, ar),
             windows,
             n=args.n or ctx.analysis.placebo_windows,
             seed=seed,
