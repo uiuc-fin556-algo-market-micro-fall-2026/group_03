@@ -69,6 +69,8 @@ def test_role_specific_instructions() -> None:
     researcher = prompts.load_template("stance_researcher")
     assert "write_claim" in researcher and "update_actor_profile" in researcher
     assert "exact words" in researcher
+    assert "after each topic" in researcher  # save profiles as you go (2e)
+    assert "Runtime note" in researcher
     analyst = prompts.load_template("impact_analyst")
     assert "propose_estimate" in analyst and "horizon_days" in analyst
     assert "every target" in analyst

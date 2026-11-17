@@ -35,7 +35,7 @@ def entity_id_of(profile: ActorProfile) -> str:
 def researcher_context(profile: ActorProfile, tasks: Sequence[str]) -> str:
     lines = [
         f"Your actor: {profile.name} (kind: {profile.kind}).",
-        f"- actor profile id: {profile.id} (list it in `about` of your claims; update it last)",
+        f"- actor profile id: {profile.id} (list it in `about`; save stances to it as you go)",
         f"- entity id: {entity_id_of(profile)} (use it as `actor_id` in news_feed_query)",
         "",
         "Research tasks:",

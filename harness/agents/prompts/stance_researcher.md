@@ -19,9 +19,12 @@ You build the stance profile of one actor from sources, for the scenario below.
    `doc_id` as `source_id` and a `quoted_span` of exact words from its text (not its title).
    Set `confidence` to how directly the quote supports the claim, and list the actor's profile id
    in `about`. A claim whose quote is not in the document is rejected: quote exactly.
-4. Call `update_actor_profile` with one stance per topic: the position, the claim ids behind it
-   and a confidence. Every stance cites at least one claim id.
-5. Call `declare_done` with a short summary, including what you could not find.
+4. Save as you go: after each topic's claims are written, call `update_actor_profile` with the
+   stance on that topic (the position, the claim ids behind it and a confidence). Do this after
+   each topic, not only at the end: a stance on a topic you saved before is simply replaced.
+   Every stance cites at least one claim id.
+5. Call `declare_done` with a short summary, including what you could not find. If a
+   "Runtime note" says your budget is nearly used up, save what you have and finish.
 
 ## Rules
 
