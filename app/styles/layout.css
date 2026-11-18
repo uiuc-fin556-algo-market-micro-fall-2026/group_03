@@ -1,5 +1,7 @@
 /* App shell (phase 5c): left rail, sticky top bar with the scrubber, one view at a time. */
-.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh;
+  /* the rail is sticky at viewport height; the shell paints its column to the bottom of any page */
+  background: linear-gradient(to right, var(--surface) 0 231px, var(--line) 231px 232px, transparent 232px); }
 .rail {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 6px;
   padding: 18px 14px; background: var(--surface); border-right: 1px solid var(--line);
@@ -63,13 +65,13 @@
 .view-head-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 
 /* present mode: rail hidden, caption bar at the bottom */
-body.presenting .shell { grid-template-columns: minmax(0, 1fr); }
+body.presenting .shell { grid-template-columns: minmax(0, 1fr); background: none; }
 body.presenting .rail { display: none; }
 body.presenting .view { max-width: none; padding: 20px 32px 120px; }
 
 /* phone: the rail becomes a tab strip */
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; } /* short pages: the strip stays its own height */
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; background: none; } /* short pages: the strip stays its own height */
   .rail { position: sticky; top: 0; z-index: 6; height: auto; flex-direction: row; align-items: center;
     padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .brand { padding: 0 8px 0 0; }
