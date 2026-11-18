@@ -2,7 +2,7 @@
 // start, with captions written by code from the run's events and changelog (no LLM); an Exit button.
 import { captionAt } from "../captions.js";
 import { add, h } from "../dom.js";
-import { day } from "../format.js";
+import { dayTime } from "../format.js";
 import { driverCard, effectCard, oddsCard } from "./overview.js";
 
 let started = false;
@@ -32,13 +32,15 @@ export async function render(root, ctx) {
   const events = activity.steps.flatMap((st) => st.events.map((e) => e.event));
   const cap = captionAt(ctx.asOf, { events, changelog: changelog.entries });
   const text = cap.text.split("\n")[0];
+  // The caption comes first in the page: fixed at the bottom on wide screens, in the flow (above
+  // the cards, never over one) on phones.
   add(root, 
     h("div", { class: "view-head" }, h("h1", {}, "Overview")),
-    h("div", { class: "grid cols-3" }, drivers.drivers.map((d, i) => driverCard(d, i))),
-    h("div", { class: "grid cols-2", style: { marginTop: "16px" } }, effectCard(forecasts.forecasts, ctx), oddsCard(drivers.drivers, ctx, drivers.events)),
     h("div", { class: "caption-bar", role: "status", "aria-live": "polite" },
-      h("time", { datetime: ctx.asOf }, day(ctx.asOf)),
+      h("time", { datetime: ctx.asOf }, dayTime(ctx.asOf)),
       h("p", {}, text),
       h("button", { class: "btn", type: "button", onclick: () => ctx.nav("overview") }, "Exit")),
+    h("div", { class: "grid cols-3" }, drivers.drivers.map((d, i) => driverCard(d, i))),
+    h("div", { class: "grid cols-2", style: { marginTop: "16px" } }, effectCard(forecasts.forecasts, ctx), oddsCard(drivers.drivers, ctx, drivers.events)),
   );
 }

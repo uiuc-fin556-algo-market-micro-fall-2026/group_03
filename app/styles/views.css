@@ -143,6 +143,10 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .caption-bar time { font: 600 14px var(--mono); white-space: nowrap; }
 .caption-bar p { flex: 1; font-size: 14.5px; line-height: 1.45; }
 .caption-bar .btn { background: transparent; color: var(--page); border-color: color-mix(in srgb, var(--page) 40%, transparent); }
+@media (max-width: 600px) {  /* phones: in the page flow, above the cards, so it never covers one */
+  .caption-bar { position: static; transform: none; width: auto; margin: 0 0 16px; flex-wrap: wrap; }
+  .caption-bar p { flex-basis: 100%; order: 3; }
+}
 
 /* Operator actions (5e) */
 .operator-card h3 { font: 600 11px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
