@@ -3,6 +3,7 @@
 export const VIEWS = [
   "overview",
   "matrix",
+  "picks",
   "compare",
   "graph",
   "evidence",
@@ -11,7 +12,7 @@ export const VIEWS = [
   "scenario",
   "present",
 ];
-const KEYS = ["run", "as_of", "from", "target", "cell", "filter", "claim"];
+const KEYS = ["run", "as_of", "from", "target", "cell", "filter", "claim", "picks"];
 
 export function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "");

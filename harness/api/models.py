@@ -570,6 +570,7 @@ class WhatIfDriver(Out):
 
     contract_id: str
     title: str
+    label: str | None = None  # the yes outcome's label, as /drivers' outcome_label
     yes_outcome_id: str
     no_outcome_id: str
     p: float | None = None  # the venue of record's probability; absent with no quote yet

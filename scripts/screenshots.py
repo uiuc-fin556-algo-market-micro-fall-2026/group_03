@@ -3,7 +3,7 @@
     uv run python scripts/screenshots.py --run-id <run_id> [--runs-dir runs] [--as-of ISO]
         [--out runs/screens] [--port 8765]
 
-Serves the web app over ``--runs-dir`` on localhost, opens each of the nine screens in headless
+Serves the web app over ``--runs-dir`` on localhost, opens each of the ten screens in headless
 Chromium (Playwright; installed in the dev container image) in light and dark mode at desktop
 (1440 px) and phone (390 px) width, and saves ``<out>/<run_id>/<screen>-<theme>-<size>.png``
 (``runs/`` is git-ignored). Present mode is captured a few seconds into its playback. Prints the
@@ -30,6 +30,7 @@ from harness.data.interfaces import DataSource
 SCREENS = (
     "overview",
     "matrix",
+    "picks",
     "compare",
     "graph",
     "evidence",
@@ -65,6 +66,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--as-of", help="the scrubber time (default: the run's clock)")
     ap.add_argument("--out", type=Path, default=Path("runs/screens"))
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument(
+        "--picks",
+        help='picks for the "Pick the winners" screen, e.g. HOUSE_D:yes,GOV_XX:no (default none)',
+    )
+    ap.add_argument("--picks-target", help="the target opened on that screen, e.g. SYN_ENRG")
     args = ap.parse_args(argv)
     try:
         from playwright.sync_api import sync_playwright
@@ -93,6 +99,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                         q = f"run={quote(args.run_id)}"
                         if args.as_of:
                             q += f"&as_of={quote(args.as_of)}"
+                        if screen == "picks" and args.picks:
+                            q += f"&picks={quote(args.picks)}"
+                        if screen == "picks" and args.picks_target:
+                            q += f"&target={quote(args.picks_target)}"
                         page.goto(f"{base}#{screen}?{q}")
                         page.wait_for_selector(f'[data-view="{screen}"]', timeout=30_000)
                         page.wait_for_load_state("networkidle")

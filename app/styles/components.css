@@ -1,6 +1,9 @@
 /* Shared components (phase 5c). */
 .card { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 16px; min-width: 0; }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+/* a title with a legend: the legend goes under the title, so the title never wraps beside it */
+.card-head.stacked { flex-direction: column; align-items: flex-start; gap: 6px; }
+a.btn { text-decoration: none; color: inherit; }
 .grid { display: grid; gap: 16px; }
 .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cols-2 { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }

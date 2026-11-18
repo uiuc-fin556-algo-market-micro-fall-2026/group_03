@@ -122,3 +122,52 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .caption-bar time { font: 600 14px var(--mono); white-space: nowrap; }
 .caption-bar p { flex: 1; font-size: 14.5px; line-height: 1.45; }
 .caption-bar .btn { background: transparent; color: var(--page); border-color: color-mix(in srgb, var(--page) 40%, transparent); }
+
+/* Pick the winners (session 5d) */
+.pick-card { display: flex; flex-direction: column; gap: 10px; }
+.pick-odds { display: flex; align-items: baseline; gap: 6px; min-height: 28px; font-size: 13px; }
+.pick-odds b { font: 700 22px var(--display); }
+.seg { display: grid; grid-template-columns: 1fr 1.5fr 1fr; border: 1px solid var(--line-2); border-radius: 8px;
+  overflow: hidden; }
+.seg-btn { height: 34px; border: 0; border-right: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2);
+  font-weight: 500; font-size: 13px; cursor: pointer; }
+.seg-btn:last-child { border-right: 0; }
+.seg-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.seg-btn[aria-checked="true"] { background: var(--c); color: var(--surface); font-weight: 600; }
+.seg-btn.market[aria-checked="true"] { background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 2px var(--line-2); }
+.seg-btn:disabled { cursor: default; }
+.seg-btn:disabled[aria-checked="false"] { color: var(--muted); }
+.seg-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.pick-bar { margin-top: 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pick-bar-text { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 3px; }
+.pick-results { margin-top: 16px; }
+.pick-results[aria-busy="true"] .pick-row { opacity: 0.55; transition: opacity 120ms; }
+.pick-head, .pick-row-main { display: grid; column-gap: 14px; align-items: center;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(140px, 1.6fr) minmax(110px, 0.7fr) minmax(140px, 0.8fr); }
+.pick-head { padding: 0 8px 6px; border-bottom: 1px solid var(--line); }
+.pick-head .right { text-align: right; }
+.pick-row { border-bottom: 1px solid var(--line); }
+.pick-row:last-child { border-bottom: 0; }
+.pick-row-main { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  padding: 10px 8px; border-radius: 8px; cursor: pointer; }
+.pick-row-main:hover, .pick-row.open .pick-row-main { background: var(--surface-2); }
+.pick-row-main:hover .effect-name b { color: var(--brand); }
+.pick-curve { min-width: 0; }
+.pick-change { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.pick-change .rests { font-size: 11.5px; color: var(--muted); }
+.pill.neutral { background: var(--mid); color: var(--ink-2); }
+.pick-detail { padding: 8px 8px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.pick-table td .swatch { vertical-align: middle; }
+.legend i.solid { height: 8px; background: var(--ink-2); opacity: 0.35; }
+@media (max-width: 900px) {
+  .pick-head { display: none; }
+  .pick-row-main { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px;
+    grid-template-areas: "name value" "curve curve" "change change"; }
+  .pick-row-main .effect-name { grid-area: name; }
+  .pick-row-main .pick-curve { grid-area: curve; }
+  .pick-row-main .effect-value { grid-area: value; }
+  .pick-row-main .pick-change { grid-area: change; flex-direction: row; justify-content: space-between; align-items: center; }
+  .pick-table { font-size: 12.5px; }
+}
+
+.pick-curve .belief { overflow: hidden; }

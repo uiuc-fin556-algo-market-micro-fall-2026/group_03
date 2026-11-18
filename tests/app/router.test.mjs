@@ -4,8 +4,9 @@ import { test } from "node:test";
 import { ApiError, apiUrl, errorText } from "../../app/js/api.js";
 import { VIEWS, buildHash, parseHash } from "../../app/js/router.js";
 
-test("nine views; Scenario links (phase 6) is not one of them", () => {
-  assert.equal(VIEWS.length, 9);
+test("ten views (5d adds picks); Scenario links (phase 6) is not one of them", () => {
+  assert.equal(VIEWS.length, 10);
+  assert.ok(VIEWS.includes("picks"));
   assert.ok(!VIEWS.some((v) => v.includes("link")));
 });
 
@@ -15,6 +16,11 @@ test("hash round-trips and ignores unknown views and keys", () => {
   assert.deepEqual(parseHash(h), { view: "matrix", params: { run: "r1", as_of: "2026-10-15T00:00:00Z" } });
   assert.deepEqual(parseHash("#nope?evil=1"), { view: "overview", params: {} });
   assert.deepEqual(parseHash(""), { view: "overview", params: {} });
+});
+
+test("the picks travel in the hash", () => {
+  const h = buildHash("picks", { run: "r1", picks: "A:yes,B:no", target: "X" });
+  assert.deepEqual(parseHash(h), { view: "picks", params: { run: "r1", target: "X", picks: "A:yes,B:no" } });
 });
 
 test("api urls are under /api and skip empty parameters", () => {

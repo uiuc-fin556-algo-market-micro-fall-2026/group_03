@@ -32,7 +32,7 @@ from harness.api.models import (
 )
 from harness.api.queries import meta, require_config
 from harness.api.runs import ApiError, ReadAt, old_run
-from harness.core.models import DriverMarket, Forecast
+from harness.core.models import DriverMarket, Forecast, Outcome
 from harness.data.interfaces import DataSource
 from harness.quant.aggregate import Cell, Driver
 from harness.runtime.forecasting import Forecaster, _drivers
@@ -187,10 +187,13 @@ def what_if(r: ReadAt, data: DataSource | None, raw_picks: str | None) -> WhatIf
             )
         )
     titles = {m.contract_id: m.title for m in markets}
+    outcomes = {o.id: o.label for o in view.query(Outcome)}
+    labels = {m.contract_id: outcomes.get(m.outcome_id) for m in markets}
     out_drivers = [
         WhatIfDriver(
             contract_id=d.contract_id,
             title=titles.get(d.contract_id, d.contract_id),
+            label=labels.get(d.contract_id),
             yes_outcome_id=d.yes_outcome_id,
             no_outcome_id=d.no_outcome_id,
             p=markets_p.get(d.contract_id),

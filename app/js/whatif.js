@@ -82,7 +82,10 @@ export function restsOnText(r) {
   const extra = [];
   if (r.no_detectable_effect) extra.push(`${r.no_detectable_effect} with no detectable effect`);
   if (r.pending) extra.push(`${r.pending} pending`);
-  if (!r.estimated) return `No pick has a detectable effect here${extra.length ? ` (${extra.join(", ")})` : ""}`;
+  if (!r.estimated) {
+    const none = n === 1 ? "Your pick has no detectable effect here" : `None of your ${n} picks has a detectable effect here`;
+    return r.pending ? `${none} · ${r.pending} pending` : none;
+  }
   return `Rests on ${of}${extra.length ? ` · ${extra.join(", ")}` : ""}`;
 }
 
@@ -110,7 +113,7 @@ export function pickRows(t, drivers) {
     const est = e.cell_status === "estimated" && isNum(e.cell_mean);
     return {
       contractId: e.contract_id,
-      title: d.title,
+      title: d.label || d.title,
       index: d.index,
       picked: e.picked === "yes" ? "Yes" : "No",
       cell: est ? effect(e.cell_mean) : statusText(e.cell_status),

@@ -131,3 +131,38 @@ def test_scrubbing_never_shows_a_later_forecast(browser: Any, app_url: str, stor
         assert all(_t(s) <= _t(early) for s in stamps), view
     assert not errors, errors
     assert SCENARIO_ID
+
+
+def test_pick_the_winners(browser: Any, app_url: str) -> None:
+    """Session 5d: a pick updates the targets in place (no reload), lands in the URL, and a null
+    target shows words, never 0; a target opens its picks and links to the evidence graph."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(f"{app_url}#picks?run=api_test&as_of=2026-11-03T12:00:00Z")
+    page.wait_for_selector('[data-view="picks"] [data-target="SYN_ENRG"]', timeout=30_000)
+    page.wait_for_load_state("networkidle")
+    assert "at market odds" in page.inner_text('[data-target="SYN_ENRG"]')
+    page.click('[data-contract="SENATE_D"] [data-value="yes"]')
+    page.wait_for_function(
+        "() => /Rests on 1 of 1 pick/.test(document.querySelector('[data-target=\"SYN_ENRG\"]')"
+        ".innerText) && !document.querySelector('[aria-busy=\"true\"]')",
+        timeout=30_000,
+    )
+    assert "picks=SENATE_D%3Ayes" in page.url
+    checked = page.get_attribute('[data-contract="SENATE_D"] [data-value="yes"]', "aria-checked")
+    assert checked == "true"
+    null_row = page.inner_text('[data-target="SYN_NUL1"]')
+    assert "No detectable effect" in null_row and "0.0%" not in null_row
+    page.click('[data-target="SYN_ENRG"] .pick-row-main')
+    page.wait_for_selector("#pick-detail-SYN_ENRG", timeout=10_000)
+    assert "Senate" in page.inner_text("#pick-detail-SYN_ENRG")
+    href = page.get_attribute("#pick-detail-SYN_ENRG a.btn", "href")
+    assert href is not None and href.startswith("#graph?") and "target=SYN_ENRG" in href
+    page.reload()  # the picks and the open target come back from the URL
+    page.wait_for_selector("#pick-detail-SYN_ENRG", timeout=30_000)
+    checked = page.get_attribute('[data-contract="SENATE_D"] [data-value="yes"]', "aria-checked")
+    assert checked == "true"
+    assert not errors, errors
+    page.close()

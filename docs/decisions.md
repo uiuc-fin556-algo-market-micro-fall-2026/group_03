@@ -2065,6 +2065,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     result is accepted.
   - **GET, not POST:** it is a read at `as_of` like every other view, so the request guard and the CSP don't
     change.
+  - **The screen** (`app/js/views/picks.js`, logic in `app/js/whatif.js`, `#picks?picks=A:yes&target=X`):
+    - a Yes / Market odds / No control per contract; a resolved contract is locked and shows "Resolved: Yes/No";
+    - per target, the belief curve with the picks (filled) over the market odds (dashed), the 80% interval, the
+      change (a number, or "no detectable effect" in words) and how many picks it rests on;
+    - a click on a target lists its picks (the cell or its null status, and each pick's share) and links to its
+      evidence graph.
+
+    It updates in place on each click (debounced; the picks go into the URL without re-rendering the view).
+    When the scrubber moves to a time where a pick contradicts a published result, that pick is dropped, with a
+    notice.
   - **Timing:** about 0.12 s per call on the full `midterms_2026_synthetic` scenario (8 targets, 20,000 draws,
     math-tier seed 40), against a target of about 1 s (`scripts/time_what_if.py`).
 - **Tests:** `tests/api/test_what_if.py`. They include two hand checks against `/matrix` cells and `/drivers` odds:

@@ -23,6 +23,7 @@ import { createStore, debounce } from "./state.js";
 const VIEWS = {
   overview: { label: "Overview", icon: "overview", load: () => import("./views/overview.js") },
   matrix: { label: "What-if matrix", icon: "matrix", load: () => import("./views/matrix.js") },
+  picks: { label: "Pick the winners", icon: "picks", load: () => import("./views/picks.js") },
   compare: { label: "Compare dates", icon: "compare", load: () => import("./views/compare.js") },
   graph: { label: "Evidence graph", icon: "graph", load: () => import("./views/graph.js") },
   evidence: { label: "Evidence", icon: "evidence", load: () => import("./views/evidence.js"), count: "claims" },
@@ -157,6 +158,10 @@ function onState(state, changed) {
     history.replaceState(null, "", buildHash(state.view, { ...state.params, run: ctx.run.run_id, as_of: state.asOf }));
     rerender();
   }
+  if (quietParams && changed.length === 1 && changed[0] === "params") {
+    history.replaceState(null, "", buildHash(state.view, { ...state.params, run: ctx.run.run_id, as_of: state.asOf }));
+    return;
+  }
   if (changed.includes("view") || changed.includes("params")) {
     document.body.classList.toggle("presenting", state.view === "present");
     renderNav();
@@ -166,6 +171,23 @@ function onState(state, changed) {
 
 function setAsOf(t) {
   store.set({ asOf: clampAsOf(t) });
+}
+
+/** A view's own state in the URL (e.g. the picks) without re-rendering the view: the store keeps
+ * it, so a scrub or a reload re-renders with it. Empty values are removed. */
+let quietParams = false;
+function replaceParams(patch) {
+  const params = { ...store.get().params };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || v === null || v === "") delete params[k];
+    else params[k] = v;
+  }
+  quietParams = true;
+  try {
+    store.set({ params });
+  } finally {
+    quietParams = false;
+  }
 }
 
 // ------------------------------------------------------------------ shell
@@ -327,7 +349,7 @@ async function renderView() {
     if (seq !== renderSeq) return;
     const container = h("div", { class: "view-inner", dataset: { view: s.view, asOf: s.asOf } });
     await mod.render(container, {
-      ...ctx, asOf: s.asOf, params: s.params, signal: abort.signal, setAsOf, store, startPlayback, stopPlayback,
+      ...ctx, asOf: s.asOf, params: s.params, signal: abort.signal, setAsOf, replaceParams, store, startPlayback, stopPlayback,
     });
     if (seq !== renderSeq) return;
     mount(els.view, container);

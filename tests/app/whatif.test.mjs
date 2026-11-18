@@ -55,7 +55,11 @@ test("rests-on counts the null picks instead of hiding them", () => {
     "Rests on 1 of 3 picks · 2 with no detectable effect");
   assert.equal(w.restsOnText({ picks: 1, estimated: 1, no_detectable_effect: 0, pending: 0 }), "Rests on 1 of 1 pick");
   assert.equal(w.restsOnText({ picks: 2, estimated: 0, no_detectable_effect: 2, pending: 0 }),
-    "No pick has a detectable effect here (2 with no detectable effect)");
+    "None of your 2 picks has a detectable effect here");
+  assert.equal(w.restsOnText({ picks: 1, estimated: 0, no_detectable_effect: 1, pending: 0 }),
+    "Your pick has no detectable effect here");
+  assert.equal(w.restsOnText({ picks: 2, estimated: 0, no_detectable_effect: 1, pending: 1 }),
+    "None of your 2 picks has a detectable effect here · 1 pending");
   assert.equal(w.restsOnText({ picks: 2, estimated: 1, no_detectable_effect: 0, pending: 1 }),
     "Rests on 1 of 2 picks · 1 pending");
 });
@@ -80,7 +84,7 @@ test("the change against market odds: a number, or words, never 0", () => {
 test("detail rows: each pick's cell or its null status, and its share", () => {
   const drivers = [
     { contract_id: "HOUSE_D", title: "House" },
-    { contract_id: "SENATE_D", title: "Senate" },
+    { contract_id: "SENATE_D", title: "Senate contract", label: "Senate" },
   ];
   const t = {
     picks: [

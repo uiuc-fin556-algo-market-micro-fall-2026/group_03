@@ -171,6 +171,11 @@ def test_unpicked_drivers_stay_at_their_market_odds(client: TestClient) -> None:
     assert used["out_GOV_XX_yes"] == pytest.approx(p["GOV_XX"])
     assert used["out_SENATE_D_yes"] == 1.0
     assert body["horizon_days"] == 1.0
+    labels = {
+        d["driver"]["contract_id"]: d.get("outcome_label")
+        for d in client.get(f"{BASE}/drivers", params={"as_of": BEFORE}).json()["drivers"]
+    }
+    assert {d["contract_id"]: d.get("label") for d in body["drivers"]} == labels
     assert body["meta"]["as_of"] == BEFORE
 
 
