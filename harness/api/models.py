@@ -657,12 +657,18 @@ class WhatIfTarget(Out):
     picks: list[PickEffect]
 
 
+class DroppedPick(Out):
+    contract_id: str
+    resolved: Literal["yes", "no"]  # the published result the pick contradicted
+
+
 class WhatIfOut(Out):
     meta: Meta
     horizon_days: float
     joint_model: str | None = None
     drivers: list[WhatIfDriver]
     targets: list[WhatIfTarget]
+    dropped: list[DroppedPick] = []  # on_resolved=drop: picks left out (phase 5e)
 
 
 # ------------------------------------------------------------------ operator actions (phase 5e)

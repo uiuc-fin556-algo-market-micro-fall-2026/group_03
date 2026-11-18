@@ -21,8 +21,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import Literal
 
 from harness.api.models import (
+    DroppedPick,
     PickEffect,
     RestsOn,
     WhatIfDriver,
@@ -122,7 +124,15 @@ def _effect(
     )
 
 
-def what_if(r: ReadAt, data: DataSource | None, raw_picks: str | None) -> WhatIfOut:
+def what_if(
+    r: ReadAt,
+    data: DataSource | None,
+    raw_picks: str | None,
+    on_resolved: Literal["reject", "drop"] = "reject",
+) -> WhatIfOut:
+    """``on_resolved="drop"`` (phase 5e): a pick a published result contradicts is left out and
+    listed in ``dropped`` instead of answering 422, so a screen scrubbed past a result can keep
+    its other picks without a failed request."""
     cfg = require_config(r)
     if data is None:
         raise old_run("its dataset is no longer available or has changed")
@@ -135,12 +145,16 @@ def what_if(r: ReadAt, data: DataSource | None, raw_picks: str | None) -> WhatIf
     if unknown:
         raise ApiError(422, f"unknown contract id(s) at this time: {', '.join(unknown)}")
     resolved = _resolved(data, markets, at)
-    for cid, outcome in picks:
+    dropped: list[DroppedPick] = []
+    for cid, outcome in list(picks):
         if cid in resolved and resolved[cid] != outcome:
-            result = "yes" if resolved[cid] else "no"
-            raise ApiError(
-                422, f"{cid} has already resolved {result}; it can't be picked otherwise"
-            )
+            result: Literal["yes", "no"] = "yes" if resolved[cid] else "no"
+            if on_resolved == "reject":
+                raise ApiError(
+                    422, f"{cid} has already resolved {result}; it can't be picked otherwise"
+                )
+            dropped.append(DroppedPick(contract_id=cid, resolved=result))
+            picks.remove((cid, outcome))
     fixed = dict(picks)
     forecaster = Forecaster(
         r.store,
@@ -213,4 +227,5 @@ def what_if(r: ReadAt, data: DataSource | None, raw_picks: str | None) -> WhatIf
         joint_model=joint,
         drivers=out_drivers,
         targets=targets,
+        dropped=dropped,
     )

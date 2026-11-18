@@ -31,20 +31,14 @@ function targetName(id, ctx) {
   return (t && t.metadata && t.metadata.name) || "";
 }
 
-/** The what-if read; a pick that a result published by this time contradicts is dropped. */
+/** The what-if read; the API drops a pick that a result published by this time contradicts
+ * (on_resolved=drop) and says which, so scrubbing past a result never fails a request. */
 async function load(ctx, picks, signal) {
-  const q = { run: ctx.run.run_id, as_of: ctx.asOf };
+  const q = { run: ctx.run.run_id, as_of: ctx.asOf, on_resolved: "drop" };
   const url = `/scenarios/${ctx.scenarioId}/what-if`;
-  const order = ctx.driverIds || [];
-  try {
-    return { data: await ctx.get(url, { ...q, picks: serializePicks(picks, order) }, { signal }), picks, dropped: [] };
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 422 || !/already resolved/.test(e.detail)) throw e;
-    const plain = await ctx.get(url, q, { signal });
-    const fixed = dropConflicts(picks, plain.drivers);
-    const data = await ctx.get(url, { ...q, picks: serializePicks(fixed.picks, order) }, { signal });
-    return { data, picks: fixed.picks, dropped: fixed.dropped };
-  }
+  const data = await ctx.get(url, { ...q, picks: serializePicks(picks, ctx.driverIds || []) }, { signal });
+  const fixed = dropConflicts(picks, data.drivers); // the same picks the API left out
+  return { data, picks: fixed.picks, dropped: fixed.dropped };
 }
 
 export async function render(root, ctx) {

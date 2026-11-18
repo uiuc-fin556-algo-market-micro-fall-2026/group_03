@@ -14,7 +14,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -277,12 +277,13 @@ def create_app(
         run: str | None = None,
         as_of: str | None = None,
         picks: str | None = None,
+        on_resolved: Literal["reject", "drop"] = "reject",
     ) -> WhatIfOut:
         """Every target's forecast with the picked outcomes fixed (``picks=A:yes,B:no``) and the
         other drivers at their market odds, next to the forecast at market odds. Computed by the
         replay's forecaster at as_of; nothing is stored."""
         info = registry.for_scenario(scenario_id, run)
-        return whatif.what_if(read_at(registry, info, as_of), data_for(info), picks)
+        return whatif.what_if(read_at(registry, info, as_of), data_for(info), picks, on_resolved)
 
     @app.get("/escalations", response_model=EscalationList, **NO_NONE)
     def get_escalations(

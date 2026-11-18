@@ -143,6 +143,15 @@ def test_resolved_drivers_are_shown_and_cannot_be_contradicted(client: TestClien
     r = client.get(f"{BASE}/what-if", params={"picks": "SENATE_D:yes", "as_of": AFTER})
     assert r.status_code == 422 and "already resolved no" in r.json()["detail"]
     what_if(client, "SENATE_D:yes", BEFORE)  # before the result it is an open question
+    # phase 5e: a screen can ask for such a pick to be dropped (and told) instead of a 422
+    r = client.get(
+        f"{BASE}/what-if",
+        params={"picks": "SENATE_D:yes,HOUSE_D:no", "as_of": AFTER, "on_resolved": "drop"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["dropped"] == [{"contract_id": "SENATE_D", "resolved": "no"}]
+    assert {d["contract_id"]: d.get("picked") for d in body["drivers"]}["SENATE_D"] is None
 
 
 @pytest.mark.parametrize(

@@ -2074,7 +2074,8 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 
     It updates in place on each click (debounced; the picks go into the URL without re-rendering the view).
     When the scrubber moves to a time where a pick contradicts a published result, that pick is dropped, with a
-    notice.
+    notice. 5e: the screen asks with `on_resolved=drop`, so the API leaves such a pick out and lists it in
+    `dropped` instead of answering 422 (a failed request logged a console error); without it the 422 stands.
   - **Timing:** about 0.12 s per call on the full `midterms_2026_synthetic` scenario (8 targets, 20,000 draws,
     math-tier seed 40), against a target of about 1 s (`scripts/time_what_if.py`).
 - **Tests:** `tests/api/test_what_if.py`. They include two hand checks against `/matrix` cells and `/drivers` odds:
