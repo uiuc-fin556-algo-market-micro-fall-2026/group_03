@@ -102,6 +102,11 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .conf .bar span { display: block; height: 100%; background: var(--brand); }
 .claim-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); }
 .claim-url { font: 11.5px var(--mono); color: var(--muted); word-break: break-all; }
+.claim-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-link { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px;
+  border: 1px solid var(--line-2); font: 500 11.5px var(--mono); color: var(--ink-2); text-decoration: none; }
+.chip-link:hover { border-color: var(--ink-2); color: var(--ink); }
+.chip-link .swatch { width: 8px; height: 8px; }
 
 /* AI reasoning */
 .episode { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }

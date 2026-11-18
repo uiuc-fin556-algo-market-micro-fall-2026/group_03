@@ -65,3 +65,15 @@ test("a resolved contract's headline is its result, never 0%", () => {
   assert.equal(f.resolvedLabel("no"), "Resolved: No");
   assert.equal(f.resolvedLabel(null), "");
 });
+
+test("claim chips: one per driver outcome and one per target, from the citing cells", () => {
+  const cells = [
+    { outcome_id: "out_SENATE_D_yes", target_id: "tgt_SYN_ENRG", contract_id: "SENATE_D", outcome: "yes" },
+    { outcome_id: "out_SENATE_D_yes", target_id: "tgt_SYN_XXUT", contract_id: "SENATE_D", outcome: "yes" },
+    { outcome_id: "out_joint", target_id: "tgt_SYN_ENRG" },
+  ];
+  const { drivers, targets } = f.claimChips(cells, ["GOV_XX", "HOUSE_D", "SENATE_D"]);
+  assert.deepEqual(drivers, [{ contract: "SENATE_D", outcome: "Yes", index: 2, cell: "out_SENATE_D_yes|tgt_SYN_ENRG" }]);
+  assert.deepEqual(targets.map((t) => t.label), ["SYN_ENRG", "SYN_XXUT"]);
+  assert.deepEqual(f.claimChips(undefined), { drivers: [], targets: [] });
+});

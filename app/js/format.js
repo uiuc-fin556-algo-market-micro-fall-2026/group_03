@@ -123,6 +123,30 @@ export function targetLabel(id) {
   return typeof id === "string" ? id.replace(/^tgt_/, "") : "";
 }
 
+/** The chips at the bottom of a claim card (phase 5e), from the cells whose estimates cite it:
+ * one per driver outcome (with its colour index among ``driverIds`` and a cell to open in the
+ * matrix) and one per target (to open its evidence graph). Pure. */
+export function claimChips(cells, driverIds = []) {
+  const drivers = new Map();
+  const targets = new Map();
+  for (const c of cells || []) {
+    if (c.contract_id) {
+      const key = `${c.contract_id}|${c.outcome || ""}`;
+      if (!drivers.has(key)) {
+        const i = driverIds.indexOf(c.contract_id);
+        drivers.set(key, {
+          contract: c.contract_id,
+          outcome: c.outcome === "yes" ? "Yes" : c.outcome === "no" ? "No" : "",
+          index: i < 0 ? 0 : i,
+          cell: `${c.outcome_id}|${c.target_id}`,
+        });
+      }
+    }
+    if (!targets.has(c.target_id)) targets.set(c.target_id, { target: c.target_id, label: targetLabel(c.target_id) });
+  }
+  return { drivers: [...drivers.values()], targets: [...targets.values()] };
+}
+
 /** Initials of a name for an avatar: "Sen. Maya Okonkwo-Lind" -> "MO". */
 export function initials(name) {
   const words = String(name || "")

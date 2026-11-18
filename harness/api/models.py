@@ -171,6 +171,15 @@ class SourceRef(Out):
     span: Span | None = None  # absent: the span is not in the text, or the text is not available
 
 
+class CitedCell(Out):
+    """An outcome x target cell whose estimate cites the claim (phase 5e: the card's chips)."""
+
+    outcome_id: str
+    target_id: str
+    contract_id: str | None = None  # a single-driver outcome's contract
+    outcome: Literal["yes", "no"] | None = None
+
+
 class ClaimOut(Out):
     """A stored claim and what became of it. ``rejected`` claims stay visible, with the reason."""
 
@@ -178,6 +187,7 @@ class ClaimOut(Out):
     status: Literal["accepted", "rejected"]
     rejected_because: list[str] | None = None  # the failing gate's reasons
     cited_by: list[str]  # estimate ids citing it at as_of
+    cells: list[CitedCell] = []  # the cells of those estimates (drivers and targets it is about)
     source: SourceRef | None = None
 
 

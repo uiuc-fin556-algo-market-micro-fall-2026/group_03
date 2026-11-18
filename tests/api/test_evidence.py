@@ -232,3 +232,21 @@ def test_spans_are_found_exactly_or_ignoring_case_and_whitespace() -> None:
     assert loose is not None and not loose.exact
     assert text[loose.start : loose.end] == "They WILL open\nmore land"
     assert evidence.find_span(text, "not there") is None
+
+
+def test_a_claim_lists_the_cells_that_cite_it(client: TestClient, store: RunStore) -> None:
+    """Phase 5e: the drivers and targets a claim is about, from the estimates citing it."""
+    from harness.core.models import ImpactEstimate
+
+    body = client.get(f"/scenarios/{SCENARIO_ID}/claims").json()
+    view = store.objects.as_of(datetime.fromisoformat(body["meta"]["as_of"].replace("Z", "+00:00")))
+    for c in body["claims"]:
+        cid = c["claim"]["id"]
+        want = {
+            (e.outcome_id, e.target_id) for e in view.query(ImpactEstimate) if cid in e.claim_ids
+        }
+        got = {(x["outcome_id"], x["target_id"]) for x in c.get("cells", [])}
+        assert got == want
+        for x in c.get("cells", []):
+            assert x["outcome_id"] == f"out_{x['contract_id']}_{x['outcome']}"
+    assert any(c.get("cells") for c in body["claims"])

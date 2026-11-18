@@ -18,6 +18,7 @@ import re
 from collections.abc import Sequence
 
 from harness.api.models import (
+    CitedCell,
     ClaimDetail,
     ClaimList,
     ClaimOut,
@@ -94,6 +95,28 @@ def citations(view: StoreView) -> dict[str, list[str]]:
     return out
 
 
+def cited_cells(view: StoreView) -> dict[str, list[CitedCell]]:
+    """claim id -> the outcome x target cells of the estimates citing it (latest versions)."""
+    outcomes = {o.id: o for o in view.query(Outcome)}
+    out: dict[str, dict[tuple[str, str], CitedCell]] = {}
+    for e in view.query(ImpactEstimate):
+        o = outcomes.get(e.outcome_id)
+        single = o is not None and len(o.components) == 1
+        cid, val = next(iter(o.components.items())) if single and o is not None else (None, None)
+        cell = CitedCell(
+            outcome_id=e.outcome_id,
+            target_id=e.target_id,
+            contract_id=cid,
+            outcome=None if val is None else ("yes" if val else "no"),
+        )
+        for c in dict.fromkeys(e.claim_ids):
+            out.setdefault(c, {})[(e.outcome_id, e.target_id)] = cell
+    return {
+        k: sorted(v.values(), key=lambda x: (x.contract_id or "", x.outcome_id, x.target_id))
+        for k, v in out.items()
+    }
+
+
 def _doc(data: DataSource | None, source_id: str, r: ReadAt) -> Document | None:
     if data is None or source_id.startswith("mev_"):
         return None
@@ -106,6 +129,7 @@ def claim_out(
     data: DataSource | None,
     rejected: dict[str, list[str]],
     cited: dict[str, list[str]],
+    cells: dict[str, list[CitedCell]] | None = None,
 ) -> ClaimOut:
     doc = _doc(data, c.source_id, r)
     source = SourceRef(
@@ -122,6 +146,7 @@ def claim_out(
         status="rejected" if reasons else "accepted",
         rejected_because=reasons,
         cited_by=cited.get(c.id, []),
+        cells=(cells or {}).get(c.id, []),
         source=source,
     )
 
@@ -179,7 +204,8 @@ def claims(
         mine = {e.id for e in view.query(ImpactEstimate, target_id=tid)}
         found = [c for c in found if tid in c.about or mine & set(cited.get(c.id, []))]
         refused = [x for x in refused if x.about and tid in x.about]
-    out = [claim_out(c, r, data, rejected, cited) for c in found]
+    cells = cited_cells(view)
+    out = [claim_out(c, r, data, rejected, cited, cells) for c in found]
     if source_type:
         out = [c for c in out if c.source and c.source.source_type == source_type]
         refused = []  # a refused claim's source may not even exist
@@ -193,7 +219,7 @@ def claim_detail(r: ReadAt, data: DataSource | None, claim_id: str) -> ClaimDeta
         raise ApiError(404, f"no claim {claim_id!r} at {r.as_of.isoformat()}")
     return ClaimDetail(
         meta=meta(r),
-        claim=claim_out(c, r, data, gate_rejections(view), citations(view)),
+        claim=claim_out(c, r, data, gate_rejections(view), citations(view), cited_cells(view)),
         versions=[v.version for v in view.history(claim_id)],
     )
 

@@ -2,7 +2,9 @@
 // highlighted inside the source text, source URL, published and retrieved times, confidence.
 // Rejected claims (failed source check) and refused ones (never stored) stay visible, in red.
 import { add, h, highlighted } from "../dom.js";
-import { day, dayTime, initials } from "../format.js";
+import { claimChips, day, dayTime, initials } from "../format.js";
+import { buildHash } from "../router.js";
+import { driverClass } from "../svg.js";
 import { canAct, flagOf } from "../operator.js";
 import { flagControl } from "../panels/operator.js";
 
@@ -60,13 +62,24 @@ export async function render(root, ctx) {
         onclick: () => ctx.nav("evidence", { filter: key === "all" ? "" : key }) }, label))),
     claims.length || refused.length
       ? h("div", { class: "grid cols-3" },
-        claims.map((c) => claimCard(c, sources[c.claim.source_id], actorName, flagging)),
+        claims.map((c) => claimCard(c, sources[c.claim.source_id], actorName, flagging, ctx)),
         refused.map((x) => refusedCard(x, actorName)))
       : h("p", { class: "card empty" }, "No claims yet at this time."),
   );
 }
 
-function claimCard(c, src, actorName, flagging = null) {
+/** Drivers and targets the claim is about (from the estimates citing it), as links. */
+function chips(cells, ctx) {
+  const { drivers, targets } = claimChips(cells, ctx.driverIds || []);
+  if (!drivers.length && !targets.length) return null;
+  const q = { run: ctx.run.run_id, as_of: ctx.asOf };
+  return h("div", { class: "claim-chips" },
+    drivers.map((d) => h("a", { class: ["chip-link", driverClass(d.index)], href: buildHash("matrix", { ...q, cell: d.cell }), title: "Open the cell in the what-if matrix" },
+      h("span", { class: "swatch" }), `${d.contract}${d.outcome ? ` ${d.outcome}` : ""}`)),
+    targets.map((t) => h("a", { class: "chip-link target", href: buildHash("graph", { ...q, target: t.label }), title: "Open its evidence graph" }, t.label)));
+}
+
+function claimCard(c, src, actorName, flagging = null, ctx = null) {
   const cl = c.claim;
   const rejected = c.status === "rejected";
   const ex = src ? excerpt(src.text, (src.claims.find((x) => x.claim_id === cl.id) || {}).span) : null;
@@ -84,6 +97,7 @@ function claimCard(c, src, actorName, flagging = null) {
       h("span", {}, `retrieved ${dayTime(cl.retrieved_at, false)}`),
       h("span", {}, `cited by ${c.cited_by.length} estimate${c.cited_by.length === 1 ? "" : "s"}`)),
     h("div", { class: "claim-url" }, cl.source_url),
+    ctx ? chips(c.cells, ctx) : null,
     flagging ? flagging(cl) : null,
   );
 }
