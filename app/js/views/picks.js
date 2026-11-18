@@ -136,7 +136,6 @@ export async function render(root, ctx) {
     const rows = pickRows(t, state.data.drivers);
     const graph = buildHash("graph", { target: label, run: ctx.run.run_id, as_of: ctx.asOf });
     return h("div", { class: "pick-detail", id: `pick-detail-${label}` },
-      h("p", { class: "small" }, restsOnText(t.rests_on)),
       rows.length
         ? h("table", { class: "table pick-table" },
           h("thead", {}, h("tr", {}, ["Pick", "Effect if it happens", "Share of the change"].map((x) => h("th", { class: "caps" }, x)))),
@@ -145,6 +144,8 @@ export async function render(root, ctx) {
             h("td", {}, r.cellNull ? h("span", { class: "null-text" }, r.cell) : h("span", { class: "num" }, r.cell)),
             h("td", {}, r.shift ? h("span", { class: ["num", r.shiftSign] }, r.shift) : h("span", { class: "muted" }, "none"))))))
         : h("p", { class: "muted small" }, "Pick an outcome above to see which picks drive this company."),
+      rows.length ? h("p", { class: "muted small" },
+        "Each share is exact arithmetic on the cells' averages; the change above comes from the Monte Carlo draws, so the two can differ a little.") : null,
       h("a", { class: "btn", href: graph }, "Open the evidence graph →"));
   }
 

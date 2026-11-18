@@ -38,7 +38,7 @@ export async function render(root, ctx) {
           h("thead", {}, h("tr", {}, ["Contract", "Question", "Venue of record", "Resolves"].map((x) => h("th", { class: "caps" }, x)))),
           h("tbody", {}, sc.drivers.map((d) => h("tr", {},
             h("td", { class: "mono" }, d.contract_id), h("td", {}, d.title), h("td", {}, d.venue),
-            h("td", { class: "mono" }, dayTime(d.resolves_at, false))))))),
+            h("td", { class: "mono nowrap" }, dayTime(d.resolves_at, false))))))),
       h("section", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Trigger rules and budget"), h("span", { class: "small muted" }, "open questions §16.2–3")),
         h("dl", { class: "kv" }, [
@@ -51,7 +51,7 @@ export async function render(root, ctx) {
           ["Budget / day", `${budget.per_day.toLocaleString("en-US")} tokens`],
           ["LLM calls / run", budget.max_llm_calls_per_run.toLocaleString("en-US")],
         ].map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])))),
-    h("section", { class: "card", style: { marginTop: "16px" } },
+    h("section", { class: "card table-scroll", style: { marginTop: "16px" } },
       h("div", { class: "card-head" }, h("h2", {}, "Targets"),
         disc ? h("span", { class: "small muted" }, `Target discovery: ${disc.checked} candidates checked · ${disc.kept} kept · ${disc.dropped} dropped`)
           : h("span", { class: "small muted" }, "Targets set in the scenario (no discovery)")),

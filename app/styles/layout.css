@@ -65,7 +65,7 @@ body.presenting .view { max-width: none; padding: 20px 32px 120px; }
 
 /* phone: the rail becomes a tab strip */
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; } /* short pages: the strip stays its own height */
   .rail { position: sticky; top: 0; z-index: 6; height: auto; flex-direction: row; align-items: center;
     padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .brand { padding: 0 8px 0 0; }

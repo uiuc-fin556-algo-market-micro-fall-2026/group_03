@@ -4,7 +4,7 @@
 import { effectDomain } from "../charts.js";
 import { compareRows, oddsChange, whyChanged } from "../compare.js";
 import { add, h } from "../dom.js";
-import { day, effect, isoZ, prob, resolvedLabel, signedPoints, statusText, targetLabel } from "../format.js";
+import { day, dayTime, effect, isoZ, prob, resolvedLabel, signedPoints, statusText, targetLabel } from "../format.js";
 import { debounce } from "../state.js";
 import { beliefSvg, driverClass } from "../svg.js";
 import { floorToStep, timeScale } from "../scrubber.js";
@@ -52,13 +52,16 @@ export async function render(root, ctx) {
   const odds = oddsChange(dThen.drivers, dNow.drivers);
   const scale = timeScale(ctx.start, now > ctx.start ? now : ctx.end);
   const go = debounce((t) => ctx.nav("compare", { from: isoZ(t) }), 220);
-  const label = h("span", { class: "date-pill" }, day(from));
+  // a short run needs the hour, or both pills read the same day
+  const short = new Date(ctx.end).getTime() - new Date(ctx.start).getTime() < 3 * DAY;
+  const when = (t) => (short ? dayTime(t, false) : day(t));
+  const label = h("span", { class: "date-pill" }, when(from));
   const slider = h("input", {
     type: "range", min: "0", max: "1000", value: String(Math.round(scale.toFrac(from) * 1000)),
     "aria-label": "The earlier date to compare with",
     oninput: (e) => {
       const t = floorToStep(scale.fromFrac(Number(e.target.value) / 1000), ctx.start, ctx.stepMs);
-      label.textContent = day(t);
+      label.textContent = when(t);
       go(t);
     },
   });
@@ -66,14 +69,14 @@ export async function render(root, ctx) {
     h("div", { class: "view-head" }, h("h1", {}, "Compare two dates"),
       h("p", {}, "What did the system believe then, what does it believe now, and why did it change? Both sides only use what was known at their own date.")),
     h("section", { class: "card compare-bar" }, label, slider, h("span", { class: "muted" }, "→"),
-      h("span", { class: "date-pill now" }, `${day(now)} (scrubber)`)),
+      h("span", { class: "date-pill now" }, `${when(now)} (scrubber)`)),
     h("div", { class: "grid cols-3", style: { marginTop: "16px" } }, odds.map((o, i) =>
       h("section", { class: ["card", "odds-change", driverClass(i)] },
         h("span", { class: "swatch" }), h("b", {}, o.label),
         h("span", { class: "muted small" }, o.then === null ? "—" : prob(o.then)), h("span", { class: "muted" }, "→"),
         h("span", { class: ["now", o.resolved ? "resolved" : null] }, o.resolved ? resolvedLabel(o.resolved) : o.now === null ? "—" : prob(o.now)),
         o.delta === null ? null : h("span", { class: "pill info" }, signedPoints(o.delta))))),
-    h("section", { class: "card", style: { marginTop: "16px" } },
+    h("section", { class: "card table-scroll", style: { marginTop: "16px" } },
       h("table", { class: "table compare-table" },
         h("thead", {}, h("tr", {}, ["Target", "Belief shape: dashed = then, filled = now", "Then", "Now", "Why it changed"]
           .map((x) => h("th", { class: "caps" }, x)))),

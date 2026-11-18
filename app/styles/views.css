@@ -56,6 +56,18 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .compare-table td.curve { width: 38%; }
 .compare-table .belief { height: 34px; }
 
+/* Phone width: no horizontal page scroll (5d review). Wide tables scroll inside their card. */
+.table-scroll { overflow-x: auto; }
+@media (max-width: 600px) {
+  .effect-rows { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 0.9fr); column-gap: 8px; }
+  .effect-value .range { white-space: normal; }
+  .compare-bar { flex-wrap: wrap; }
+  .compare-bar input[type="range"] { flex-basis: 100%; order: 3; }
+  .compare-table { min-width: 560px; }
+  .steps li { flex-wrap: wrap; }
+  .table-scroll > table.table { min-width: 520px; }
+}
+
 /* Evidence graph */
 .graph { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 32px; }
 .graph-col { display: flex; flex-direction: column; gap: 10px; position: relative; z-index: 1; }
@@ -81,7 +93,10 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--body);
   color: var(--surface); background: var(--av, var(--brand)); flex: none; }
 .claim-card { display: flex; flex-direction: column; gap: 10px; }
-.claim-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.claim-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
+.claim-top .tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.conf { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
 .conf { display: inline-flex; gap: 8px; align-items: center; }
 .conf .bar { width: 70px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .conf .bar span { display: block; height: 100%; background: var(--brand); }
@@ -171,4 +186,3 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
   .pick-table { font-size: 12.5px; }
 }
 
-.pick-curve .belief { overflow: hidden; }

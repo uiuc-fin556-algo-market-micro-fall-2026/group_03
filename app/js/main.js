@@ -224,6 +224,14 @@ function renderNav(counts = ctx.counts || {}) {
       href: buildHash(key, { run: ctx.run.run_id, as_of: store.get().asOf }),
       "aria-current": key === current ? "page" : null,
     }, icon(v.icon), v.label, v.count && counts[v.count] !== undefined ? h("span", { class: "count" }, String(counts[v.count])) : null))));
+  // phone width: the rail is a horizontal tab strip; keep the current tab in view
+  const a = els.nav.querySelector("[aria-current]");
+  const strip = els.nav.closest(".rail");
+  if (a && strip && strip.scrollWidth > strip.clientWidth) {
+    const box = strip.getBoundingClientRect();
+    const r = a.getBoundingClientRect();
+    strip.scrollLeft += r.left - box.left - (box.width - r.width) / 2;
+  }
 }
 
 function renderTop() {

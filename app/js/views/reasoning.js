@@ -72,10 +72,18 @@ function episode(step, ev) {
   return h("article", { class: "episode", dataset: { event: e.id, createdAt: e.created_at } },
     h("div", { class: ["episode-icon", bad ? "warn" : null], "aria-hidden": "true" }, icon(bad ? "warn" : "pulse")),
     h("div", {},
-      h("div", { class: "episode-title" }, `${TITLES[e.kind] || e.kind}: `, eventText(e).replace(/\.$/, ""), h("time", { datetime: e.occurred_at }, dayTime(e.occurred_at))),
+      h("div", { class: "episode-title" }, episodeTitle(e), h("time", { datetime: e.occurred_at }, dayTime(e.occurred_at))),
       reason ? h("div", { class: "reason" }, h("b", {}, "Orchestrator: "), `“${reason.reason}”`) : null,
       h("ul", { class: "steps" }, items.map(([who, what, cost]) =>
         h("li", {}, h("span", { class: "who" }, who), h("span", { class: "ink2" }, what), cost ? h("span", { class: "cost" }, cost) : null)))));
+}
+
+/** "Scenario edited: also look at …": the kind's title once, even when the event's own text
+ * already starts with it. */
+function episodeTitle(e) {
+  const prefix = `${TITLES[e.kind] || e.kind}: `;
+  const text = eventText(e).replace(/\.$/, "");
+  return text.startsWith(prefix) ? text : prefix + text;
 }
 
 export async function render(root, ctx) {
