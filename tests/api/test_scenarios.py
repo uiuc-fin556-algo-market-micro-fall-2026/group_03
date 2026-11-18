@@ -18,6 +18,7 @@ def test_lists_the_scenario_with_both_runs(client: TestClient) -> None:
     assert [r["run_id"] for r in s["runs"]] == ["api_test", "api_short"]  # latest first
     full, short = s["runs"]
     assert full["kind"] == "replay" and full["orchestrator"] == "rule" and full["finished"]
+    assert full["step_seconds"] == 3600  # from run_manifest.json; the frontend's clock step
     assert full["run_clock"] == END.isoformat().replace("+00:00", "Z")
     assert short["run_clock"] == SHORT_END.isoformat().replace("+00:00", "Z")
 

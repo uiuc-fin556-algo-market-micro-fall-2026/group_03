@@ -52,7 +52,7 @@ class RunSummary(Out):
     created_at: datetime
     start: str | None = None
     end: str | None = None
-    step: str | None = None
+    step_seconds: int | None = None  # the replay clock's step (run_manifest.json)
     orchestrator: str | None = None
     finished: bool | None = None
     dataset_id: str | None = None

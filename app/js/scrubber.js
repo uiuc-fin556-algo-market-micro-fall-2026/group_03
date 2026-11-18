@@ -25,6 +25,12 @@ export function floorToStep(t, start, stepMs) {
   return new Date(a + Math.max(n, 0) * stepMs);
 }
 
+/** The run's clock step in ms, from the run summary's ``step_seconds``; 1 hour when absent. */
+export function stepMsOf(run) {
+  const s = Number(run && run.step_seconds);
+  return Number.isFinite(s) && s > 0 ? s * 1000 : 3_600_000;
+}
+
 /** The nearest tick within ``toleranceMs`` of ``t``, else ``t`` itself. */
 export function snap(t, ticks, toleranceMs) {
   let best = null;

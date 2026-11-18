@@ -81,7 +81,7 @@ class RunInfo:
             "created_at": self.created_at,
             "start": m.get("start"),
             "end": m.get("end"),
-            "step": m.get("step"),
+            "step_seconds": m.get("step_seconds"),
             "orchestrator": m.get("orchestrator"),
             "finished": m.get("finished"),
             "dataset_id": (m.get("dataset_manifest") or {}).get("dataset_id"),

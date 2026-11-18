@@ -25,6 +25,14 @@ test("the replay clock stops on steps", () => {
   assert.equal(s.floorToStep("2026-05-01T00:00:00Z", START, H).toISOString(), new Date(START).toISOString());
 });
 
+test("the clock step comes from the run summary's step_seconds", () => {
+  assert.equal(s.stepMsOf({ step_seconds: 900 }), 900_000);
+  assert.equal(s.stepMsOf({ step_seconds: 86400 }), 86_400_000);
+  assert.equal(s.stepMsOf({}), H);
+  assert.equal(s.stepMsOf({ step_seconds: 0 }), H);
+  assert.equal(s.stepMsOf(null), H);
+});
+
 const DRIVERS = [
   { driver: { contract_id: "A" }, markers: [
     { at: "2026-07-02T10:00:00Z", kind: "market_move", event_id: "e1" },

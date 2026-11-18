@@ -14,6 +14,7 @@ import {
   playbackTimes,
   prevTick,
   snap,
+  stepMsOf,
   ticksFrom,
   timeScale,
 } from "./scrubber.js";
@@ -62,7 +63,7 @@ async function boot() {
   }
   const start = run.start || run.created_at;
   const end = run.end && new Date(run.end) > new Date(start) ? run.end : run.run_clock;
-  const stepMs = (run.step && Number(run.step)) ? Number(run.step) * 1000 : 3_600_000;
+  const stepMs = stepMsOf(run);
   ctx = {
     run,
     scenarioId: run.scenario_id,
