@@ -172,11 +172,31 @@ def test_the_code_step_stores_evidence_for_every_dependent_target(
     for e in (enrg, nul):
         assert e.as_of == END and e.created_by == "market_attributor#1"
         assert e.event_id == MOVE.id and e.move_pts == 8.0 and e.venue == "VENUE_A"
-        assert e.lookback_start == END - timedelta(days=60) and e.se_method == "hac_hc3"
+        # 4f: all history up to as_of (the dataset's first bar), the shift placebo, one driver
+        assert e.lookback_start < END - timedelta(days=55) and e.se_method == "hac_hc3"
+        assert e.placebo_method == "circular_shift" and e.driver_controls == []
         assert e.excluded_windows  # the planted macro-shock bar
     again = {e.target_id: e for e in attribute_driver(ctx, "SENATE_D")}
     assert again["tgt_SYN_ENRG"].version == 2
     assert store.objects.history("mev_tgt_SYN_ENRG_SENATE_D")[0] == enrg
+
+
+def test_every_other_driver_of_the_scenario_is_a_control(store: RunStore, dataset: Path) -> None:
+    store.objects.put(
+        DriverMarket(
+            id="mkt_HOUSE_D",
+            created_at=T0,
+            contract_id="HOUSE_D",
+            venue="VENUE_A",
+            title="t",
+            outcome_id="out_HOUSE_D_yes",
+            resolves_at=END + timedelta(days=30),
+        )
+    )
+    evs = {e.target_id: e for e in attribute_driver(context(store, dataset), "SENATE_D")}
+    enrg = evs["tgt_SYN_ENRG"]
+    assert enrg.driver_controls == ["HOUSE_D"] and set(enrg.control_betas) == {"HOUSE_D"}
+    assert enrg.beta is not None and enrg.se is not None and abs(enrg.beta + 0.08) < 3.5 * enrg.se
 
 
 def test_a_move_below_the_threshold_never_passes(store: RunStore, dataset: Path) -> None:

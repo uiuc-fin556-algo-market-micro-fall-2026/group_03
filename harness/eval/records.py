@@ -29,7 +29,7 @@ from harness.quant.aggregate import Cell, Driver
 from harness.store import RunStore
 from harness.store.objects import StoreView
 from harness.synthetic.configs import VENUE_A as PRICING_VENUE
-from harness.tools.analysis import load_pair
+from harness.tools.analysis import driver_controls, load_pair
 from harness.tools.context import ToolContext
 from harness.tools.registry import ToolRejected
 
@@ -225,10 +225,25 @@ def version_records(
                 index = pd.DatetimeIndex(pair.dp.index)
                 bars = _covered_bars(index, ev.window_starts, cfg.analysis.event_window_bars)
                 thr = pair.rules.min_move_pts
+                # every driver's move counts (4f: one regression with all drivers)
+                dps = pd.concat(
+                    [
+                        pair.dp.rename("__dp"),
+                        driver_controls(
+                            ctx,
+                            exclude=ev.contract_id,
+                            index=index,
+                            start=ev.lookback_start,
+                            as_of=ev.as_of,
+                        ),
+                    ],
+                    axis=1,
+                )
+                biggest = dps.abs().max(axis=1, skipna=True).to_numpy()
                 big = [
                     ts.to_pydatetime()
-                    for ts, x in zip(index, pair.dp.to_numpy(), strict=True)
-                    if abs(float(x)) * 100.0 >= thr - 1e-9
+                    for ts, x in zip(index, biggest, strict=True)
+                    if float(x) * 100.0 >= thr - 1e-9
                 ]
             versions.append(
                 EvidenceVersionRecord(

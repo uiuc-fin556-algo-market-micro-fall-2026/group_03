@@ -222,14 +222,19 @@ def test_confounding_passes_when_the_shock_bar_is_excluded() -> None:
     assert r.summary["unique_shock_bars_past_threshold"] == 0
 
 
-def test_confounding_reports_an_unflagged_shock_bar_past_the_threshold() -> None:
+def test_confounding_fails_when_a_passed_version_kept_a_shock_bar_past_the_threshold() -> None:
     bar = T0 + timedelta(days=1)
     quiet = version(version=1)
-    big = version(version=2, big_move_bars=(bar,))
+    big = version(version=2, big_move_bars=(bar,), window_bars=())
     r = confounding([quiet, big], [ShockBar(seed=0, bar_ts=bar)])
-    assert r.passed  # not in an event window
+    assert not r.passed  # 4f: kept in the regression sample of a passed version
     assert r.summary["unique_shock_bars_unflagged_past_threshold"] == 1
     assert r.summary["unique_shock_bars_past_threshold"] == 1
+    excluded = version(version=2, big_move_bars=(bar,), excluded_bars=(bar,), window_bars=())
+    assert confounding([excluded], [ShockBar(seed=0, bar_ts=bar)]).passed
+    failed = version(status="no_detectable_market_evidence", big_move_bars=(bar,), window_bars=())
+    r = confounding([failed], [ShockBar(seed=0, bar_ts=bar)])
+    assert r.passed and r.summary["other_versions_with_shock_window"] == 1
 
 
 def test_confounding_fails_when_a_passed_window_contains_a_shock_bar() -> None:

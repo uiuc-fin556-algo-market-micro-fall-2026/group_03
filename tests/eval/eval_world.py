@@ -2,7 +2,8 @@
 
 The committed mini fixture spans three days, too short for the attributor's history, so these
 tests generate a ~19-day variant of the ``mini`` config into a temporary directory: the same
-four targets and drivers, one debate jump, one macro shock, the result published at the end.
+four targets and drivers, one debate jump, one single-driver scandal, one macro shock, the
+result published at the end.
 Synthetic only; nothing is committed.
 """
 
@@ -34,7 +35,10 @@ EVAL_WORLD: SyntheticConfig = MINI.model_copy(
                 at=_utc(10, 20, 15),
                 kind="debate",
                 jump_sd={"HOUSE_D": 0.5, "SENATE_D": 0.5, "GOV_XX": 0.6},
-            )
+            ),
+            # a move of one driver alone: with every driver in one regression (4f), a jump
+            # shared by all drivers cannot separate their effects
+            JumpDay(at=_utc(10, 28, 15), kind="scandal", jump_sd={"HOUSE_D": 0.6}),
         ],
         "shock_days": [
             ShockDay(

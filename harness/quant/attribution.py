@@ -1,20 +1,21 @@
-"""Market attribution: design §9 step 2's three-condition rule (phase-4.md §4b). Pure code.
+"""Market attribution: design §9 step 2's three-condition rule (phase-4.md §4b, session 4f).
+Pure code.
 
 For one target and one driver, on the history up to ``as_of`` (``dp`` in probability units,
-1.00 = 100 points; beta = return per 1.00 change in probability):
+1.00 = 100 points; beta = return per 1.00 change in probability), in **one regression with every
+driver** (the other drivers' ``dp`` as ``controls``, 4f) and the factors:
 
 1. **move past threshold:** the triggering move ``|move_pts| >= min_move_pts``;
-2. **residual significant:** the factor regression's beta has ``p < alpha`` after factor controls,
-   confounded bars excluded (:func:`harness.quant.confound.flag_confounded`);
-3. **placebo clear:** the real event-window statistic is extreme against random windows:
-   placebo ``p < alpha``. The statistic is the signed abnormal return per event window
-   (:func:`signed_abnormal_statistic`); event windows are the non-confounded bars whose ``|dp|``
-   reaches ``min_move_pts``, each ``window_bars`` long.
+2. **residual significant:** the regression's beta has ``p < alpha`` (HAC, normal p), confounded
+   bars excluded (:func:`harness.quant.confound.flag_confounded`, the union over the drivers);
+3. **placebo clear:** the circular time-shift placebo (4f): the regression's t against the t's
+   with the driver's ``dp`` shifted in time, placebo ``p < alpha``
+   (:func:`harness.quant.placebo.shift_placebo`). Until 4e this was an event-window statistic.
 
 All three -> ``passed``. Otherwise ``no_detectable_market_evidence`` (not "no effect"), with the
-conditions that failed. Too little history, no qualifying event window, or no variation ->
+conditions that failed. Too little history, no variation, or too few eligible shifts ->
 ``insufficient_data``. Beta and se are kept as diagnostics whatever the status.
-See docs/decisions.md "Market attributor".
+See docs/decisions.md "Market attributor" and "Session 4f methods".
 """
 
 from __future__ import annotations
@@ -28,11 +29,12 @@ import pandas as pd
 
 from harness.quant.align import BETA_UNITS
 from harness.quant.confound import ConfoundFlag, flag_confounded
-from harness.quant.placebo import placebo_test
+from harness.quant.placebo import shift_placebo
 from harness.quant.regression import InsufficientData, SeMethod, factor_regression
 
 AttributionStatus = Literal["passed", "no_detectable_market_evidence", "insufficient_data"]
 CONDITIONS = ("move_past_threshold", "residual_significant", "placebo_clear")
+PLACEBO_METHOD = "circular_shift"  # session 4f; was event windows (4b)
 
 
 def abnormal_returns(returns: pd.Series, factors: pd.DataFrame, keep: np.ndarray) -> np.ndarray:
@@ -87,9 +89,14 @@ class Attribution:
     excluded: list[ConfoundFlag] = field(default_factory=list)
     placebo_p: float | None = None
     placebo_n: int = 0
-    placebo_real: float | None = None
+    placebo_real: float | None = None  # the real statistic (4f: the regression t)
     note: str | None = None
     beta_units: str = BETA_UNITS
+    placebo_method: str = PLACEBO_METHOD
+    placebo_eligible: int = 0  # eligible shifts
+    placebo_min_shift: int = 0
+    controls: list[str] = field(default_factory=list)  # the other drivers in the regression
+    control_betas: dict[str, float] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -115,6 +122,11 @@ class Attribution:
             "placebo_p": self.placebo_p,
             "placebo_n": self.placebo_n,
             "placebo_real": self.placebo_real,
+            "placebo_method": self.placebo_method,
+            "placebo_eligible": self.placebo_eligible,
+            "placebo_min_shift": self.placebo_min_shift,
+            "controls": list(self.controls),
+            "control_betas": dict(self.control_betas),
             "note": self.note,
         }
 
@@ -128,19 +140,44 @@ def attribute(
     min_move_pts: float,
     alpha: float,
     confound_factor_sd: float,
-    window_bars: int,
     placebo_n: int,
     seed: int,
+    controls: pd.DataFrame | None = None,
     hac_lags: int | None = None,
     se_method: SeMethod = "hac_hc3",
 ) -> Attribution:
+    """The three conditions for ``dp``'s beta (session 4f methods, docs/decisions.md).
+
+    ``controls``: the other drivers' ``dp`` (columns named by contract id), estimated in the same
+    regression so correlated drivers do not absorb each other's effect. Confounded bars are the
+    union over ``dp`` and every control. Condition 3 is the circular time-shift placebo on the
+    regression's t (:func:`harness.quant.placebo.shift_placebo`).
+    """
+    ctrl = controls if controls is not None else pd.DataFrame(index=dp.index)
     common = returns.index.intersection(dp.index).intersection(factors.index)
-    returns, dp, factors = returns.loc[common], dp.loc[common], factors.loc[common]
-    moved = abs(move_pts) + 1e-9 >= min_move_pts
-    conf = flag_confounded(
-        dp, factors, min_move_pts=min_move_pts, confound_factor_sd=confound_factor_sd
+    common = common.intersection(ctrl.index)
+    returns, dp, factors, ctrl = (
+        returns.loc[common],
+        dp.loc[common],
+        factors.loc[common],
+        ctrl.loc[common],
     )
-    base: dict[str, Any] = {"move_pts": float(move_pts), "excluded": conf.flags}
+    moved = abs(move_pts) + 1e-9 >= min_move_pts
+    flags: dict[pd.Timestamp, ConfoundFlag] = {}
+    mask = pd.Series(False, index=common)
+    for series in [dp, *(ctrl[c] for c in ctrl.columns)]:
+        conf = flag_confounded(
+            series, factors, min_move_pts=min_move_pts, confound_factor_sd=confound_factor_sd
+        )
+        mask = mask | conf.mask.reindex(common, fill_value=False).astype(bool)
+        for f in conf.flags:
+            flags.setdefault(f.ts, f)
+    excluded = [flags[t] for t in sorted(flags)]
+    base: dict[str, Any] = {
+        "move_pts": float(move_pts),
+        "excluded": excluded,
+        "controls": [str(c) for c in ctrl.columns],
+    }
 
     def insufficient(note: str, **extra: Any) -> Attribution:
         conds = {"move_past_threshold": moved, "residual_significant": None, "placebo_clear": None}
@@ -148,9 +185,10 @@ def attribute(
             status="insufficient_data", conditions=conds, failed=[], note=note, **base, **extra
         )
 
+    regressors = pd.concat([factors, ctrl], axis=1)
     try:
         reg = factor_regression(
-            returns, dp, factors, exclude=conf.mask, hac_lags=hac_lags, se_method=se_method
+            returns, dp, regressors, exclude=mask, hac_lags=hac_lags, se_method=se_method
         )
     except InsufficientData as exc:
         return insufficient(f"regression: {exc}")
@@ -162,22 +200,19 @@ def attribute(
         "n": reg.n,
         "se_method": reg.se_method,
         "hac_lags": reg.hac_lags,
+        "control_betas": {str(c): reg.loadings[c] for c in ctrl.columns},
     }
-    mask = conf.mask.reindex(dp.index, fill_value=False).to_numpy(dtype=bool)
-    blocked = {int(i) for i in np.flatnonzero(mask)}
-    d = dp.to_numpy()
-    windows = event_windows(d, min_move_pts=min_move_pts, window_bars=window_bars, blocked=blocked)
-    if not windows:
-        return insufficient("no non-confounded bar with a move past the threshold yet", **numbers)
-    ar = abnormal_returns(returns, factors, ~mask)
+    data = pd.concat([returns.rename("__r"), dp.rename("__dp"), regressors], axis=1).dropna()
+    data = data[~mask.reindex(data.index, fill_value=False)]
+    z = np.column_stack([np.ones(len(data)), data[list(regressors.columns)].to_numpy()])
     try:
-        pl = placebo_test(
-            len(d),
-            signed_abnormal_statistic(d, ar),
-            windows,
+        pl = shift_placebo(
+            data["__r"].to_numpy(),
+            data["__dp"].to_numpy(),
+            z,
             n=placebo_n,
             seed=seed,
-            exclude=blocked,
+            lags=reg.hac_lags,
         )
     except InsufficientData as exc:
         return insufficient(f"placebo: {exc}", **numbers)
@@ -191,11 +226,11 @@ def attribute(
         status="passed" if not failed else "no_detectable_market_evidence",
         conditions=conds,
         failed=failed,
-        n_windows=len(windows),
-        window_starts=[pd.Timestamp(dp.index[a]) for a, _ in windows],
         placebo_p=pl.p_value,
         placebo_n=pl.n,
-        placebo_real=pl.real,
+        placebo_real=pl.t,
+        placebo_eligible=pl.eligible,
+        placebo_min_shift=pl.min_shift,
         **base,
         **numbers,
     )

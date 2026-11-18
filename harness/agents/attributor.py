@@ -1,8 +1,9 @@
 """The market attributor (phase-4.md §4b; design §8): quant code wrapped by an LLM.
 
 **Code first.** For the driver's latest ``market_move`` visible at ``as_of`` and every target
-that depends on the driver, :func:`harness.quant.attribution.attribute` runs on the history
-``[as_of - attribution_lookback_days, as_of]`` and a new :class:`MarketEvidence` version is
+that depends on the driver, :func:`harness.quant.attribution.attribute` runs on the history up to
+``as_of`` (all of it unless ``attribution_lookback_days`` is set, 4f), with every other driver of
+the scenario in the same regression (4f), and a new :class:`MarketEvidence` version is
 stored (``passed``, ``no_detectable_market_evidence`` or ``insufficient_data``). Beta is in
 return per 1.00 change in probability.
 
@@ -16,8 +17,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from datetime import timedelta
 from typing import Any
+
+import pandas as pd
 
 from harness.agents import prompts
 from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_role
@@ -25,7 +27,13 @@ from harness.core.models import Event, ImpactEstimate, ImpactTarget, MarketEvide
 from harness.llm.client import LLMClient
 from harness.quant.attribution import attribute
 from harness.runtime.router import dependent_targets
-from harness.tools.analysis import analysis_seed, load_pair, scenario_rules
+from harness.tools.analysis import (
+    analysis_seed,
+    attribution_start,
+    driver_controls,
+    load_pair,
+    scenario_rules,
+)
 from harness.tools.context import ToolContext
 from harness.tools.registry import Registry, ToolRejected
 
@@ -70,7 +78,7 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
     view = ctx.store.objects.as_of(ctx.as_of)
     targets, _ = dependent_targets(view, contract_id)
     a = ctx.analysis
-    start = ctx.as_of - timedelta(days=a.attribution_lookback_days)
+    start = attribution_start(ctx, ctx.as_of)
     move_pts = float(move.payload.get("delta_pts", 0.0)) if move else 0.0
     moved = abs(move_pts) + 1e-9 >= scenario_rules(ctx, ctx.as_of).min_move_pts
     out: list[MarketEvidence] = []
@@ -101,6 +109,13 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 note=f"data: {exc.message}",
             )
         else:
+            controls = driver_controls(
+                ctx,
+                exclude=contract_id,
+                index=pd.DatetimeIndex(pair.dp.index),
+                start=start,
+                as_of=ctx.as_of,
+            )
             res = attribute(
                 pair.returns,
                 pair.dp,
@@ -109,7 +124,7 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 min_move_pts=pair.rules.min_move_pts,
                 alpha=a.attribution_alpha,
                 confound_factor_sd=a.confound_factor_sd,
-                window_bars=a.event_window_bars,
+                controls=controls,
                 placebo_n=a.placebo_windows,
                 seed=analysis_seed(ctx, ctx.as_of, "attribute", tid, contract_id),
                 hac_lags=a.hac_lags,
@@ -133,8 +148,13 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 excluded_windows=s["excluded_windows"],
                 placebo_p=res.placebo_p,
                 placebo_n=res.placebo_n,
+                placebo_method=res.placebo_method,
+                driver_controls=list(res.controls),
+                control_betas=dict(res.control_betas),
                 note=res.note,
             )
+            if len(pair.returns.index):  # the history actually used (all of it, by default)
+                common["lookback_start"] = max(start, pair.returns.index[0].to_pydatetime())
             if fields["status"] == "insufficient_data" and not fields["note"]:
                 fields["note"] = "insufficient data"
         prev = ctx.store.objects.get(common["id"])
@@ -166,6 +186,9 @@ def _reset(fields: dict[str, Any]) -> dict[str, Any]:
         excluded_windows=[],
         placebo_p=None,
         placebo_n=0,
+        placebo_method="circular_shift",
+        driver_controls=[],
+        control_betas={},
         note=None,
     )
     return blank | fields

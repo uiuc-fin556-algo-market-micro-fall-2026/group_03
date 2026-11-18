@@ -217,6 +217,46 @@ def scenario_rules(ctx: ToolContext, as_of: datetime) -> TriggerRules:
     return s.trigger_rules if isinstance(s, Scenario) else TriggerRules()
 
 
+ALL_HISTORY = timedelta(days=3650)  # "all history up to as_of" (4f): earlier rows are simply absent
+
+
+def attribution_start(ctx: ToolContext, as_of: datetime) -> datetime:
+    """Start of the attributor's history: ``attribution_lookback_days`` back, or all of it."""
+    days = ctx.analysis.attribution_lookback_days
+    return as_of - (ALL_HISTORY if days is None else timedelta(days=days))
+
+
+def driver_controls(
+    ctx: ToolContext,
+    *,
+    exclude: str,
+    index: pd.DatetimeIndex,
+    start: datetime,
+    as_of: datetime,
+) -> pd.DataFrame:
+    """Every other driver's dp on ``index`` (columns named by contract id), read at ``as_of``.
+
+    The attributor's controls (4f): the scenario's drivers estimated in one regression. Bars
+    without a probability stay NaN, so the regression drops them (never set to 0).
+    """
+    cols: dict[str, pd.Series] = {}
+    for m in sorted(
+        ctx.store.objects.as_of(as_of).query(DriverMarket), key=lambda m: m.contract_id
+    ):
+        if m.contract_id == exclude:
+            continue
+        quotes = ctx.data.markets.get_history(
+            m.contract_id, start - QUOTE_LOOKBACK, as_of=as_of, venue=m.venue
+        )
+        prob = probability_series(quotes, venue=m.venue)
+        if prob.empty:
+            continue
+        aligned = align_driver_to_bars(prob, index)
+        s = pd.Series(aligned["dp"].to_numpy(), index=pd.DatetimeIndex(aligned["ts"]))
+        cols[m.contract_id] = s.reindex(index)
+    return pd.DataFrame(cols, index=index)
+
+
 def load_pair(
     ctx: ToolContext,
     *,

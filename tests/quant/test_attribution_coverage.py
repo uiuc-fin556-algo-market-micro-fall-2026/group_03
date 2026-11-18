@@ -37,7 +37,6 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, flo
                 min_move_pts=5.0,
                 alpha=0.05,
                 confound_factor_sd=3.0,
-                window_bars=3,
                 placebo_n=200,
                 seed=seed,
             )

@@ -16,7 +16,9 @@ Pass rules (approved in session 4e, docs/decisions.md "Evaluation harness"):
   "Every", taken literally. The zero cells of effect targets are reported by :func:`zero_cells`.
 - **Coverage:** 80% intervals contain the true value 75–85% of the time; the tiers say which
   intervals are pass/fail and which are reported only.
-- **Confounding:** no event window of a *passed* evidence version contains a macro-shock bar.
+- **Confounding:** no *passed* evidence version used a macro-shock bar where some driver's move
+  reached the trigger: such a bar must be excluded as confounded (4f; until 4e: no event window
+  of a passed version contained a shock bar).
 """
 
 from __future__ import annotations
@@ -238,7 +240,9 @@ def forecast_hits(forecasts: Iterable[ForecastRecord]) -> list[bool]:
 def confounding(
     versions: Iterable[EvidenceVersionRecord], shocks: Iterable[ShockBar]
 ) -> CheckResult:
-    """Pass: no passed version has a shock bar inside an event window.
+    """Pass: no passed version kept, in its regression sample, a shock bar where some driver's
+    move reached the trigger (``big_move_bars``, all drivers). Event windows (``window_bars``,
+    empty since 4f) still count when present.
 
     Also reported: per (version, shock bar) pair in the version's lookback, whether the bar was
     excluded as confounded; per **unique** shock bar (seed, bar), whether it was ever in a
@@ -261,7 +265,7 @@ def confounding(
         windows = set(v.window_bars)
         excl = set(v.excluded_bars)
         big = set(v.big_move_bars)
-        hit = [b for b in bars if b in windows]
+        hit = [b for b in bars if b in windows or (b in big and b not in excl)]
         in_lookback += len(bars)
         excluded += sum(1 for b in bars if b in excl)
         not_flagged += sum(1 for b in bars if b not in excl)

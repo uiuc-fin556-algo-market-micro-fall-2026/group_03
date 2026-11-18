@@ -457,6 +457,10 @@ class MarketEvidence(VersionedModel):
     excluded_windows: list[dict[str, Any]] = Field(default_factory=list)  # confounded bars
     placebo_p: float | None = Field(default=None, ge=0.0, le=1.0)
     placebo_n: int = Field(default=0, ge=0)
+    # session 4f (defaults keep older records valid; schema_version unchanged)
+    placebo_method: Literal["event_windows", "circular_shift"] = "event_windows"
+    driver_controls: list[str] = Field(default_factory=list)  # other drivers in the regression
+    control_betas: dict[str, float] = Field(default_factory=dict)
     note: str | None = None
     created_by: NonBlankStr | None = None
 

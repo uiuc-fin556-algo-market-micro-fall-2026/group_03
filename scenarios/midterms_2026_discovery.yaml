@@ -58,7 +58,7 @@ analysis:
   event_window_bars: 3        # bars in an event window
   # hac_lags: 4               # Newey-West lags; unset = the rule floor(4 (n/100)^(2/9))
   attribution_alpha: 0.05     # market attributor: significance of the regression and the placebo
-  attribution_lookback_days: 60  # history the attributor uses, up to as_of
+  attribution_lookback_days: null  # 4f: all history up to as_of (assumes a stable beta; revisit for real data in phase 7)
   # Aggregation (phase 4c; docs/decisions.md "Bayesian combine" and the entries after it).
   aggregation: bayesian       # simple = phase 2 evidence-score weighting; bayesian = prior + passed market evidence, Monte Carlo
   mc_draws: 20000             # Monte Carlo draws per forecast

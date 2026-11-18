@@ -126,7 +126,9 @@ class AnalysisSettings(BaseModel):
     # Market attributor (phase 4b): significance level of the regression and the placebo
     # conditions, and the history it attributes on.
     attribution_alpha: float = Field(default=0.05, gt=0.0, lt=0.5)
-    attribution_lookback_days: int = Field(default=60, ge=5)
+    # 4f: None (default) = all history up to as_of. ASSUMPTION: a stable beta over the whole
+    # history (true for the generator; revisit for real data in phase 7). A number cuts it.
+    attribution_lookback_days: int | None = Field(default=None, ge=5)
     # Aggregation (phase 4c; docs/decisions.md "Bayesian combine", "Probability band",
     # "Monte Carlo forecast", "Joint outcomes: Gaussian copula"). ``simple`` keeps phase 2.
     aggregation: Literal["simple", "bayesian"] = "simple"
