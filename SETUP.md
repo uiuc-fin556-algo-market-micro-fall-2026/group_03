@@ -332,6 +332,24 @@ paths of the changelog and the manifest. A replay stopped part-way (Ctrl-C, a cr
 checkpoint with the same settings plus `RESUME=<run_id>`. Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
 
+### The read API (phase 5)
+
+```
+make api
+```
+
+serves the runs under `runs/` through a read-only API (FastAPI on uvicorn, port 8000). Open
+<http://localhost:8000/docs> in your browser for the list of endpoints, which you can try out there. The VS Code
+route forwards port 8000 by itself. On the `scripts/dev.sh` route the port is published on `127.0.0.1` only (a
+container created before that setting needs `scripts/dev.sh rebuild` once). Nothing else on your network can reach
+it. Run a replay (`make replay ...`) first, or the list is empty. Optional: `RUNS=dir` (another runs folder) and
+`PORT=n`. `fastapi` and `uvicorn` are ordinary dependencies, installed by `make install` / `uv sync`. Every
+endpoint takes `as_of` (an ISO time with a zone, e.g. `2026-10-05T12:00:00Z`) and returns the state as it was then.
+The matrix and evidence-graph endpoints need the run's scenario file unchanged since the run (they answer 409
+otherwise). The API never returns secrets, environment values, prompts or raw LLM replies.
+**You should see** `API on port 8000: http://localhost:8000/docs`, then uvicorn's `Uvicorn running on
+http://0.0.0.0:8000` (inside the container; use `localhost` in your browser). Stop it with Ctrl-C.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---

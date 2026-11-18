@@ -96,6 +96,7 @@ make doctor      # checks this machine's setup (container, tools, .env set, fire
 make synth       # generate the default synthetic midterm dataset into data/synthetic/midterms_v1
 make run-static SCENARIO=... AS_OF=...   # one static research run -> runs/<run_id>/report.md (real LLM)
 make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run_id]   # event-loop replay -> runs/<run_id>/
+make api         # read API over runs/ on port 8000 (FastAPI + uvicorn); http://localhost:8000/docs
 ```
 
 ## Layout

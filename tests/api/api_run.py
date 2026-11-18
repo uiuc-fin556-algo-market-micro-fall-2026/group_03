@@ -45,23 +45,35 @@ def config(**analysis: Any) -> ScenarioConfig:
     return cfg
 
 
+# Every reply carries these in its free text and its backend details, which the harness never
+# stores; the privacy test checks that no API response contains them (phase 5a).
+RAW_TEXT_SENTINEL = "RAWREPLY-7f3a9c-never-in-the-api"
+RAW_DETAIL_SENTINEL = "RAWDETAIL-2b8e1d-never-in-the-api"
+
+
 def llm() -> FakeLLM:
     roles = ScriptedLLM("mini_synthetic.yaml")
 
     def answer(req: LLMRequest) -> LLMResponse:
         if req.metadata.get("role") == "reasoning_reviewer":
-            return LLMResponse(
+            resp = LLMResponse(
                 tool_calls=[ToolCall(id="v", name="submit_verdict", arguments={"verdict": "pass"})],
                 model="fake",
                 usage=Usage(input_tokens=20, output_tokens=5),
             )
-        assert req.metadata.get("role") != "orchestrator", "the rule replay calls no orchestrator"
-        return roles(req)
+        else:
+            assert req.metadata.get("role") != "orchestrator", "the rule replay calls none"
+            resp = roles(req)
+        return resp.model_copy(
+            update={"text": RAW_TEXT_SENTINEL, "raw": {"detail": RAW_DETAIL_SENTINEL}}
+        )
 
     return FakeLLM(answer)
 
 
-def api_replay(run_dir: Path, *, cfg: ScenarioConfig | None = None) -> ReplayResult:
+def api_replay(
+    run_dir: Path, *, cfg: ScenarioConfig | None = None, end: datetime = END
+) -> ReplayResult:
     """Replay into ``run_dir`` (``<runs root>/<run id>``); returns the runner's result."""
     cfg = cfg or config()
     run_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -73,7 +85,7 @@ def api_replay(run_dir: Path, *, cfg: ScenarioConfig | None = None) -> ReplayRes
         llm=llm(),
         run_dir=run_dir,
         run_id=run_dir.name,
-        settings=ReplaySettings(start=START, end=END, orchestrator="rule", edits=edits),
+        settings=ReplaySettings(start=START, end=end, orchestrator="rule", edits=edits),
         git_commit="0" * 40,
     )
     return runner.run()

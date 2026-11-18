@@ -1363,3 +1363,31 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   inputs plus the data layer (duplicates the aggregator, re-estimates the copula, fragile).
 - **Reason:** the UI must draw the real (possibly bimodal) distribution without computing anything,
   and the numbers already stored must not move.
+
+### 2026-11-18 — API: runs, `as_of`, nulls and privacy
+- **Phase:** 5a
+- **Decision** (`harness/api/`), approved in the 5a plan:
+  - **Runs, not just scenarios.** There is one store per run, and the scenario id comes from the scenario file,
+    so a scenario can have several runs. `create_app(runs_root, open_data)` serves every
+    `<runs_root>/*/store.sqlite` that has a `runs` row. `/scenarios/{id}/…` reads that scenario's latest run, or
+    `?run=<run_id>`. ASSUMPTION: "latest" = latest `runs.created_at` (the run's start on the replay clock), then
+    run id; the store records no wall-clock creation time.
+  - **`as_of`:** ISO 8601 with a zone; a naive or unparseable time is 422. Missing means the run's clock (its
+    last replay day's clock time; for a static run, its latest forecast). A time after the clock is limited to
+    the clock. Every response repeats the `as_of` used and the `run_clock`. Objects are read through
+    `ObjectStore.as_of`, and log rows are kept when `created_at <= as_of` (log rows carry replay-clock times).
+  - **Run settings:** the analysis and verify settings are not in the store, so the endpoints that recombine
+    cells (matrix, graph) load the run's scenario file and use it only if its sha256 equals the run's recorded
+    `config_hash`; otherwise they answer 409. They never guess.
+  - **Data endpoints** (`/drivers`, `/sources/{id}`, added in the plan, Q3) read through the data interfaces.
+    The adapter is built by the caller (`scripts/api.py`), never imported by `harness/api` (rule 1). The app
+    checks that the dataset's manifest equals the one the run recorded.
+  - **Null is a result:** every route is serialised with `exclude_none`, so a value that doesn't exist is
+    absent: a `no_detectable_effect` forecast or cell has `status` and no `mean` key. The core models already
+    forbid numbers on nulls; the API adds no zeros.
+  - **Privacy:** responses hold no filesystem paths, environment values, prompts or raw LLM replies (the store
+    keeps none of the latter). Activity and lineage return call summaries only: role, agent, tool, tokens,
+    latency, ok/error, directive reason. Tests: sentinel secrets in the environment and every environment value
+    of 8+ characters are absent from every GET route's response; sentinels the fixture LLM puts in every reply's
+    free text and backend details are absent; so is every line of the role prompt files.
+- **Reason:** the screens need point-in-time reads of one run, with nothing from after the scrubber's time.

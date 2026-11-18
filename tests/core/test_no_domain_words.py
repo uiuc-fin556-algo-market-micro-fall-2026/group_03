@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GENERIC_PACKAGES = ["harness/core", "harness/data", "harness/llm"]
+GENERIC_PACKAGES = ["harness/core", "harness/data", "harness/llm", "harness/api"]
 # Same pattern as the acceptance-checklist grep in docs/phases/phase-1.md.
 DOMAIN_WORDS = re.compile(r"election|senate|house|candidate|party", re.IGNORECASE)
 
