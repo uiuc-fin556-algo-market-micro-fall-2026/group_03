@@ -42,6 +42,17 @@ Sessions: **5a** API → **5b** live feed + replay control → **5c** web views 
   environment.
 - `make api` runs uvicorn on port 8000.
 
+**5a status (2026-11-18): read API done** (`harness/api/`, tests in `tests/api/`). Built as specified, plus:
+- `GET /scenarios/{id}/drivers` (odds per venue, 7-day change, hourly series, event markers);
+- `GET /sources/{id}` (document text with each claim's span offsets);
+- `?run=` on every route.
+
+The forecast shape is stored on the forecast when it is written (`Forecast.shape`), because the draws aren't
+stored. Decisions: `docs/decisions.md`, the five 2026-11-18 "Forecast shape" and "API: …" entries.
+Known gap: the mini fixture's market evidence never passes (three days of data), so a `combined` market-evidence
+edge and a market-led cell are tested only at the quant level, not through the API. Check them on a
+`make synth` replay in 5c.
+
 ## 5b. Live feed and replay control
 
 - Control endpoints: `POST /runs` (start a replay of a scenario between two times, at a chosen speed, with
