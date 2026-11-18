@@ -1,0 +1,433 @@
+// The app shell (phase 5c): left rail, sticky top bar with replay controls and the time scrubber,
+// one view at a time chosen by the URL hash. Every view reads only the API, with the scrubber's
+// as_of: nothing from after that time can appear.
+
+import { ApiError, get, send } from "./api.js";
+import { clear, h, mount } from "./dom.js";
+import { dayTime, day, isoZ, month, prob } from "./format.js";
+import { icon } from "./icons.js";
+import { buildHash, parseHash } from "./router.js";
+import {
+  axisLabels,
+  floorToStep,
+  nextTick,
+  playbackTimes,
+  prevTick,
+  snap,
+  ticksFrom,
+  timeScale,
+} from "./scrubber.js";
+import { createStore, debounce } from "./state.js";
+
+const VIEWS = {
+  overview: { label: "Overview", icon: "overview", load: () => import("./views/overview.js") },
+  matrix: { label: "What-if matrix", icon: "matrix", load: () => import("./views/matrix.js") },
+  compare: { label: "Compare dates", icon: "compare", load: () => import("./views/compare.js") },
+  graph: { label: "Evidence graph", icon: "graph", load: () => import("./views/graph.js") },
+  evidence: { label: "Evidence", icon: "evidence", load: () => import("./views/evidence.js"), count: "claims" },
+  reasoning: { label: "AI reasoning", icon: "reasoning", load: () => import("./views/reasoning.js"), count: "episodes" },
+  changelog: { label: "Changelog", icon: "changelog", load: () => import("./views/changelog.js"), count: "changes" },
+  scenario: { label: "Scenario", icon: "scenario", load: () => import("./views/scenario.js") },
+  present: { label: "Present", icon: "present", load: () => import("./views/present.js"), hidden: true },
+};
+const FINAL = new Set(["finished", "stopped", "failed", "lost", "not_controlled"]);
+const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const root = document.getElementById("app");
+let store;
+let ctx; // shared with views: run, scenario, window, helpers
+const els = {};
+let renderSeq = 0;
+let abort = null;
+let playing = null; // {timer} while a playback runs
+let source = null; // EventSource for a live run
+
+// ------------------------------------------------------------------ boot
+
+async function boot() {
+  const { view, params } = parseHash(location.hash);
+  let list;
+  try {
+    list = (await get("/scenarios")).scenarios;
+  } catch (e) {
+    mount(root, h("div", { class: "error" }, `The API did not answer: ${e.message}`));
+    return;
+  }
+  const runs = list.flatMap((sc) => sc.runs.map((r) => ({ ...r, question: sc.question })));
+  const run = runs.find((r) => r.run_id === params.run) || runs[0];
+  if (!run) {
+    mount(root, h("div", { class: "view" }, h("h1", {}, "No runs yet"),
+      h("p", { class: "ink2" }, "Run a replay (make replay …) or start one from the API, then reload.")));
+    return;
+  }
+  const start = run.start || run.created_at;
+  const end = run.end && new Date(run.end) > new Date(start) ? run.end : run.run_clock;
+  const stepMs = (run.step && Number(run.step)) ? Number(run.step) * 1000 : 3_600_000;
+  ctx = {
+    run,
+    scenarioId: run.scenario_id,
+    start,
+    end,
+    stepMs,
+    clock: run.run_clock,
+    scale: timeScale(start, end),
+    scenario: null,
+    status: null,
+    ticks: [],
+    get,
+    send,
+    nav,
+    day,
+    dayTime,
+  };
+  const asOf = clampAsOf(params.as_of || run.run_clock);
+  store = createStore({ view, asOf, params });
+  buildShell();
+  window.addEventListener("hashchange", onHash);
+  store.subscribe(onState);
+  await Promise.all([loadScenario(), loadTicks(), loadStatus()]);
+  renderTop();
+  renderView();
+  refreshRail();
+  followLive();
+}
+
+function clampAsOf(t) {
+  const lo = new Date(ctx.start).getTime();
+  const hi = new Date(ctx.clock).getTime();
+  const v = Math.min(Math.max(new Date(t).getTime() || hi, lo), hi);
+  return isoZ(new Date(v));
+}
+
+async function loadScenario() {
+  try {
+    ctx.scenario = await get(`/scenarios/${ctx.scenarioId}`, { run: ctx.run.run_id, as_of: ctx.clock });
+  } catch {
+    ctx.scenario = null;
+  }
+}
+
+async function loadTicks() {
+  try {
+    const d = await get(`/scenarios/${ctx.scenarioId}/drivers`, { run: ctx.run.run_id, as_of: ctx.clock, series_from: ctx.start });
+    ctx.ticks = ticksFrom(d.drivers);
+    ctx.driverIds = d.drivers.map((x) => x.driver.contract_id);
+  } catch {
+    ctx.ticks = [];
+    ctx.driverIds = [];
+  }
+}
+
+async function loadStatus() {
+  try {
+    ctx.status = await get(`/runs/${ctx.run.run_id}`);
+  } catch {
+    ctx.status = null;
+  }
+}
+
+// ------------------------------------------------------------------ navigation and state
+
+function nav(view, params = {}) {
+  const s = store.get();
+  location.hash = buildHash(view, { ...params, run: ctx.run.run_id, as_of: s.asOf });
+}
+
+function onHash() {
+  const { view, params } = parseHash(location.hash);
+  const patch = { view, params };
+  if (params.as_of) patch.asOf = clampAsOf(params.as_of);
+  store.set(patch);
+}
+
+let lastRail = 0;
+const rerender = debounce(() => {
+  renderView();
+  // while playing back, the rail's counts and budget refresh at most every 2 s (4 requests each)
+  if (!playing || Date.now() - lastRail > 2000) {
+    lastRail = Date.now();
+    refreshRail();
+  }
+}, 140);
+
+function onState(state, changed) {
+  if (changed.includes("asOf")) {
+    renderScrubber();
+    history.replaceState(null, "", buildHash(state.view, { ...state.params, run: ctx.run.run_id, as_of: state.asOf }));
+    rerender();
+  }
+  if (changed.includes("view") || changed.includes("params")) {
+    document.body.classList.toggle("presenting", state.view === "present");
+    renderNav();
+    renderView();
+  }
+}
+
+function setAsOf(t) {
+  store.set({ asOf: clampAsOf(t) });
+}
+
+// ------------------------------------------------------------------ shell
+
+function buildShell() {
+  els.nav = h("ul", { class: "nav" });
+  els.railFoot = h("div", { class: "rail-foot" });
+  els.title = h("div", { class: "title" });
+  els.controls = h("div", { class: "controls" });
+  els.scrubber = h("div", { class: "scrubber" });
+  els.view = h("main", { class: "view", id: "view", tabindex: "-1" });
+  mount(
+    root,
+    h("div", { class: "shell" },
+      h("nav", { class: "rail", "aria-label": "Views" },
+        h("div", { class: "brand" },
+          h("div", { class: "brand-mark" }, icon("reasoning")),
+          h("div", {}, h("div", { class: "brand-name" }, "fin556"), h("div", { class: "brand-sub" }, "Research harness"))),
+        els.nav,
+        els.railFoot),
+      h("div", { class: "main" },
+        h("header", { class: "topbar" }, h("div", { class: "topline" }, els.title, els.controls), els.scrubber),
+        els.view)),
+  );
+  document.body.classList.toggle("presenting", store.get().view === "present");
+  renderNav();
+}
+
+function renderNav(counts = ctx.counts || {}) {
+  const current = store.get().view;
+  mount(els.nav, Object.entries(VIEWS).filter(([, v]) => !v.hidden).map(([key, v]) =>
+    h("li", {}, h("a", {
+      href: buildHash(key, { run: ctx.run.run_id, as_of: store.get().asOf }),
+      "aria-current": key === current ? "page" : null,
+    }, icon(v.icon), v.label, v.count && counts[v.count] !== undefined ? h("span", { class: "count" }, String(counts[v.count])) : null))));
+}
+
+function renderTop() {
+  const sc = ctx.scenario;
+  const n = sc ? sc.targets.length : 0;
+  const name = ctx.scenarioId.replace(/^scn_/, "").replace(/_/g, " ");
+  mount(els.title,
+    h("h1", {}, `${name} → ${n} target${n === 1 ? "" : "s"}`),
+    h("div", { class: "sub" }, "Scenario ", h("code", {}, ctx.scenarioId.replace(/^scn_/, "")),
+      ctx.run.dataset_id ? [" · replay of ", h("code", {}, ctx.run.dataset_id)] : null));
+  renderControls();
+  renderScrubber();
+}
+
+function statusPill() {
+  const st = ctx.status;
+  const live = isLive();
+  if (live && st.state === "paused") return h("span", { class: "pill good" }, h("span", { class: "dot" }), "Replay paused");
+  if (live) return h("span", { class: "pill info" }, h("span", { class: "dot" }), st.state === "starting" ? "Starting" : "Live replay");
+  if (st && st.state === "stopped") return h("span", { class: "pill warn" }, "Stopped");
+  if (st && (st.state === "failed" || st.state === "lost")) return h("span", { class: "pill bad" }, st.state === "lost" ? "Worker lost" : "Failed");
+  return h("span", { class: "pill good" }, h("span", { class: "dot" }), playing ? "Playing back" : "Replay finished");
+}
+
+function isLive() {
+  return Boolean(ctx.status && ctx.status.controlled && !FINAL.has(ctx.status.state));
+}
+
+function renderControls() {
+  const live = isLive();
+  const runningLive = live && ctx.status.state !== "paused";
+  const isPlaying = runningLive || Boolean(playing);
+  els.asofTime = h("time", { datetime: store.get().asOf }, dayTime(store.get().asOf));
+  mount(els.controls,
+    statusPill(),
+    h("div", { class: "asof" }, h("span", { class: "caps" }, "As of"), els.asofTime),
+    h("button", { class: "btn icon-only", type: "button", "aria-label": "Previous event", onclick: onPrev }, icon("prev")),
+    h("button", { class: "btn primary", type: "button", onclick: onPlay, "aria-pressed": isPlaying ? "true" : "false" },
+      icon(isPlaying ? "pause" : "play"), isPlaying ? "Pause" : "Play"),
+    h("button", { class: "btn icon-only", type: "button", "aria-label": live ? "Step one clock step" : "Next event", onclick: onNext }, icon("next")),
+    h("button", { class: "btn", type: "button", onclick: () => nav("present") }, icon("present"), "Present"));
+}
+
+function renderScrubber() {
+  if (!els.scrubber) return;
+  const asOf = store.get().asOf;
+  const f = ctx.scale.toFrac(asOf);
+  if (els.asofTime) {
+    els.asofTime.textContent = dayTime(asOf);
+    els.asofTime.setAttribute("datetime", asOf);
+  }
+  if (els.thumb && els.fill && els.range) {
+    els.thumb.style.left = `${f * 100}%`;
+    els.fill.style.width = `${f * 100}%`;
+    if (document.activeElement !== els.range) els.range.value = String(Math.round(f * 1000));
+    els.range.setAttribute("aria-valuetext", dayTime(asOf));
+    return;
+  }
+  const labels = axisLabels(ctx.start, ctx.end);
+  els.fill = h("div", { class: "fill", style: { width: `${f * 100}%` } });
+  els.thumb = h("div", { class: "thumb", style: { left: `${f * 100}%` } });
+  els.range = h("input", {
+    type: "range", min: "0", max: "1000", step: "1", value: String(Math.round(f * 1000)),
+    "aria-label": "Time: drag to see the state at any past moment", "aria-valuetext": dayTime(asOf),
+    oninput: (e) => {
+      stopPlayback();
+      const t = ctx.scale.fromFrac(Number(e.target.value) / 1000);
+      const span = ctx.scale.end - ctx.scale.start;
+      setAsOf(floorToStep(snap(t, ctx.ticks, span / 150), ctx.start, ctx.stepMs));
+    },
+  });
+  const clockF = ctx.scale.toFrac(ctx.clock);
+  mount(els.scrubber,
+    h("div", { class: "track" }),
+    clockF < 1 ? h("div", { class: "track future", style: { left: `${clockF * 100}%` }, title: "not yet run" }) : null,
+    els.fill,
+    ctx.ticks.map((k) => h("div", { class: ["tick", k.kind], style: { left: `${ctx.scale.toFrac(k.at) * 100}%` }, title: `${k.kind.replace("_", " ")} · ${k.contract} · ${dayTime(k.at)}` })),
+    els.range,
+    els.thumb,
+    h("div", { class: "labels", "aria-hidden": "true" }, labels.at.map((d) =>
+      h("span", { style: { left: `${ctx.scale.toFrac(d) * 100}%` } }, labels.unit === "month" ? month(d) : day(d)))));
+}
+
+// ------------------------------------------------------------------ rail: counts, budget, escalations
+
+async function refreshRail() {
+  const asOf = store.get().asOf;
+  const q = { run: ctx.run.run_id, as_of: asOf };
+  const base = `/scenarios/${ctx.scenarioId}`;
+  const [claims, activity, changes, esc] = await Promise.all([
+    get(`${base}/claims`, q).catch(() => null),
+    get(`${base}/activity`, q).catch(() => null),
+    get(`${base}/changelog`, q).catch(() => null),
+    get("/escalations", { run: ctx.run.run_id, as_of: asOf }).catch(() => null),
+  ]);
+  if (store.get().asOf !== asOf) return; // a newer scrub is on its way
+  ctx.counts = {
+    claims: claims ? claims.claims.length + claims.refused.length : undefined,
+    episodes: activity ? activity.steps.filter((s) => s.events.length).length : undefined,
+    changes: changes ? changes.entries.length : undefined,
+  };
+  renderNav();
+  const b = activity && activity.budget;
+  const used = b ? b.today_llm_calls / b.max_llm_calls_per_day : null;
+  mount(els.railFoot,
+    b ? [h("div", { class: "rail-row" }, h("span", {}, "LLM budget today"), h("span", { class: "num" }, prob(used))),
+      h("div", { class: "budget-bar", role: "img", "aria-label": `LLM budget used today ${prob(used)}` },
+        h("span", { style: { width: `${Math.min(used, 1) * 100}%` } }))] : null,
+    esc ? h("div", { class: "rail-row" }, h("span", {}, "Escalations"), h("span", { class: "num" }, String(esc.escalations.length))) : null,
+    h("div", { class: "rail-note" }, `Run ${ctx.run.run_id}`, ctx.run.dataset_id ? ` · dataset ${ctx.run.dataset_id}` : "",
+      ". Every number comes from the API at the time on the scrubber."));
+}
+
+// ------------------------------------------------------------------ the view
+
+async function renderView() {
+  const seq = ++renderSeq;
+  if (abort) abort.abort();
+  abort = new AbortController();
+  const s = store.get();
+  const spec = VIEWS[s.view] || VIEWS.overview;
+  try {
+    const mod = await spec.load();
+    if (seq !== renderSeq) return;
+    const container = h("div", { class: "view-inner", dataset: { view: s.view, asOf: s.asOf } });
+    await mod.render(container, {
+      ...ctx, asOf: s.asOf, params: s.params, signal: abort.signal, setAsOf, store, startPlayback, stopPlayback,
+    });
+    if (seq !== renderSeq) return;
+    mount(els.view, container);
+  } catch (e) {
+    if (seq !== renderSeq || (e && e.name === "AbortError")) return;
+    const msg = e instanceof ApiError ? e.detail : (e && e.message) || String(e);
+    mount(els.view, h("div", { class: "card error" }, `This view could not be shown: ${msg}`));
+  }
+}
+
+// ------------------------------------------------------------------ play, step, live
+
+function stopPlayback() {
+  if (playing) {
+    clearTimeout(playing.timer);
+    playing = null;
+    renderControls();
+  }
+}
+
+/** Play back a finished run from the scrubber's time to the clock, smoothly (or in event jumps
+ * with reduced motion). Data is re-read at most every 250 ms; nothing is recomputed. */
+function startPlayback(from, { seconds = 60, onTick } = {}) {
+  stopPlayback();
+  const start = new Date(from).getTime() >= new Date(ctx.clock).getTime() ? ctx.start : from;
+  const span = new Date(ctx.clock).getTime() - new Date(start).getTime();
+  const reduce = reducedMotion();
+  const frames = reduce
+    ? [...ctx.ticks.map((k) => k.at).filter((t) => t > start), ctx.clock]
+    : playbackTimes(start, ctx.clock, Math.max(span / (seconds * 4), ctx.stepMs));
+  let i = 0;
+  playing = { timer: null };
+  renderControls();
+  const tick = () => {
+    if (!playing) return;
+    if (i >= frames.length) {
+      stopPlayback();
+      refreshRail();
+      return;
+    }
+    setAsOf(floorToStep(frames[i++], ctx.start, ctx.stepMs));
+    if (onTick) onTick(store.get().asOf);
+    playing.timer = setTimeout(tick, reduce ? 1000 : 250);
+  };
+  tick();
+}
+
+async function command(kind) {
+  try {
+    ctx.status = kind === "stop"
+      ? await send("DELETE", `/runs/${ctx.run.run_id}`)
+      : await send("POST", `/runs/${ctx.run.run_id}/${kind}`);
+  } catch (e) {
+    ctx.status = await get(`/runs/${ctx.run.run_id}`).catch(() => ctx.status);
+  }
+  renderControls();
+}
+
+function onPlay() {
+  if (isLive()) return command(ctx.status.state === "paused" ? "resume" : "pause");
+  if (playing) return stopPlayback();
+  startPlayback(store.get().asOf);
+}
+
+function onPrev() {
+  stopPlayback();
+  const k = prevTick(store.get().asOf, ctx.ticks);
+  setAsOf(k ? k.at : ctx.start);
+}
+
+function onNext() {
+  if (isLive() && ctx.status.state === "paused") return command("step");
+  stopPlayback();
+  const k = nextTick(store.get().asOf, ctx.ticks);
+  setAsOf(k ? k.at : ctx.clock);
+}
+
+/** A live run: follow its SSE stream; the scrubber follows the clock while it was at the clock. */
+function followLive() {
+  if (!isLive() || !window.EventSource) return;
+  source = new EventSource(`/api/runs/${encodeURIComponent(ctx.run.run_id)}/stream`);
+  const refresh = debounce(async () => {
+    const atClock = store.get().asOf === clampAsOf(ctx.clock);
+    if (ctx.status && ctx.status.clock) ctx.clock = ctx.status.clock;
+    await loadTicks();
+    renderTop();
+    if (atClock) setAsOf(ctx.clock);
+    else rerender();
+  }, 700);
+  source.addEventListener("status", (e) => {
+    ctx.status = JSON.parse(e.data);
+    renderControls();
+    refresh();
+  });
+  for (const kind of ["forecast", "changelog", "event"]) source.addEventListener(kind, refresh);
+  source.addEventListener("end", () => {
+    source.close();
+    source = null;
+    loadStatus().then(renderControls);
+  });
+}
+
+
+boot();

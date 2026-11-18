@@ -1,0 +1,95 @@
+/* Shared components (phase 5c). */
+.card { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 16px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.grid { display: grid; gap: 16px; }
+.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cols-2 { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .cols-3, .cols-2, .cols-4 { grid-template-columns: minmax(0, 1fr); } }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--surface); cursor: pointer; font-weight: 500;
+}
+.btn:hover { border-color: var(--ink-2); }
+.btn.icon-only { width: 38px; padding: 0; justify-content: center; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+.btn[disabled] { opacity: 0.45; cursor: default; }
+
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.info { background: var(--brand-soft); color: var(--brand); }
+.pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.chip { height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--line-2); background: var(--surface);
+  cursor: pointer; font-weight: 500; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+
+.tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand);
+  font: 500 11px var(--mono); }
+.null-text { color: var(--muted); font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+.null-text::before { content: ""; width: 10px; height: 2px; background: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.pos { color: var(--pos); } .neg { color: var(--neg); }
+.dir-up { color: var(--good); } .dir-down { color: var(--bad); } .dir-flat { color: var(--muted); }
+
+table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.table th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table tr:last-child td { border-bottom: 0; }
+
+.gates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.gates li { display: flex; gap: 8px; align-items: flex-start; }
+.gate-mark { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.gate-mark .icon { width: 12px; height: 12px; stroke-width: 2.6; }
+.gate-mark.pass { background: var(--good-soft); color: var(--good); }
+.gate-mark.flag { background: var(--warn-soft); color: var(--warn); }
+.gate-mark.fail { background: var(--bad-soft); color: var(--bad); }
+.gate-mark.skipped { background: var(--surface-2); color: var(--muted); }
+
+mark.hl { background: var(--brand-soft); color: var(--ink); border-radius: 3px; padding: 0 1px; }
+.quote { background: var(--surface-2); border-radius: 8px; padding: 12px; line-height: 1.55; }
+.rejected { border: 1px solid var(--bad); background: var(--bad-soft); }
+.rejected-note { color: var(--bad); font-weight: 500; font-size: 12.5px; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+.error { color: var(--bad); padding: 16px; }
+.panel { position: relative; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); }
+
+/* charts */
+.spark { width: 100%; height: 34px; display: block; }
+.spark-base { stroke: var(--line); stroke-dasharray: 2 3; }
+.spark-line { fill: none; stroke-width: 1.6; }
+.spark-area { opacity: 0.14; }
+.d1 { --c: var(--d1); } .d2 { --c: var(--d2); } .d3 { --c: var(--d3); }
+.spark-line, .odds-line { stroke: var(--c); }
+.spark-area, .odds-dot { fill: var(--c); }
+.swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--c); display: inline-block; flex: none; }
+.belief { width: 100%; height: 40px; display: block; overflow: visible; }
+.curve-axis, .curve-zero { stroke: var(--line-2); }
+.curve-area.neg, .curve-band.neg { fill: var(--neg); } .curve-area.pos, .curve-band.pos { fill: var(--pos); }
+.curve-area { opacity: 0.14; } .curve-band { opacity: 0.32; }
+.curve-line { fill: none; stroke-width: 1.2; } .curve-line.neg { stroke: var(--neg); } .curve-line.pos { stroke: var(--pos); }
+.curve-mean { stroke-width: 2; } .curve-mean.neg { stroke: var(--neg); } .curve-mean.pos { stroke: var(--pos); }
+.curve-mean-dot.neg { fill: var(--neg); } .curve-mean-dot.pos { fill: var(--pos); }
+.curve-then { fill: none; stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.curve-labels { width: 100%; height: 14px; display: block; }
+.curve-labels text, .odds .tick { fill: var(--muted); font: 10px var(--mono); }
+.odds { width: 100%; height: auto; display: block; }
+.odds .grid { stroke: var(--line); }
+.odds-line { fill: none; stroke-width: 1.6; }
+.odds .future { fill: var(--surface-2); }
+.odds .future-label { fill: var(--muted); font-size: 11px; }
+.odds .marker { stroke: var(--line-2); stroke-dasharray: 3 3; }
+.odds .marker.resolution { stroke: var(--good); stroke-dasharray: none; }
+.odds .now-line { stroke: var(--brand); stroke-width: 2; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 2px; background: var(--c); display: inline-block; }
+.legend i.dashed { background: none; border-top: 2px dashed var(--line-2); height: 0; }

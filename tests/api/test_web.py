@@ -27,7 +27,7 @@ def web(runs_root: Path) -> Iterator[TestClient]:
 def test_the_frontend_is_served_at_the_root(web: TestClient) -> None:
     r = web.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert '<div id="app">' in r.text
+    assert '<div id="app"' in r.text
     assert r.headers["content-security-policy"] == CSP
     assert r.headers["x-content-type-options"] == "nosniff"
     css = web.get("/styles/tokens.css")
@@ -70,12 +70,16 @@ def test_the_frontend_has_sources() -> None:
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: str(p.relative_to(APP_DIR)))
 def test_no_external_urls_and_no_html_injection(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    assert not re.search(r"https?://", text), "no CDN or external URL: everything is local"
+    # the SVG/XHTML namespace names are identifiers, not network addresses
+    urls = re.sub(r"http://www\.w3\.org/(2000/svg|1999/xhtml)", "", text)
+    assert not re.search(r"https?://", urls), "no CDN or external URL: everything is local"
     if path.suffix == ".js":
         for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             assert sink not in text, f"{sink}: text from the API must go through textContent"
         assert "new Function" not in text
         assert not re.search(r"setAttribute\(\s*[\"']style", text), "inline style is blocked by CSP"
+        if path.name != "dom.js":
+            assert ".append(" not in text, "use dom.add(): the DOM's append turns null into text"
     if path.suffix == ".html":
         assert not re.search(r"\son[a-z]+\s*=", text), "no inline event handlers (CSP)"
         assert not re.search(r"<script(?![^>]*\bsrc=)", text), "no inline script (CSP)"

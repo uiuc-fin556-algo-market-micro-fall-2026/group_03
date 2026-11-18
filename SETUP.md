@@ -352,6 +352,14 @@ environment values, prompts or raw LLM replies.
 **You should see** `App on port 8000: http://localhost:8000/ ...`, then uvicorn's `Uvicorn running on
 http://0.0.0.0:8000` (inside the container; use `localhost` in your browser). Stop it with Ctrl-C.
 
+**Frontend tests and screenshots (phase 5c).** `make test-js` runs the frontend's logic tests with Node's built-in
+test runner (no npm packages; part of `make check`). The browser end-to-end test and the screenshot script use
+Playwright with Chromium, which is installed in the dev container image (`.devcontainer/Dockerfile`; the
+`playwright` Python package is a pinned dev dependency, and the two versions must match). Until your container is
+rebuilt with that image, the browser test is skipped. To capture every screen for a visual review:
+`uv run python scripts/screenshots.py --run-id <run_id>` saves light and dark, desktop and phone screenshots to
+`runs/screens/<run_id>/` (git-ignored). It needs no LLM calls.
+
 **The API only answers requests addressed to `localhost:8000` or `127.0.0.1:8000`** (with `PORT=n`, that port).
 This protects it from other web pages open in your browser. Any other host name gets `400`; from scripts, use
 `http://localhost:8000/api/...`. Requests that change something (`POST`, `DELETE`) must send

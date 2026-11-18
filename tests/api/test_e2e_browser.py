@@ -1,0 +1,133 @@
+"""End-to-end in a real browser (phase-5.md "Tests"; Playwright + Chromium from the dev container
+image): load the app, scrub to a past time, and check that no forecast version later than that
+time is shown, that every shown forecast is the API's version at that time, and that the page
+logs no error (a CSP violation would be one). Skipped until Chromium is installed (container
+rebuild after phase 4f); the pin in pyproject.toml must match the Dockerfile's.
+"""
+
+from __future__ import annotations
+
+import re
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+import uvicorn
+from api_run import ROOT, SCENARIO_ID
+from conftest import open_data
+
+from harness.api.security import allowed_hosts
+from harness.api.web import create_web_app
+
+PIN = re.compile(r'"playwright==([\d.]+)"')
+
+
+def test_the_playwright_pins_agree() -> None:
+    """pyproject.toml's playwright pin and the Dockerfile's browser version must be the same."""
+    docker = (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8")
+    m = re.search(r"ARG PLAYWRIGHT_VERSION=([\d.]+)", docker)
+    assert m, "the Dockerfile installs Chromium for Playwright"
+    pinned = PIN.search((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    if pinned is None:
+        pytest.skip("playwright is not a dev dependency yet")
+    assert pinned.group(1) == m.group(1)
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Any]:
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch()
+        except Exception as exc:  # no browser in this container yet
+            pytest.skip(f"Chromium is not installed (container rebuild pending): {exc}"[:200])
+        yield b
+        b.close()
+
+
+@pytest.fixture(scope="module")
+def app_url(runs_root: Path) -> Iterator[str]:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+    app = create_web_app(runs_root, open_data, hosts=allowed_hosts(port))
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 60
+    while not srv.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    yield f"http://localhost:{port}/"
+    srv.should_exit = True
+    t.join(10)
+    app.state.api.state.registry.close()
+
+
+def _t(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def shown(page: Any) -> tuple[str, list[dict[str, str]]]:
+    view = page.locator("[data-view]").first
+    as_of = view.get_attribute("data-as-of")
+    items = page.eval_on_selector_all(
+        "[data-forecast]",
+        "els => els.map(e => ({id: e.dataset.forecast, version: e.dataset.version,"
+        " createdAt: e.dataset.createdAt}))",
+    )
+    return as_of, items
+
+
+def test_scrubbing_never_shows_a_later_forecast(browser: Any, app_url: str, store: Any) -> None:
+    from harness.core.models import Forecast
+
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(f"{app_url}#overview?run=api_test")
+    page.wait_for_selector('[data-view="overview"] [data-forecast]', timeout=30_000)
+
+    def check() -> str:
+        as_of, items = shown(page)
+        assert as_of and items
+        view = store.objects.as_of(_t(as_of))
+        for it in items:
+            assert _t(it["createdAt"]) <= _t(as_of), it
+            current = view.get(it["id"])
+            assert isinstance(current, Forecast) and str(current.version) == it["version"], it
+        return as_of
+
+    late = check()
+    rng = page.locator('.scrubber input[type="range"]')
+    rng.evaluate(
+        "el => { el.value = '150'; el.dispatchEvent(new Event('input', {bubbles: true})) }"
+    )
+    page.wait_for_function(
+        f"() => {{ const v = document.querySelector('[data-view]'); "
+        f"return v && v.dataset.asOf !== '{late}' && v.querySelector('[data-forecast]') }}",
+        timeout=30_000,
+    )
+    early = check()
+    assert _t(early) < _t(late)
+    # nothing from after the scrubber time anywhere on the page
+    stamps = page.eval_on_selector_all(
+        "[data-created-at]", "els => els.map(e => e.dataset.createdAt)"
+    )
+    assert all(_t(s) <= _t(early) for s in stamps)
+    for view in ("matrix", "evidence", "changelog", "reasoning", "graph", "compare", "scenario"):
+        page.goto(f"{app_url}#{view}?run=api_test&as_of={early}")
+        page.wait_for_selector(f'[data-view="{view}"]', timeout=30_000)
+        page.wait_for_load_state("networkidle")
+        stamps = page.eval_on_selector_all(
+            "[data-created-at]", "els => els.map(e => e.dataset.createdAt)"
+        )
+        assert all(_t(s) <= _t(early) for s in stamps), view
+    assert not errors, errors
+    assert SCENARIO_ID

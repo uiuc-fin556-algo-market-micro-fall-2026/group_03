@@ -1551,3 +1551,42 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     1/11 and then 2/20 failures.
 - **Reason:** a UI process must be able to read a run while it's being written, without ever blocking or
   breaking the writer.
+
+### 2026-11-18 — Web frontend (phase 5c)
+- **Phase:** 5c
+- **Decision** (`app/`, `harness/api/web.py`), approved in the 5c plan (Q1, Q3, Q4):
+  - **One server:** `make app` (and its alias `make api`) serves the frontend at `/` and the API under `/api`,
+    behind the same request guard. Frontend responses carry a strict CSP: this origin only, no inline script
+    or style attributes, no framing. So no CDN load can happen even by accident. `/api` responses don't carry
+    it, because FastAPI's `/api/docs` developer page loads Swagger UI from a CDN.
+  - **No build step:** plain ES modules. All logic is in pure modules (`format`, `scrubber`, `router`,
+    `api`, `charts`, `compare`, `captions`, `state`), tested with `node --test` (`make test-js`, part of
+    `make check`, no npm packages). Views only draw.
+  - **No HTML injection:** text from the API (claims, quotes, titles, the reporter's words) goes into text
+    nodes through `dom.h()` / `dom.add()`, never `innerHTML`. Styles go through the CSSOM, which the CSP
+    allows. A test fails on `innerHTML`, `eval`, inline handlers or styles, any `http(s)://` URL, and any
+    `.append(` outside `dom.js`. The last rule exists because the DOM's own `append` turns `null` into the
+    text "null", a bug the Node smoke test caught.
+  - **Before a browser exists:** `tests/api/test_frontend_smoke.py` serves the app on a free localhost port
+    and renders all nine views in Node through a minimal DOM (`tests/app/smoke/`), at three times, with
+    clicks on a matrix cell and every graph box. It fails on exceptions, "NaN"/"undefined"/"null" in the
+    text, or a null forecast not labelled "No detectable effect".
+  - **Play:** for a finished run, Play is a *playback*. It moves `as_of` from the start (or the scrubber)
+    to the clock and re-reads; nothing is recomputed. With `prefers-reduced-motion` it jumps event to event
+    once a second. For a live run started through the API, Play/Pause send `resume`/`pause`, `›` sends
+    `step`, and the view follows the SSE stream while the scrubber is at the clock. The scrubber snaps to
+    event ticks and the replay clock's steps. Its state is mirrored in the URL hash, so a reload shows the
+    same moment.
+  - **Belief curves** are drawn from the stored bins (`Forecast.shape`), never a normal curve fitted to the
+    mean and sd. Null and pending forecasts draw no curve and show words.
+  - **Where the real data differs from the mockup** (Q3):
+    - **Macro-shock lines:** the mockup knows macro-shock days from the hidden truth. The UI marks the
+      windows the attributor itself flagged as confounded, plus the run's real market moves and resolutions.
+    - **The "example numbers" badge** is the run's real status.
+    - **Avatars** are initials, coloured from the name (never from any affiliation).
+  - **End-to-end and screenshots** (Q4): Playwright 1.64.1, with Chromium baked into the dev container image
+    at build time (`.devcontainer/Dockerfile`; the browser is downloaded as `node`, and only `install-deps`
+    runs as root). `tests/api/test_e2e_browser.py` skips until the rebuild, and a test checks that the pin in
+    pyproject.toml and the Dockerfile agree. `scripts/screenshots.py --run-id <id>` saves every screen
+    (light/dark, 1440/390 px) to `runs/screens/<id>/` for the visual review.
+- **Reason:** phase-5.md §5c: no build step, no CDN, the API is the only data source, and polish is part of done.

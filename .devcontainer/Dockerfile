@@ -120,6 +120,24 @@ ENV UV_PYTHON=3.12 \
     UV_LINK_MODE=copy \
     UV_CACHE_DIR=/home/node/.cache/uv
 
+# harness: Chromium for the phase 5 end-to-end test and screenshots (Playwright). Installed at build
+# time because the firewall blocks browser downloads later. The version must match the playwright pin
+# in pyproject.toml (a test checks this). The browser is downloaded as `node` into /ms-playwright;
+# only its system libraries (apt, `install-deps`) need root, which uses node's Python 3.12 and a
+# throwaway uv cache so nothing root-owned is left in node's cache.
+ARG PLAYWRIGHT_VERSION=1.64.1
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+USER root
+RUN mkdir -p /ms-playwright && chown node:node /ms-playwright
+USER node
+RUN uvx --from "playwright==${PLAYWRIGHT_VERSION}" playwright install chromium
+USER root
+RUN UV_CACHE_DIR=/tmp/uv-root-cache UV_PYTHON_INSTALL_DIR=/home/node/.local/share/uv/python \
+    uvx --from "playwright==${PLAYWRIGHT_VERSION}" playwright install-deps chromium \
+  && rm -rf /tmp/uv-root-cache \
+  && chown -R node:node /home/node/.local/share/uv
+USER node
+
 # Copy and set up firewall script
 COPY init-firewall.sh /usr/local/bin/
 USER root
