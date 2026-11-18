@@ -1456,3 +1456,50 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Phase 4 checklist:** "Math tier passes all four checks over ≥ 20 seeds" stays **unticked**.
 - **Reason:** the spec's math tier, with the truth reached in one place and the result reported as
   it is.
+
+### 2026-11-18 — Evaluation harness: full-system tier (scorer and run support; not run yet)
+- **Phase:** 4e
+- **Decision** (`harness/eval/full_tier.py`, `records.py`, `scripts/score.py`, `make score`;
+  `Forecaster.compute`; `LLMCallRecord.event_id`; `fork_run` and `--dataset` / `--from-run` in
+  `scripts/replay.py`; `--seed` / `make synth SEED=`; `scenarios/midterms_2026_eval.yaml`), approved
+  in the plan (Q4):
+  - **Scoring:** at one hour before the result is published (as in the math tier), or the run's end
+    if earlier (noted in the score). Forecasts and cells come from `Forecaster.compute` at that
+    time (the run's own aggregation, verification filter included; nothing written), so a run
+    whose last event was earlier is re-weighted to that time's probabilities. True values, cell
+    and evidence-version records are shared with the math tier (`records.py`).
+  - **Null control on forecasts** (not cells): every null target's forecast is "no detectable
+    effect", since in the full system research can also give a null target a number. Recovery uses
+    the research gap `mean_yes - mean_no` (sd `sqrt(sd_yes^2 + sd_no^2)`, the 4c independence
+    ASSUMPTION) where no market evidence was combined. **Coverage with fewer than 40 intervals is
+    reported, not judged** (2–3 seeds give 16–24).
+  - **Diagnostics:** the low-signal target; misleading documents cited by accepted estimates (by
+    kind) and by any claim; LLM calls and tokens per event (opening pass apart), per event kind and
+    per role; the double estimate's cost `A` (calls and tokens per independent-analyst instance);
+    gate results by gate and proposing role; subjects awaiting review and estimates held back in
+    forecasts; escalations by reason; degraded days.
+  - **`event_id` on every logged LLM call** (body only; the layered meter's current event, the
+    routed event for the orchestrator, `None` for the opening pass). Needed for "calls and tokens
+    per event". A new field with a default: `schema_version` unchanged (as for `TriggerRules`).
+  - **Fork (`--from-run`, the "saved research run"):** a resume into a new folder: the parent's
+    latest day checkpoint and manifest are copied, the manifest gets the new end and orchestrator
+    and a `forked_from` record, and the store keeps the parent's internal run id, so the router,
+    the role registry and the budget meter rebuild from the logs exactly as on a resume. The parent
+    is never changed. The fork's run caps count its own calls (cap + the parent's spend). Tested:
+    a fork whose caps add up to the scenario's gives the same store digest as one uninterrupted run.
+    It saves the opening pass only when a seed's event phase is run again (each seed has its own
+    dataset), and it makes the staged budget approval possible.
+  - **`--dataset`:** recorded as `dataset_path` in the manifest and reused on resume; a resume now
+    refuses a dataset whose manifest differs from the one the run started on.
+  - **Eval scenario:** `midterms_2026_eval.yaml` changes only id, dataset and budget (tested). Its
+    budget is the plan's **proposal, not approved**: `per_event` 150k tokens, `per_day` 3.5M,
+    30 calls per event and 400 per day, run caps 350 calls / 3.5M tokens for stage 1.
+- **Budget estimate (for approval; nothing run):** per seed, at ~10k tokens per call (phase 3) and
+  an assumed `A` of 4–12 calls: opening pass 150–170 calls (1.5–1.8M tokens); setup verification
+  100–180 calls (1.0–1.8M; with double estimates on, closer to +60–100% of the pass than 4d's +34%);
+  events Oct 1 → Nov 4 250–350 calls (2.5–3.5M). About 500–700 calls and 5–7M tokens uncapped.
+  Proposed: stage 1, the opening pass of one seed (cap 350 calls / 3.5M), to measure the real pass
+  and `A`; stage 2, its events from a fork (cap 250 / 2.5M); then seeds 102 (103) with revised caps.
+  Lean: 2 seeds, events Oct 15 → Nov 4 (~8M tokens); standard: 3 seeds (~16M). **Waiting for the
+  user's decision on a power fix and on trimming the orchestrator's state summary first.**
+- **Reason:** the full tier's scorer and tooling, ready to run once the budget is approved.
