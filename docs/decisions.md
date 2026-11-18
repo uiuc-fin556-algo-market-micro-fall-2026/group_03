@@ -1614,3 +1614,44 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     `submit_directives` schema ~1.5k, and ~5–6k of CLI overhead).
   - A `RuntimeWarning` (exp overflow in `band.py`'s logit back-transform on an extreme draw)
     shows up only in the full parallel test run, from `test_band`; neither file was changed.
+
+### 2026-11-18 — Session 4f evaluation: math tier on fresh seeds 20–39 (run once)
+- **Phase:** 4f. `make eval FIRST_SEED=20`, `runs/eval_math_20261118T021840Z_midterms_v1/`, git
+  `cebf10d` (clean tree). Methods as recorded above; nothing changed after the run. **Overall FAIL.**
+
+  | Check | 4e (seeds 0–19, old methods) | **4f (seeds 20–39)** |
+  |---|---|---|
+  | Recovery | FAIL: 76 missed, 12 within / 12 outside 1 se | **FAIL: 7 missed**, 64 within / 29 outside, 0 wrong sign; within-1-se share 0.69 (line 0.60) |
+  | Null control | PASS: 0 of 180 | **FAIL: 11 of 180** null-target cells passed (6.1%) |
+  | Coverage, posterior gap | FAIL: 51.9% (14/27) | **FAIL: 65.0% (78/120)** |
+  | Coverage, combined (honest analyst) | FAIL: 89.4% | **FAIL: 87.5% (140/160)** |
+  | Confounding | PASS | **PASS**: all 78 shock bars past the threshold excluded in every version |
+
+- **Power (item 1):** effect cells passed DEFN × House 17/20, ENRG × House 16/20, ENRG × Senate
+  20/20, HLTH × Senate 20/20, XXUT × governor 20/20; the low-signal WEAK × House 10/20 (median abs
+  t 1.9). The 7 misses are ENRG × House (4: residual condition, with or without the placebo) and
+  DEFN × House (3). Every effect cell now has a beta from all history.
+- **False passes (the cost of the power):** final zero cells 17 of 360 (4.7%): null targets
+  11/180, effect targets' other drivers 6/180; every stored version 54 of 1307 (4.1%). That is
+  about the per-cell alpha of 0.05, as designed; the literal "every null cell" rule over 180
+  cells cannot hold at alpha 0.05 without a multiple-testing correction (4e's 0/180 came from the
+  low-power window placebo). By target: SYN_NUL1 7, SYN_NUL3 4, SYN_NUL2 0 (7 of 60 at a nominal
+  5% has a binomial tail of ~0.08; no cause found in the planted loadings).
+- **Leakage (item 2):** raw beta coverage 77.3% (all cells), 75.0% (effect), 78.1% (zero);
+  **ENRG × House 60%** (4e: 45%): better, still low. Not investigated further. One hypothesis,
+  unverified: the generator prices targets on venue A's `last` while the attributor uses the
+  venue of record's `mid` (measurement error in `dp` attenuates beta; 4b saw a slight pull toward
+  zero), which matters more now that se is smaller.
+- **Gap coverage** 65.0% by target: DEFN 82%, HLTH 81%, ENRG 71%, XXUT 62%, WEAK 58% (selected by
+  passing), and the false-pass null cells 0/11 by construction. Without those 11: 78/109 = 71.6%.
+  Under-covering, like the raw beta on the large-t targets.
+- **Combined interval (item 3):** 87.5%, the over-coverage explained in "Session 4f item 3"
+  (independent-error prior); by target 80–95%.
+- **`min_prior_sd`** (103 combined cells now): mis-specified pull median / lowest none 0.14 /
+  0.04, 0.01 0.41 / 0.14, **0.02 0.75 / 0.28**, 0.03 0.88 / 0.33; honest pull 0.86 at every
+  floor. 0.02 still clears a median of 0.5; the judgement (keep 0.02) stands.
+- **Runtime:** ~190 s per seed with 20 workers (the shift placebo and all history), ~3.5 min wall.
+- **For the user to decide:** (1) a multiple-testing rule for null control (e.g. alpha per driver
+  divided by the number of targets, or a false-discovery rate), or a null-control line stated as
+  a rate; (2) whether to chase the remaining under-coverage of beta (the mid/last hypothesis
+  first); (3) item 3's options A–D.
