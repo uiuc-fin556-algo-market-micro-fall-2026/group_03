@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static replay
+.PHONY: install test lint typecheck check doctor synth run-static replay score-math eval
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -48,3 +48,16 @@ run-static:
 replay:
 	@test -n "$(SCENARIO)" -a -n "$(START)" -a -n "$(END)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [MAX_LLM_CALLS=n] [MAX_TOKENS=n]"; exit 2; }
 	uv run python scripts/replay.py --scenario $(SCENARIO) --start $(START) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS))
+
+# Math-tier evaluation (phase 4e): no LLM. Generates seeds 0..SEEDS-1 of midterms_v1 into
+# data/synthetic/eval/ (git-ignored, reused), scores detector -> attributor -> Bayesian combine
+# against the sealed truth, writes runs/eval_math_<time>_midterms_v1/score.md and score.json.
+# Exits non-zero when a check fails. Not part of `make check` (about 30 s of CPU per seed).
+# Optional: WORKERS=n (default: one per core, at most SEEDS).
+score-math:
+	@test -n "$(SEEDS)" || { echo "usage: make score-math SEEDS=n [WORKERS=n]"; exit 2; }
+	uv run python scripts/score_math.py --seeds $(SEEDS) $(if $(WORKERS),--workers $(WORKERS))
+
+# The phase 4 acceptance run: the math tier on 20 seeds. Must pass before phase 4 closes.
+eval:
+	$(MAKE) score-math SEEDS=20 $(if $(WORKERS),WORKERS=$(WORKERS))

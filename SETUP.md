@@ -332,6 +332,21 @@ paths of the changelog and the manifest. A replay stopped part-way (Ctrl-C, a cr
 checkpoint with the same settings plus `RESUME=<run_id>`. Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
 
+### Scoring against the synthetic truth (phase 4)
+
+```
+make eval                      # = make score-math SEEDS=20
+make score-math SEEDS=5 WORKERS=4
+```
+
+runs the **math tier** of the evaluation: no LLM, no `.env` needed. For each seed 0..SEEDS-1 it generates a
+`midterms_v1` dataset into `data/synthetic/eval/midterms_v1_s<seed>/` (git-ignored; reused on the next run), runs
+the market-move detector, the market attributor's code step, the code-only evidence review and the Bayesian
+combine, and scores the result against the dataset's sealed truth (read only by `harness/eval`). It writes
+`runs/eval_math_<time>_midterms_v1/score.md` and `score.json`. Expect about 30 s of CPU per seed; `WORKERS`
+defaults to one process per core. **You should see** one `PASS`/`FAIL` line per check, `overall: …` and the
+paths; the command exits non-zero when any check fails. It is not part of `make check`.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---
