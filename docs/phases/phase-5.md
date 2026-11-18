@@ -63,6 +63,21 @@ edge and a market-led cell are tested only at the quant level, not through the A
   and agent activity. (SSE is simpler than WebSocket and enough here; the design's "WebSocket" becomes SSE, so log
   that in `docs/decisions.md`.)
 
+**5b status (2026-11-18): done.** Built:
+- `harness/runtime/worker.py` (+ the `StepControl` hook in the replay runner);
+- `harness/store/control.py` (`control.sqlite`);
+- `harness/api/control.py` (`POST /runs`, pause / resume / step / `DELETE`, plus `GET /runs` and
+  `/runs/{id}`, added for the top bar);
+- `harness/api/stream.py` (SSE, resumable with `Last-Event-ID`);
+- `harness/api/security.py` (Host / Origin / JSON-only guard, no CORS);
+- `scripts/replay_worker.py`.
+
+Decisions: "Replay control", "API: threat model", "Live feed: SSE", "API: the config hash of a capped run (5a
+fix)". Known limits:
+- stop is final;
+- crash recovery redoes up to a simulated day;
+- the stream follows runs started through the API; a `make replay` run is streamed as it stands, then ends.
+
 ## 5c. Web views — `app/`
 
 `make app` runs FastAPI (uvicorn) on port 8000, serving the API under `/api` and the frontend at `/`. Bind to

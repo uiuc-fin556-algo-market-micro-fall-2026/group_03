@@ -350,6 +350,24 @@ otherwise). The API never returns secrets, environment values, prompts or raw LL
 **You should see** `API on port 8000: http://localhost:8000/docs`, then uvicorn's `Uvicorn running on
 http://0.0.0.0:8000` (inside the container; use `localhost` in your browser). Stop it with Ctrl-C.
 
+**The API only answers requests addressed to `localhost:8000` or `127.0.0.1:8000`** (with `PORT=n`, that port).
+This protects it from other web pages open in your browser. Any other host name gets `400`; from scripts, use
+`http://localhost:8000`. Requests that change something (`POST`, `DELETE`) must send
+`Content-Type: application/json`, even with an empty body (`-H 'Content-Type: application/json' -d '{}'` in curl).
+
+**Starting and steering a replay from the API (phase 5b).** `POST /runs` starts a replay in a separate worker
+process (`scripts/replay_worker.py`, output in `runs/<run_id>/worker.log`), so stopping or restarting the API
+doesn't stop the run. The body needs the scenario's file name in `scenarios/` (just the name, e.g.
+`midterms_2026_synthetic.yaml`), `start` and `end` (with a zone), **and both `max_llm_calls` and `max_tokens`**.
+Even with the default `orchestrator: "rule"`, the research roles make real LLM calls on your subscription (or the
+backend set by `HARNESS_LLM_BACKEND`). Optional: `step_seconds` (default 3600), `speed` (simulated hours per
+second, default 1; `0` = as fast as possible), `run_id`, `start_paused`. Then:
+`POST /runs/<id>/pause`, `/resume`, `/step` (one clock step while paused) and `DELETE /runs/<id>` (stop).
+`GET /runs/<id>` shows the state; `GET /runs/<id>/stream` is the live feed (Server-Sent Events). Two things to
+know, also shown in every run status: **stop is final**; and if the worker dies (container restart, crash),
+`resume` restarts it from the run's last daily checkpoint, which redoes up to one simulated day and spends those
+LLM calls again. The API refuses to start runs while `ANTHROPIC_API_KEY` is set.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---
