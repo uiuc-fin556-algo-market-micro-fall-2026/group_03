@@ -77,7 +77,8 @@ export function oddsCard(drivers, ctx) {
     h("div", { class: "card-head" }, h("h2", {}, "Odds so far"),
       h("div", { class: "legend" },
         drivers.map((d, i) => h("span", { class: driverClass(i) }, h("i"), d.outcome_label || d.driver.contract_id)),
-        h("span", {}, h("i", { class: "dashed" }), "market move"))),
+        h("span", {}, h("i", { class: "move" }), "market move"),
+        h("span", {}, h("i", { class: "dashed" }), "confounded window (excluded)"))),
     oddsSvg(drivers, { start: ctx.start, end: ctx.end, asOf: ctx.asOf, labels: axisLabels(ctx.start, ctx.end) }),
   );
 }

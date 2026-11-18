@@ -1,5 +1,7 @@
 """Driver odds per venue at ``as_of`` (phase-5.md §5a, added in the 5a plan): Overview driver
-cards (big probability, both venues, 7-day change, sparkline), the odds chart with event markers,
+cards (big probability, both venues, 7-day change, sparkline), the odds chart with markers (the
+run's market moves and resolutions, and the bars the attributor excluded as confounded: the
+code-detected stand-in for the mockup's macro-shock lines, which the run itself can't know),
 and Compare's odds then -> now.
 
 Read through the data interfaces at ``as_of`` (nothing later exists there). The probability of
@@ -19,9 +21,10 @@ from harness.agents.probabilities import driver_probabilities
 from harness.api.models import DriverMarker, DriverOut, DriversOut, QuotePoint, VenueOdds
 from harness.api.queries import meta
 from harness.api.runs import ApiError, ReadAt, parse_as_of
-from harness.core.models import DriverMarket, Event, Outcome
+from harness.core.models import DriverMarket, Event, MarketEvidence, Outcome
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import ContractInfo, DataSource, Quote
+from harness.store import StoreView
 
 CHANGE_WINDOW = timedelta(days=7)
 DEFAULT_SERIES = timedelta(days=30)
@@ -120,6 +123,36 @@ def _markers(events: list[Event], contract_id: str) -> list[DriverMarker]:
     return sorted(out, key=lambda x: (x.at, x.event_id))
 
 
+def _confounded(view: StoreView, contract_id: str, as_of: datetime) -> list[DriverMarker]:
+    """Bars the attributor excluded as confounded (design §14), from the market evidence visible
+    now: one marker per bar of this driver, whichever targets flagged it (the largest |z| kept)."""
+    best: dict[datetime, DriverMarker] = {}
+    for m in view.query(MarketEvidence, contract_id=contract_id):
+        for w in m.excluded_windows:
+            raw = w.get("ts")
+            if not isinstance(raw, str):
+                continue
+            try:
+                at = ensure_utc(datetime.fromisoformat(raw.replace("Z", "+00:00")))
+            except ValueError:
+                continue
+            if at > as_of:
+                continue  # never past the scrubber (the evidence was written later than its bars)
+            z = w.get("z")
+            zf = float(z) if isinstance(z, int | float) else None
+            factor = w.get("factor_id")
+            mark = DriverMarker(
+                kind="confounded",
+                at=at,
+                factor_id=factor if isinstance(factor, str) else None,
+                z=zf,
+            )
+            old = best.get(at)
+            if old is None or abs(zf or 0.0) > abs(old.z or 0.0):
+                best[at] = mark
+    return [best[t] for t in sorted(best)]
+
+
 def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = None) -> DriversOut:
     if data is None:
         raise ApiError(409, "the run's dataset is not available, so its odds can't be read")
@@ -150,7 +183,10 @@ def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = Non
                 outcome_label=label,
                 probability_of_record=p_record,
                 venues=odds,
-                markers=_markers(events, m.contract_id),
+                markers=sorted(
+                    _markers(events, m.contract_id) + _confounded(view, m.contract_id, r.as_of),
+                    key=lambda x: (x.at, x.kind),
+                ),
             )
         )
     return DriversOut(meta=meta(r), series_from=start, drivers=out)

@@ -86,10 +86,13 @@ mark.hl { background: var(--brand-soft); color: var(--ink); border-radius: 3px; 
 .odds-line { fill: none; stroke-width: 1.6; }
 .odds .future { fill: var(--surface-2); }
 .odds .future-label { fill: var(--muted); font-size: 11px; }
-.odds .marker { stroke: var(--line-2); stroke-dasharray: 3 3; }
-.odds .marker.resolution { stroke: var(--good); stroke-dasharray: none; }
+.odds .marker { stroke: var(--line-2); }
+.odds .marker.market_move { stroke: var(--warn); opacity: 0.55; }
+.odds .marker.confounded { stroke: var(--ink-2); stroke-dasharray: 3 3; }
+.odds .marker.resolution { stroke: var(--good); }
 .odds .now-line { stroke: var(--brand); stroke-width: 2; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 14px; height: 2px; background: var(--c); display: inline-block; }
-.legend i.dashed { background: none; border-top: 2px dashed var(--line-2); height: 0; }
+.legend i.dashed { background: none; border-top: 2px dashed var(--ink-2); height: 0; }
+.legend i.move { width: 2px; height: 12px; background: var(--warn); opacity: 0.7; }

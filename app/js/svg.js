@@ -107,8 +107,11 @@ export function oddsSvg(drivers, { start, end, asOf, labels, width = 460, height
     if (last) parts.push(s("circle", { class: ["odds-dot", driverClass(i)], cx: x(new Date(last.ts).getTime()), cy: y(last.p), r: 3 }));
     for (const m of dr.markers) {
       const mx = x(new Date(m.at).getTime());
+      const what = m.kind === "confounded"
+        ? `confounded window (excluded from attribution): ${m.factor_id || "a factor"} moved${m.z !== undefined ? ` ${Math.abs(m.z).toFixed(1)} sd` : ""}`
+        : m.kind.replace("_", " ");
       parts.push(s("line", { class: ["marker", m.kind], x1: mx, x2: mx, y1: pad.t, y2: height - pad.b },
-        s("title", {}, `${m.kind.replace("_", " ")}: ${dr.driver.contract_id}`)));
+        s("title", {}, `${what}: ${dr.driver.contract_id}`)));
     }
   });
   parts.push(s("line", { class: "now-line", x1: ax, x2: ax, y1: pad.t - 6, y2: height - pad.b }));

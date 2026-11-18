@@ -456,15 +456,19 @@ class VenueOdds(Out):
 
 
 class DriverMarker(Out):
-    """An event on a driver's chart: a market move past threshold, or its resolution."""
+    """A mark on a driver's chart: a market move past threshold or its resolution (run events), or
+    a ``confounded`` window: a bar the attributor excluded because a market factor moved too, as
+    recorded in the market evidence visible at ``as_of`` (it has no event id)."""
 
-    event_id: str
+    event_id: str | None = None
     kind: str
     at: datetime
     venue: str | None = None
     p_before: float | None = None
     p_after: float | None = None
     value: str | None = None
+    factor_id: str | None = None  # confounded: the factor that moved
+    z: float | None = None  # confounded: its move in robust sds
 
 
 class DriverOut(Out):

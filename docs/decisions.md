@@ -1590,3 +1590,19 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     pyproject.toml and the Dockerfile agree. `scripts/screenshots.py --run-id <id>` saves every screen
     (light/dark, 1440/390 px) to `runs/screens/<id>/` for the visual review.
 - **Reason:** phase-5.md §5c: no build step, no CDN, the API is the only data source, and polish is part of done.
+
+### 2026-11-18 — Confounded-window markers (5c)
+- **Phase:** 5c
+- **Decision** (`harness/api/drivers.py`, `DriverMarker`): `/drivers` also marks every bar the attributor excluded
+  as **confounded** (design §14: a market factor moved more than `confound_factor_sd` robust sds in that bar).
+  - **Source:** these bars come from the `excluded_windows` of the market evidence visible at `as_of`. They're
+    the code-detected stand-in for the mockup's macro-shock lines; only the sealed truth knows which days were
+    macro shocks, and the UI never reads it.
+  - **One marker per bar and driver,** whichever targets flagged it (the largest |z| is kept), with
+    `factor_id` and `z`. There's no `event_id`, which is now optional on `DriverMarker`. A bar appears only
+    once the evidence that flagged it exists, and never after `as_of`.
+  - **Drawing:** dashed lines in the odds chart (market moves are thin amber lines), with a legend entry
+    "confounded window (excluded)", and grey ticks on the scrubber.
+  - **Tests:** against the mini run's own exclusions at several times, plus an injected bar flagged by two
+    targets.
+- **Reason:** 5c Q3, approved: show what the system itself detected, and nothing it can't know.

@@ -42,6 +42,7 @@
 .scrubber .fill { position: absolute; left: 0; top: 7px; height: 4px; border-radius: 2px; background: var(--brand); }
 .scrubber .tick { position: absolute; top: 2px; width: 2px; height: 14px; border-radius: 1px; background: var(--line-2); }
 .scrubber .tick.market_move { background: var(--warn); }
+.scrubber .tick.confounded { background: var(--line-2); }
 .scrubber .tick.resolution { background: var(--good); width: 3px; height: 18px; top: 0; }
 .scrubber .thumb {
   position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;

@@ -58,3 +58,11 @@ test("playback visits every step and ends exactly at the end", () => {
   assert.equal(s.isFuture("2026-11-03T09:00:00Z", "2026-11-03T08:30:00Z"), true);
   assert.equal(s.isFuture("2026-11-03T08:30:00Z", "2026-11-03T08:30:00Z"), false);
 });
+
+test("confounded windows become ticks too (they have no event id)", () => {
+  const ticks = s.ticksFrom([{ driver: { contract_id: "A" }, markers: [
+    { at: "2026-07-02T10:00:00Z", kind: "market_move", event_id: "e1" },
+    { at: "2026-07-03T15:00:00Z", kind: "confounded", factor_id: "MKT", z: -6.3 },
+  ] }]);
+  assert.deepEqual(ticks.map((k) => [k.kind, k.eventId]), [["market_move", "e1"], ["confounded", undefined]]);
+});
