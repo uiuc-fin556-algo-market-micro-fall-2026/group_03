@@ -2089,3 +2089,47 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   targets) is called **Setup**, at `#setup` (`app/js/views/setup.js`). Old `#scenario` links still open it
   (`ALIASES` in `app/js/router.js`). The mockup's file name `v2-scenario.png` is kept.
 - **Reason:** session 5d request. Every screen is about the scenario; this one shows its configuration.
+
+### 2026-11-18 — Operator actions (5e)
+- **Phase:** 5e (the operator actions of phase-5.md §5d)
+- **Decision** (`harness/runtime/operator.py`, `harness/api/control.py`): on a run started through the API that hasn't
+  ended, an operator can change the per-day budget, redirect a role instance, and flag a claim as wrong or withdraw a
+  flag. Each goes through `control.sqlite` like pause/step/stop (a new `operator` command kind with the action, who and
+  when, plus a `results` table). The worker applies it at the replay clock it has reached, also while paused.
+  - **Validated by code twice:** by the API when asked (422 with the reason), and by the worker when it applies the
+    action (the run may have moved on; the rejection is recorded in `results`).
+  - **Recorded in the run store:** each applied action is a `user_edit` event `evt_operator_<seq>` with an
+    `operator` payload, so the AI reasoning view and the changelog (`operator_actions`) show it at its `as_of`.
+  - **Who:** always `"user"`. There is no authentication in phase 5 (one person per container).
+- **Budget:**
+  - ASSUMPTION: `per_day` and `max_llm_calls_per_day` can go down, or back up, between the per-event cap and the
+    scenario file's value; never past it (the spec says "change", not "raise").
+  - The new caps apply from the next LLM call. On resume, the budget in force is rebuilt from the recorded events.
+  - Recorded only, not routed: nothing for the planner to research.
+- **Redirect:**
+  - A `redirect` directive through the run's `DirectiveExecutor` with `source: "user"` (a new `DirectiveSource`).
+  - The executor's own checks apply (live instance; verifier instances can't be redirected).
+  - There is no operator action that grants a tool, so nothing in `NEVER_GRANTABLE` can be granted this way.
+  - Recorded only, not routed.
+- **Flag a claim** (`ClaimFlag`, `flg_<claim>`, a new `claim_flags` table; a store from before has none):
+  - Every estimate citing a flagged claim is held out of the forecast as "in review", with verification on or off,
+    including an older accepted version that would otherwise stand in.
+  - A cell left with no usable estimate reads "in review", or "no detectable effect" when its other estimates are
+    nulls; never a number.
+  - The citing estimates get a `revise` review whose only gate is a failed `operator_flag` (a new code gate). The
+    event is routed, so the panel re-reviews them and sends them back to their proposer, and the forecaster
+    re-weights the targets named in the event.
+  - A revision that still cites the claim fails again and, as usual, ends in the human review queue.
+- **Withdraw a flag:**
+  - A new version of the flag with `active=False`, recorded and routed like the flag.
+  - The estimates it held count again: their last accepted version is used again at once.
+  - A revision made while the flag was active and already escalated stays in the review queue (it is a separate
+    proposal for a person to look at).
+- **Crash recovery:** an action whose event was lost with a day restored from its checkpoint (or that was handled
+  but has no result) is applied again when the worker is relaunched, at the clock it resumes from.
+- **Tests:** `tests/runtime/test_operator.py`, `test_worker_operator.py`, `tests/verify/test_flags.py`,
+  `tests/api/test_operator_replay.py` and `test_operator_api.py`. They cover rejected inputs: out-of-range budgets,
+  unknown or fired instances, unknown or already flagged claims, malformed bodies, runs outside the API, and the
+  Host/Origin/JSON guards.
+- **Reason:** phase-5.md §5d (session 5e, plan approved: the flag holds estimates out until re-reviewed; flags can be
+  withdrawn).

@@ -421,6 +421,20 @@ know, also shown in every run status: **stop is final**; and if the worker dies 
 `resume` restarts it from the run's last daily checkpoint, which redoes up to one simulated day and spends those
 LLM calls again. The API refuses to start runs while `ANTHROPIC_API_KEY` is set.
 
+**Operator actions (phase 5e)**, on runs started through the API that haven't ended (each body needs a `reason`):
+- `POST /api/runs/<id>/budget` with `per_day` (tokens) and/or `max_llm_calls_per_day`. Each value can be lowered,
+  or restored, between the per-event cap and the scenario's own value; never raised past the scenario file.
+- `POST /api/runs/<id>/redirect` with `instance_id` and `instructions` (up to 2000 characters): new instructions for
+  a live role instance.
+- `POST /api/runs/<id>/flags` with `claim_id`: flag a claim as wrong. Every estimate citing it is held out of the
+  forecast until it is re-reviewed. `POST /api/runs/<id>/flags/withdraw` with `claim_id` withdraws the flag.
+
+`GET /api/runs/<id>/operator` shows the budget in force and its limits, the instances you can redirect and the
+active flags. The API checks each action at once (`422` with the reason). The worker applies it at the replay clock
+it has reached (also while paused) and records it in `runs/<id>/control.sqlite`. `GET /api/runs/<id>` lists each
+action with `applied` or `rejected`. Applied actions show in the AI reasoning view and the changelog. In the web
+app, these controls are on the AI reasoning screen (budget, redirect) and on each claim card (flag).
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---

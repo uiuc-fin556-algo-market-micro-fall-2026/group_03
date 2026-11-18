@@ -23,6 +23,7 @@ from harness.api.models import (
     EscalationOut,
     EventActivity,
     ForecastNumbers,
+    OperatorActionOut,
     ReviewOut,
     RouteOut,
     StepActivity,
@@ -30,6 +31,7 @@ from harness.api.models import (
 from harness.api.queries import meta, scenario_at
 from harness.api.runs import ApiError, ReadAt, RunRegistry, parse_as_of
 from harness.core.models import Event, Verification
+from harness.runtime.operator import operator_events
 from harness.store import ChangelogRecord, TargetChange
 
 
@@ -92,12 +94,34 @@ def changelog(r: ReadAt, *, from_: str | None, to: str | None, include_minor: bo
         and (start is None or rec.created_at > start)
         and (include_minor or rec.material)
     ]
+    view = r.store.objects.as_of(upper)
+    ops = [
+        operator_action_out(e)
+        for e in operator_events(view)
+        if start is None or e.created_at > start
+    ]
     return ChangelogOut(
         meta=meta(r),
         window_from=start,
         window_to=upper,
         include_minor=include_minor,
         entries=entries,
+        operator_actions=ops,
+    )
+
+
+def operator_action_out(e: Event) -> OperatorActionOut:
+    op = dict(e.payload["operator"])
+    keep = {k: v for k, v in op.items() if k not in ("seq", "by", "action", "reason")}
+    return OperatorActionOut(
+        event_id=e.id,
+        created_at=e.created_at,
+        action=str(op.get("action")),
+        description=str(e.payload.get("description", "")),
+        reason=str(op.get("reason", "")),
+        by=str(op.get("by", "user")),
+        seq=int(op.get("seq", 0)),
+        details=keep,
     )
 
 
@@ -175,7 +199,11 @@ def activity(r: ReadAt, *, from_: str | None = None, limit: int | None = None) -
         for v in view.history(latest.id)
         if isinstance(v, Verification) and visible(v.created_at)
     ]
-    event_ids = list(dict.fromkeys([x.event_id for x in routes] + [d.event_id for d in directives]))
+    # phase 5e: an operator's budget change or redirect is recorded, not routed: list it too
+    ops = [e.id for e in operator_events(view) if visible(e.created_at)]
+    event_ids = list(
+        dict.fromkeys([x.event_id for x in routes] + [d.event_id for d in directives] + ops)
+    )
     events = {e.id: e for e in (view.get(i) for i in event_ids) if isinstance(e, Event)}
     times = sorted(
         {e.created_at for e in events.values()}

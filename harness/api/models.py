@@ -338,6 +338,9 @@ class ChangelogOut(Out):
     window_to: datetime  # inclusive; never after as_of
     include_minor: bool
     entries: list[ChangelogEntry]
+    # phase 5e: operator actions applied in the window (a budget change or a redirect changes no
+    # forecast by itself, so it has no entry above; a flag's forecast changes do)
+    operator_actions: list[OperatorActionOut] = []
 
 
 class RouteOut(Out):
@@ -636,3 +639,19 @@ class WhatIfOut(Out):
     joint_model: str | None = None
     drivers: list[WhatIfDriver]
     targets: list[WhatIfTarget]
+
+
+# ------------------------------------------------------------------ operator actions (phase 5e)
+
+
+class OperatorActionOut(Out):
+    """An applied operator action, from its ``user_edit`` event in the run store."""
+
+    event_id: str
+    created_at: datetime  # the replay clock it was applied at
+    action: str  # budget / redirect / flag_claim / withdraw_flag
+    description: str
+    reason: str
+    by: str
+    seq: int  # its command in control.sqlite
+    details: dict[str, Any]  # the action's own fields (per_day, instance_id, claim_id, ...)

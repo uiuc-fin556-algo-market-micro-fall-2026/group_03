@@ -28,10 +28,16 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harness.api.runs import ApiError
+from harness.core.models import Budget
 from harness.core.scenario_config import ScenarioConfigError, load_scenario
 from harness.core.timeutils import UtcDatetime
+from harness.runtime.directives import VERIFIER_ROLES
+from harness.runtime.instances import RoleRegistry
+from harness.runtime.operator import budget_in_force, check_action, parse_action
 from harness.runtime.worker import RUN_ID_PATTERN, LaunchSpec
-from harness.store.control import FINAL_STATES, Command, ControlStore, Status, wall_now
+from harness.store import RunStore
+from harness.store.control import FINAL_STATES, Command, ControlStore, Result, Status, wall_now
+from harness.verify.accepted import claim_flags
 
 NOTES = (
     "Stop is final: a stopped run stays readable but can't be restarted.",
@@ -124,11 +130,74 @@ class RunRequest(BaseModel):
     start_paused: bool = False
 
 
+class BudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    per_day: int | None = Field(default=None, gt=0)
+    max_llm_calls_per_day: int | None = Field(default=None, gt=0)
+    reason: str
+
+
+class RedirectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instance_id: str
+    instructions: str
+    reason: str
+
+
+class FlagRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: str
+    reason: str
+
+
+OPERATOR_NOTES = (
+    "Actions are applied by the replay worker at the replay clock it has reached (also while "
+    "paused) and recorded as user edits; the AI reasoning view and the changelog show them.",
+    "The per-day budget can be lowered, or restored up to the scenario's value; never raised "
+    "past it.",
+)
+
+
 class CommandOut(BaseModel):
     seq: int
     kind: str
-    source: str
+    source: str  # who: "user" (one person per container; no authentication in phase 5)
+    created_at: datetime  # when (wall clock)
+    action: dict[str, Any] | None = None  # kind "operator" (phase 5e)
+    result: str | None = None  # operator: applied / rejected; absent while queued
+    errors: list[str] | None = None
+    event_id: str | None = None  # the run-store event recording an applied action
+    applied_at: datetime | None = None  # the replay clock it was applied at
+
+
+class OperatorInstance(BaseModel):
+    instance_id: str
+    role: str
+    direction: str | None = None
+
+
+class OperatorFlag(BaseModel):
+    claim_id: str
+    reason: str
     created_at: datetime
+
+
+class OperatorStateOut(BaseModel):
+    """What the operator panel needs (phase 5e): the budget in force and its limits, the role
+    instances that can be redirected and the active flags, at the run's clock."""
+
+    run_id: str
+    clock: datetime | None = None
+    accepting: bool  # operator actions are accepted now
+    per_day: int | None = None
+    max_llm_calls_per_day: int | None = None
+    limits: dict[str, dict[str, int]] = Field(default_factory=dict)  # field -> {min, max}
+    instances: list[OperatorInstance] = Field(default_factory=list)
+    flags: list[OperatorFlag] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 class RunStatusOut(BaseModel):
@@ -217,6 +286,7 @@ class Controller:
         c = ControlStore(run_dir / "control.sqlite", readonly=True)
         try:
             st, cmds = c.status(), c.commands()
+            results = {r.seq: r for r in c.results()}  # the latest result per command
         finally:
             c.close()
         spec = self._spec(run_dir)
@@ -244,9 +314,110 @@ class Controller:
             speed=spec.speed if spec else None,
             max_llm_calls=spec.max_llm_calls if spec else None,
             max_tokens=spec.max_tokens if spec else None,
-            commands=[CommandOut(**x.model_dump()) for x in cmds],
+            commands=[self._command_out(x, results) for x in cmds],
             allowed=_allowed(state, alive),
         )
+
+    @staticmethod
+    def _command_out(x: Command, results: dict[int, Result]) -> CommandOut:
+        r = results.get(x.seq)
+        return CommandOut(
+            **x.model_dump(),
+            result=r.status if r else None,
+            errors=list(r.errors) if r and r.errors else None,
+            event_id=r.event_id if r else None,
+            applied_at=r.clock if r else None,
+        )
+
+    # -------------------------------------------------------------- operator actions
+
+    def _operator_context(
+        self, run_id: str
+    ) -> tuple[RunStatusOut, Budget, Budget, RunStore | None, datetime | None]:
+        st = self.status(run_id)
+        spec = self._spec(self._dir(run_id))
+        if not st.controlled or spec is None:
+            raise ApiError(409, f"run {run_id!r} was started outside the API and can't be steered")
+        cfg, _ = spec.config()
+        scenario = cfg.scenario.budget
+        path = self._dir(run_id) / "store.sqlite"
+        store = RunStore.open(path, scenario_id="", readonly=True) if path.is_file() else None
+        if store is not None and not store.db.schema_ready():
+            store.close()
+            store = None
+        # paused before its first step: the setup pass ran at the start, so that is the clock
+        clock = st.clock or (spec.start if store is not None else None)
+        current = scenario
+        if store is not None and clock is not None:
+            current = budget_in_force(scenario, store.objects.as_of(clock))
+        return st, scenario, current, store, clock
+
+    def operator(self, run_id: str, body: dict[str, Any]) -> RunStatusOut:
+        """Validate an operator action by code and queue it in control.sqlite."""
+        try:
+            action = parse_action(body)
+        except ValidationError as exc:
+            raise ApiError(422, "; ".join(e["msg"] for e in exc.errors())) from None
+        st, scenario, current, store, clock = self._operator_context(run_id)
+        try:
+            if st.state in FINAL_STATES:
+                raise ApiError(409, f"run {run_id!r} is {st.state}; it takes no more actions")
+            if store is None or clock is None:
+                raise ApiError(409, f"run {run_id!r} has not reached its first step yet")
+            errs = check_action(
+                action,
+                view=store.objects.as_of(clock),
+                registry=RoleRegistry.from_store(store, run_id),
+                scenario=scenario,
+                current=current,
+            )
+        finally:
+            if store is not None:
+                store.close()
+        if errs:
+            raise ApiError(422, "; ".join(errs))
+        c = ControlStore(self._dir(run_id) / "control.sqlite")
+        try:
+            c.add_command("operator", action=action.model_dump(mode="json"))
+        finally:
+            c.close()
+        return self.status(run_id)
+
+    def operator_state(self, run_id: str) -> OperatorStateOut:
+        st, scenario, current, store, clock = self._operator_context(run_id)
+        accepting = st.state not in FINAL_STATES and store is not None and clock is not None
+        out = OperatorStateOut(
+            run_id=run_id,
+            clock=clock,
+            accepting=accepting,
+            per_day=current.per_day,
+            max_llm_calls_per_day=current.max_llm_calls_per_day,
+            limits={
+                "per_day": {"min": current.per_event, "max": scenario.per_day},
+                "max_llm_calls_per_day": {
+                    "min": current.max_llm_calls_per_event,
+                    "max": scenario.max_llm_calls_per_day,
+                },
+            },
+            notes=list(OPERATOR_NOTES),
+        )
+        if store is None or clock is None:
+            return out
+        try:
+            reg = RoleRegistry.from_store(store, run_id)
+            out.instances = [
+                OperatorInstance(instance_id=i.instance_id, role=i.role, direction=i.direction)
+                for i in reg.live()
+                if i.role not in VERIFIER_ROLES
+            ]
+            view = store.objects.as_of(clock)
+            out.flags = [
+                OperatorFlag(claim_id=f.claim_id, reason=f.reason, created_at=f.created_at)
+                for f in claim_flags(view).values()
+            ]
+        finally:
+            store.close()
+        return out
 
     def _uncontrolled(self, run_id: str, run_dir: Path) -> RunStatusOut:
         path = run_dir / "run_manifest.json"
@@ -416,6 +587,35 @@ def add_control_routes(app: FastAPI, controller: Controller) -> None:
     @app.post("/runs/{run_id}/step", response_model=RunStatusOut, **no_none)
     def step(run_id: RunId) -> RunStatusOut:
         return controller.command(run_id, "step")
+
+    # -------------------------------------------------------------- operator actions (5e)
+
+    @app.get("/runs/{run_id}/operator", response_model=OperatorStateOut, **no_none)
+    def operator_state(run_id: RunId) -> OperatorStateOut:
+        """The budget in force and its limits, redirectable instances and active flags."""
+        return controller.operator_state(run_id)
+
+    @app.post("/runs/{run_id}/budget", response_model=RunStatusOut, **no_none)
+    def change_budget(run_id: RunId, req: BudgetRequest) -> RunStatusOut:
+        """Change the run's per-day budget (between the per-event cap and the scenario's value)."""
+        return controller.operator(
+            run_id, {"action": "budget", **req.model_dump(exclude_none=True)}
+        )
+
+    @app.post("/runs/{run_id}/redirect", response_model=RunStatusOut, **no_none)
+    def redirect(run_id: RunId, req: RedirectRequest) -> RunStatusOut:
+        """Redirect a live role instance (a redirect directive, source user)."""
+        return controller.operator(run_id, {"action": "redirect", **req.model_dump()})
+
+    @app.post("/runs/{run_id}/flags", response_model=RunStatusOut, **no_none)
+    def flag_claim(run_id: RunId, req: FlagRequest) -> RunStatusOut:
+        """Flag a claim as wrong: estimates citing it are held out until re-reviewed."""
+        return controller.operator(run_id, {"action": "flag_claim", **req.model_dump()})
+
+    @app.post("/runs/{run_id}/flags/withdraw", response_model=RunStatusOut, **no_none)
+    def withdraw_flag(run_id: RunId, req: FlagRequest) -> RunStatusOut:
+        """Withdraw a flag (a new version of it); the held estimates are released."""
+        return controller.operator(run_id, {"action": "withdraw_flag", **req.model_dump()})
 
     @app.delete("/runs/{run_id}", response_model=RunStatusOut, **no_none)
     def stop(run_id: RunId) -> RunStatusOut:
