@@ -15,22 +15,35 @@ export function apiUrl(path, params = {}) {
 }
 
 export class ApiError extends Error {
-  constructor(status, detail) {
+  constructor(status, detail, code = null) {
     super(`${status}: ${detail}`);
     this.status = status;
     this.detail = detail;
+    this.code = code;
   }
+}
+
+/** What a view shows when it can't load: a title and the server's words. Pure. */
+export function errorText(e) {
+  if (e instanceof ApiError && e.code === "old_run") {
+    return { kind: "old_run", title: "This run was made by an older version", text: e.detail };
+  }
+  const text = e instanceof ApiError ? e.detail : (e && e.message) || String(e);
+  return { kind: "error", title: "This view could not be shown", text };
 }
 
 async function handle(r) {
   if (r.ok) return r.json();
   let detail = r.statusText;
+  let code = null;
   try {
-    detail = (await r.json()).detail || detail;
+    const body = await r.json();
+    detail = body.detail || detail;
+    code = body.code || null;
   } catch {
     /* not JSON */
   }
-  throw new ApiError(r.status, detail);
+  throw new ApiError(r.status, detail, code);
 }
 
 export async function get(path, params, { signal } = {}) {

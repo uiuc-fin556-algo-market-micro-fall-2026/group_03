@@ -2,7 +2,7 @@
 // one view at a time chosen by the URL hash. Every view reads only the API, with the scrubber's
 // as_of: nothing from after that time can appear.
 
-import { ApiError, get, send } from "./api.js";
+import { errorText, get, send } from "./api.js";
 import { clear, h, mount } from "./dom.js";
 import { dayTime, day, isoZ, month, prob } from "./format.js";
 import { icon } from "./icons.js";
@@ -333,8 +333,9 @@ async function renderView() {
     mount(els.view, container);
   } catch (e) {
     if (seq !== renderSeq || (e && e.name === "AbortError")) return;
-    const msg = e instanceof ApiError ? e.detail : (e && e.message) || String(e);
-    mount(els.view, h("div", { class: "card error" }, `This view could not be shown: ${msg}`));
+    const err = errorText(e);
+    mount(els.view, h("div", { class: ["card", "error", `error-${err.kind}`], role: "alert" },
+      h("h2", {}, err.title), h("p", {}, err.text)));
   }
 }
 

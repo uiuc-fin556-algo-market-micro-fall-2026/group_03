@@ -32,7 +32,7 @@ from harness.api.models import (
     ToolCallOut,
 )
 from harness.api.queries import meta, target_id
-from harness.api.runs import ApiError, ReadAt
+from harness.api.runs import ApiError, ReadAt, old_run
 from harness.core.models import (
     ActorProfile,
     Claim,
@@ -200,7 +200,7 @@ def claim_detail(r: ReadAt, data: DataSource | None, claim_id: str) -> ClaimDeta
 
 def source(r: ReadAt, data: DataSource | None, source_id: str) -> SourceOut:
     if data is None:
-        raise ApiError(409, "the run's dataset is not available, so its sources can't be read")
+        raise old_run("its dataset is no longer available or has changed")
     doc = data.text.get(source_id, as_of=r.as_of)
     if doc is None:
         raise ApiError(404, f"no source {source_id!r} visible at {r.as_of.isoformat()}")

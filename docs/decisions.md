@@ -2025,3 +2025,18 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Tests:** against the mini run's own exclusions at several times, plus an injected bar flagged by two
     targets.
 - **Reason:** 5c Q3, approved: show what the system itself detected, and nothing it can't know.
+
+### 2026-11-18 — API: runs made by an older version (5d)
+- **Phase:** 5d
+- **Decision** (`harness/api/runs.py` `old_run`, `harness/api/app.py`): a run this version can't read answers
+  **409 with `code: "old_run"`** and a plain sentence ("This run was made by an older version of the harness
+  (…), so this view can't show it. Choose another run, or start a new replay."), never a 500.
+  - **Store without a newer table or column** (e.g. no `verifications` before phase 4): sqlite's
+    `no such table / column` error is caught by one exception handler and named in the message. Any other
+    `sqlite3.OperationalError` stays a 500.
+  - **Dataset missing or changed, scenario file missing or changed:** these were already 409s; they now carry
+    the same code and wording.
+  - The routes that don't touch the missing part still answer (e.g. `/forecasts` of a pre-phase-4 store).
+  - **Frontend:** `errorText()` in `app/js/api.js` gives an `old_run` error its own title; the view shows it in
+    an amber-edged card with the server's words.
+- **Reason:** session 5d polish: the first visual pass on older runs under `runs/` showed bare HTTP 500s.

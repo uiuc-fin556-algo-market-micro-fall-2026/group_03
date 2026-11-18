@@ -20,7 +20,7 @@ import pandas as pd
 from harness.agents.probabilities import driver_probabilities
 from harness.api.models import DriverMarker, DriverOut, DriversOut, QuotePoint, VenueOdds
 from harness.api.queries import meta
-from harness.api.runs import ApiError, ReadAt, parse_as_of
+from harness.api.runs import ApiError, ReadAt, old_run, parse_as_of
 from harness.core.models import DriverMarket, Event, MarketEvidence, Outcome
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import ContractInfo, DataSource, Quote
@@ -155,7 +155,7 @@ def _confounded(view: StoreView, contract_id: str, as_of: datetime) -> list[Driv
 
 def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = None) -> DriversOut:
     if data is None:
-        raise ApiError(409, "the run's dataset is not available, so its odds can't be read")
+        raise old_run("its dataset is no longer available or has changed")
     start = parse_as_of(series_from) or r.as_of - DEFAULT_SERIES
     if start > r.as_of:
         raise ApiError(422, "series_from must not be after as_of")

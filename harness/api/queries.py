@@ -23,7 +23,7 @@ from harness.api.models import (
     ScenarioDetail,
     ScenarioSummary,
 )
-from harness.api.runs import ApiError, ReadAt, RunInfo, RunRegistry, scenario_config
+from harness.api.runs import ApiError, ReadAt, RunInfo, RunRegistry, old_run, scenario_config
 from harness.core.models import (
     ActorProfile,
     Claim,
@@ -157,11 +157,7 @@ def target_id(view: StoreView, target: str) -> str:
 def require_config(r: ReadAt) -> ScenarioConfig:
     cfg = scenario_config(r.info)
     if cfg is None:
-        raise ApiError(
-            409,
-            "the run's scenario file is missing or has changed since the run, so its analysis "
-            "settings are unknown",
-        )
+        raise old_run("its scenario file is missing or has changed since the run")
     return cfg
 
 

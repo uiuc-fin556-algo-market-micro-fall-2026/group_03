@@ -39,12 +39,28 @@ OVERRIDABLE_CAPS = ("max_llm_calls_per_run", "max_tokens_per_run")
 
 
 class ApiError(Exception):
-    """A request the API cannot serve; ``status`` is the HTTP status."""
+    """A request the API cannot serve; ``status`` is the HTTP status. ``code`` is a stable,
+    machine-readable kind the frontend can act on (``old_run``), absent for ordinary errors."""
 
-    def __init__(self, status: int, detail: str) -> None:
+    def __init__(self, status: int, detail: str, code: str | None = None) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        self.code = code
+
+
+OLD_RUN = "old_run"
+
+
+def old_run(reason: str) -> ApiError:
+    """409 for a run this version can't read: its store lacks newer tables, or its dataset or
+    scenario file is gone or changed (docs/decisions.md "API: runs made by an older version")."""
+    return ApiError(
+        409,
+        f"This run was made by an older version of the harness ({reason}), so this view can't "
+        "show it. Choose another run, or start a new replay.",
+        OLD_RUN,
+    )
 
 
 def parse_as_of(raw: str | None) -> datetime | None:

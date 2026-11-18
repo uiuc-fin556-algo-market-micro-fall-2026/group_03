@@ -10,6 +10,8 @@ endpoints check that the dataset is the one the run recorded.
 from __future__ import annotations
 
 import os
+import re
+import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Annotated, Any
@@ -41,13 +43,23 @@ from harness.api.models import (
     ScenarioSummary,
     SourceOut,
 )
-from harness.api.runs import ApiError, RunInfo, RunRegistry, read_at, scenario_config
+from harness.api.runs import (
+    ApiError,
+    RunInfo,
+    RunRegistry,
+    old_run,
+    read_at,
+    scenario_config,
+)
 from harness.api.security import RequestGuard, allowed_hosts
 from harness.api.stream import Cursor, stream
 from harness.core.models import Claim
 from harness.data.interfaces import DataSource
 
 OpenData = Callable[[Path], DataSource]
+
+# sqlite's wording for a store older than the code reading it (only the name is shown).
+MISSING_SCHEMA = re.compile(r"no such (table|column): ([\w.]+)")
 
 # Every route serialises without None values: what does not exist is absent (null is a result).
 NO_NONE: dict[str, Any] = {"response_model_exclude_none": True}
@@ -118,7 +130,19 @@ def create_app(
 
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
+        body = (
+            {"detail": exc.detail} if exc.code is None else {"detail": exc.detail, "code": exc.code}
+        )
+        return JSONResponse(status_code=exc.status, content=body)
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def _old_store(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:
+        """A store written before a table or column existed (e.g. no ``verifications`` before
+        phase 4) is an old run, not a server fault; anything else is re-raised as a 500."""
+        missing = MISSING_SCHEMA.match(str(exc))
+        if missing is None:
+            raise exc
+        return await _api_error(request, old_run(f"its store has no {missing[2]} {missing[1]}"))
 
     @app.get("/scenarios", response_model=ScenarioList, **NO_NONE)
     def list_scenarios() -> ScenarioList:

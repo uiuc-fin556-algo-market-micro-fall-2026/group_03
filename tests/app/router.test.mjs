@@ -1,7 +1,7 @@
 // node --test: app/js/router.js and app/js/api.js
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiUrl } from "../../app/js/api.js";
+import { ApiError, apiUrl, errorText } from "../../app/js/api.js";
 import { VIEWS, buildHash, parseHash } from "../../app/js/router.js";
 
 test("nine views; Scenario links (phase 6) is not one of them", () => {
@@ -21,4 +21,14 @@ test("api urls are under /api and skip empty parameters", () => {
   assert.equal(apiUrl("/scenarios/s/forecasts", { as_of: "2026-10-15T00:00:00Z", run: null, target: "" }),
     "/api/scenarios/s/forecasts?as_of=2026-10-15T00%3A00%3A00Z");
   assert.equal(apiUrl("runs"), "/api/runs");
+});
+
+test("an old run's error gets its own title; other errors keep the server's words", () => {
+  const old = errorText(new ApiError(409, "This run was made by an older version of the harness (…)", "old_run"));
+  assert.equal(old.kind, "old_run");
+  assert.equal(old.title, "This run was made by an older version");
+  assert.match(old.text, /older version/);
+  const other = errorText(new ApiError(404, "no target 'X'"));
+  assert.deepEqual(other, { kind: "error", title: "This view could not be shown", text: "no target 'X'" });
+  assert.equal(errorText(new Error("boom")).text, "boom");
 });
