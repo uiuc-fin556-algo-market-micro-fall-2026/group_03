@@ -1689,3 +1689,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   effects are small (independent yes/no errors; "Session 4f item 3"). `montecarlo.py` and
   `band.py` untouched.
 - **Evaluation:** once, on fresh seeds 40–59.
+
+### 2026-11-18 — Session 4g item 2: mid vs last is not the cause (no change)
+- **Phase:** 4g. `uv run python -m harness.eval.dp_check --seeds 20` on seeds 0–19 (seen; data
+  only), `runs/dp_check_seeds0-19.json`, against the rule fixed in "Session 4g methods".
+- **Result: not confirmed.** Implied attenuation at most **0.29%** (House; Senate and governor
+  ~1e-7) against the 1% line; median `|beta_mid - beta_last| / se` over the effect cells
+  **1.5e-5** (max 0.13 in one cell) against 0.1. Mid and last differ in 0.06–0.4% of bars, by
+  rounding (5e-5) and, for House, by the bid/ask clips at 0 and 1 (up to 0.0059). As expected
+  from the generator's code, the attributor's `dp` is the generator's `dp`. **No change.**
+- The remaining beta under-coverage (effect cells ~75%, ENRG × House 60% in 4f) is therefore not
+  a probability-source mismatch; 4b's leverage / heavy-tail explanation (a few large jump bars
+  dominate beta; the sd of `(beta - planted)/se` was 1.25) remains the working hypothesis, not
+  verified here.
