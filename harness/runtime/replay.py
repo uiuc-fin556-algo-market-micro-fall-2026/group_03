@@ -60,6 +60,7 @@ from harness.runtime.forecasting import (
     ForecastingHandler,
 )
 from harness.runtime.launch import RoleLauncher, run_summary
+from harness.runtime.operator import OperatorApplier, budget_in_force
 from harness.runtime.orchestrator import (
     LLMOrchestrator,
     OrchestratedHandler,
@@ -106,6 +107,11 @@ class StepControl(Protocol):
     (pause, pacing) and returns False to stop the replay (:class:`ReplayStopped`). ``after_step``
     runs once the step is handled. A control must never write to the run store, so a run that was
     paused and resumed ends in the same store as one that was not.
+
+    Phase 5e: a control may also have ``bind_operator(applier)``; the runner then hands it an
+    :class:`~harness.runtime.operator.OperatorApplier`, through which operator actions (budget,
+    redirect, flags) are applied. Those do change the run: each is recorded as a ``user_edit``
+    event at the replay clock it was applied at.
     """
 
     async def before_step(self, prev: datetime, now: datetime) -> bool: ...
@@ -344,6 +350,8 @@ class ReplayRunner:
             meter = LayeredBudgetMeter.rebuilt(
                 budget, store.logs.llm_calls(run_id=self.run_id), day=now.date()
             )
+            # operator budget changes recorded before the checkpoint stay in force (phase 5e)
+            meter.set_budget(budget_in_force(budget, store.objects.as_of(now)))
             setup = load_setup(cfg, store, self.data, s.start)
             manifest["resumes"].append(iso(now))
         else:
@@ -482,6 +490,23 @@ class ReplayRunner:
         )
         bus = EventBus(store, router, _Handler())
         sources = self._sources(setup)
+
+        async def publish(events: list[Event]) -> None:
+            day.seen += len(events)  # an operator's routed event counts like any other
+            bus.publish(events)
+            await bus.drain()
+
+        bind = getattr(self.control, "bind_operator", None)
+        if bind is not None:
+            bind(
+                OperatorApplier(
+                    store,
+                    executor=executor,
+                    meter=meter,
+                    scenario_budget=budget,
+                    publish=publish,
+                )
+            )
 
         def close_day(at: datetime, name: str | None = None) -> None:
             u = meter.usage()

@@ -56,6 +56,11 @@ class LayeredBudgetMeter(BudgetMeter):
                 m._day_tokens += tokens
         return m
 
+    def set_budget(self, budget: Budget) -> None:
+        """An operator's budget change (phase 5e): the new caps apply from the next call; the
+        totals so far are kept."""
+        self.budget = budget
+
     # ------------------------------------------------------------------ scopes
 
     def start_day(self, day: date) -> None:

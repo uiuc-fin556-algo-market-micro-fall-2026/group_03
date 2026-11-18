@@ -206,6 +206,8 @@ class Forecaster:
         out = {t.split(":", 1)[1] for t in routed.tags if t.startswith("aggregator:")}
         if routed.event.kind == "heartbeat":
             out |= {t.id for t in view.query(ImpactTarget)}
+        if routed.event.kind == "user_edit":  # phase 5e: the targets an operator flag touches
+            out |= {str(t) for t in routed.event.payload.get("targets", [])}
         for oid in written:
             if oid.startswith(("est_", "mev_")):
                 obj = view.get(oid)

@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from harness.core.scenario_config import (
     ScenarioConfig,
@@ -39,8 +39,9 @@ from harness.core.scenario_config import (
 from harness.core.timeutils import UtcDatetime
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
+from harness.runtime.operator import OperatorApplier, parse_action
 from harness.runtime.replay import ReplayRunner, ReplaySettings, ReplayStopped
-from harness.store.control import Clock, Command, ControlStore, Status, wall_now
+from harness.store.control import Clock, Command, ControlStore, Result, Status, wall_now
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +111,8 @@ class WorkerControl:
         self.last_command = 0
         self._last_beat: datetime | None = None
         self._step_ended: datetime | None = None
+        self._pending: list[Command] = []  # operator actions not applied yet (phase 5e)
+        self._applier: OperatorApplier | None = None
         handled = control.status()
         if handled is not None:  # a relaunch: commands before it were already handled
             self.last_command = handled.last_command
@@ -139,7 +142,9 @@ class WorkerControl:
     # ------------------------------------------------------------------ commands
 
     def apply(self, cmd: Command) -> None:
-        if cmd.kind == "stop":
+        if cmd.kind == "operator":
+            self._pending.append(cmd)
+        elif cmd.kind == "stop":
             self.stopping = True
         elif cmd.kind == "pause":
             self.state, self._one_step = "paused", False
@@ -159,6 +164,54 @@ class WorkerControl:
             self.write(self.state)
         return changed
 
+    # ------------------------------------------------------------------ operator actions
+
+    def bind_operator(self, applier: OperatorApplier) -> None:
+        """Called by the runner once its executor, meter and bus exist. Operator commands that a
+        crash or a stop left unapplied (handled but with no result, or applied but their event
+        lost with a day restored from its checkpoint) are queued again, oldest first."""
+        self._applier = applier
+        latest = {r.seq: r for r in self.control.results()}
+        queued = {c.seq for c in self._pending}
+        redo = []
+        for cmd in self.control.commands():
+            if cmd.kind != "operator" or cmd.seq > self.last_command or cmd.seq in queued:
+                continue
+            r = latest.get(cmd.seq)
+            if r is None or (
+                r.status == "applied" and r.event_id and not applier.has_event(r.event_id)
+            ):
+                redo.append(cmd)
+        self._pending = redo + self._pending
+
+    async def apply_operator(self, at: datetime) -> None:
+        """Apply the queued operator actions at replay clock ``at``; record each result."""
+        if self._applier is None:
+            return
+        while self._pending:
+            cmd = self._pending.pop(0)
+            try:
+                action = parse_action(cmd.action or {})
+            except ValidationError as exc:
+                res = Result(
+                    seq=cmd.seq,
+                    status="rejected",
+                    errors=[e["msg"] for e in exc.errors()],
+                    created_at=self._now(),
+                )
+            else:
+                done = await self._applier.apply(cmd.seq, action, at)
+                res = Result(
+                    seq=cmd.seq,
+                    status=done.status,
+                    errors=list(done.errors),
+                    event_id=done.event_id,
+                    clock=at,
+                    details=done.details,
+                    created_at=self._now(),
+                )
+            self.control.add_result(res)
+
     # ------------------------------------------------------------------ the hook
 
     def _pace(self) -> float:
@@ -170,6 +223,7 @@ class WorkerControl:
 
     async def before_step(self, prev: datetime, now: datetime) -> bool:
         self.poll()
+        await self.apply_operator(prev)
         while not self.stopping:
             if self._one_step:
                 break  # a single step runs at once, without pacing
@@ -177,6 +231,7 @@ class WorkerControl:
                 self._beat()
                 await self._sleep(self._poll)
                 self.poll()
+                await self.apply_operator(prev)  # while paused, at the clock reached
                 continue
             wait = self._pace()
             if wait <= 0:
