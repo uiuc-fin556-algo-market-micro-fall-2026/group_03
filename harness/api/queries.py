@@ -48,7 +48,7 @@ def meta(r: ReadAt) -> Meta:
     return Meta(**r.meta())
 
 
-def _scenario(r: ReadAt) -> Scenario:
+def scenario_at(r: ReadAt) -> Scenario:
     found = r.store.objects.as_of(r.as_of).get(r.info.scenario_id)
     if not isinstance(found, Scenario):
         raise ApiError(404, f"scenario {r.info.scenario_id!r} did not exist at {r.as_of}")
@@ -83,7 +83,7 @@ def discovery_counts(targets: Sequence[ImpactTarget]) -> DiscoveryCounts | None:
 
 def scenario_detail(r: ReadAt) -> ScenarioDetail:
     view = r.store.objects.as_of(r.as_of)
-    scenario = _scenario(r)
+    scenario = scenario_at(r)
     targets = view.query(ImpactTarget)
     return ScenarioDetail(
         meta=meta(r),

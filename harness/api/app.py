@@ -11,15 +11,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from harness.api import evidence, queries
+from harness.api import activity, evidence, queries
 from harness.api.models import (
+    ActivityOut,
+    ChangelogOut,
     ClaimDetail,
     ClaimList,
+    EscalationList,
     ForecastList,
     LineageOut,
     MatrixOut,
@@ -149,5 +152,37 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
         """Claims, market evidence, reviews and gates, directives and calls behind an estimate."""
         info = holding(estimate_id, run)
         return evidence.lineage(read_at(registry, info, as_of), data_for(info), estimate_id)
+
+    @app.get("/scenarios/{scenario_id}/changelog", response_model=ChangelogOut, **NO_NONE)
+    def get_changelog(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        from_: Annotated[str | None, Query(alias="from")] = None,
+        to: str | None = None,
+        include_minor: bool = False,
+    ) -> ChangelogOut:
+        """Material forecast changes (``include_minor`` for all) in ``(from, to]``, up to as_of."""
+        r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
+        return activity.changelog(r, from_=from_, to=to, include_minor=include_minor)
+
+    @app.get("/scenarios/{scenario_id}/activity", response_model=ActivityOut, **NO_NONE)
+    def get_activity(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        from_: Annotated[str | None, Query(alias="from")] = None,
+        limit: Annotated[int | None, Query(ge=1)] = None,
+    ) -> ActivityOut:
+        """Events, routing, directives (with reasons), reviews and call summaries, and budget."""
+        r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
+        return activity.activity(r, from_=from_, limit=limit)
+
+    @app.get("/escalations", response_model=EscalationList, **NO_NONE)
+    def get_escalations(
+        as_of: str | None = None, scenario: str | None = None, run: str | None = None
+    ) -> EscalationList:
+        """The human review queue across runs (or one scenario or run)."""
+        return activity.escalations(registry, as_of=as_of, scenario=scenario, run=run)
 
     return app

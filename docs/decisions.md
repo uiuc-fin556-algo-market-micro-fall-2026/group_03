@@ -1391,3 +1391,21 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     of 8+ characters are absent from every GET route's response; sentinels the fixture LLM puts in every reply's
     free text and backend details are absent; so is every line of the role prompt files.
 - **Reason:** the screens need point-in-time reads of one run, with nothing from after the scrubber's time.
+
+### 2026-11-18 — API: activity, changelog windows, escalations
+- **Phase:** 5a
+- **Decision** (`harness/api/activity.py`):
+  - **Activity is grouped by replay-clock step, not by event** (ASSUMPTION). Every call made while handling an
+    event runs at that event's time, but two events at one step share that time, and call rows carry no event
+    id. So each step lists its events (routing, directives with the orchestrator's `reason`, the verifier
+    reviews of that event with every gate's status) and the tool and LLM call summaries made at that time.
+    Optional `from` (exclusive) and `limit` (the latest n steps).
+  - **Budget:** the scenario's caps, the LLM calls and tokens used up to `as_of`, the simulated days closed by
+    then (`replay_days`), and "today" (the UTC date of `as_of`).
+  - **Changelog:** material entries by default (`include_minor=true` for all), in `(from, to]`, with `to`
+    limited to `as_of`. `from` after `to` is 422. Compare = two `as_of` reads plus this window; no new math.
+    The stored `old`/`new` numbers are retyped so a null version carries no number keys.
+  - **Escalations:** `/escalations` is the queue across every run (filter `scenario=` / `run=`). Each run's rows
+    are cut at `as_of` limited to that run's clock.
+- **Reason:** the AI-reasoning timeline needs events, then directives, then calls, without inventing a link
+  from a call to an event that the store doesn't record.

@@ -290,4 +290,140 @@ class LineageOut(Out):
     forecasts: list[str]  # "fct_<id>@v<n>" versions using it at as_of
 
 
+# ------------------------------------------------------------------ changelog, activity
+
+
+class ForecastNumbers(Out):
+    """A forecast version's status and numbers inside a changelog entry (numbers only if any)."""
+
+    version: int
+    status: str
+    method: str | None = None
+    mean: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    ci_level: float | None = None
+
+
+class ChangeOut(Out):
+    target_id: str
+    forecast_id: str
+    from_version: int | None = None
+    to_version: int
+    kind: Literal["initial", "material", "minor"]
+    reasons: list[str]
+    old: ForecastNumbers | None = None
+    new: ForecastNumbers
+
+
+class ChangelogEntry(Out):
+    """What changed after one event and why. ``what_changed`` is code; ``why`` says who wrote it."""
+
+    id: str
+    event_id: str
+    created_at: datetime
+    trigger: dict[str, Any]
+    material: bool
+    changes: list[ChangeOut]
+    unchanged: list[str]
+    what_changed: str
+    why: str
+    written_by: str
+    links: dict[str, list[str]]
+
+
+class ChangelogOut(Out):
+    meta: Meta
+    window_from: datetime | None = None  # exclusive
+    window_to: datetime  # inclusive; never after as_of
+    include_minor: bool
+    entries: list[ChangelogEntry]
+
+
+class RouteOut(Out):
+    status: str
+    tags: list[str]
+    merged_into: str | None = None
+    reason: str | None = None
+
+
+class ReviewOut(Out):
+    """One verifier review, summarised: every gate's status, the outcome and its reasons."""
+
+    verification_id: str
+    version: int
+    subject_id: str
+    subject_version: int
+    target_id: str
+    outcome: str
+    reasons: list[str]
+    gates: dict[str, str]  # gate -> pass / fail / flag / skipped
+    llm_calls: int
+
+
+class EventActivity(Out):
+    event: Event
+    routes: list[RouteOut]  # an event can be routed more than once (a resume re-polls a step)
+    directives: list[DirectiveOut]  # the directive reason is the orchestrator's own words
+    reviews: list[ReviewOut]
+
+
+class StepActivity(Out):
+    """Everything that happened at one replay-clock time: events and the calls they caused."""
+
+    at: datetime
+    events: list[EventActivity]
+    tool_calls: list[ToolCallOut]
+    llm_calls: list[LLMCallOut]
+    tokens_in: int
+    tokens_out: int
+
+
+class DayBudget(Out):
+    day: str
+    clock_time: datetime
+    events_seen: int
+    events_handled: int
+    llm_calls: int
+    tokens: int
+    degraded_at: datetime | None = None
+
+
+class BudgetOut(Out):
+    per_event_tokens: int
+    per_day_tokens: int
+    max_llm_calls_per_event: int
+    max_llm_calls_per_day: int
+    max_llm_calls_per_run: int
+    max_tokens_per_run: int
+    used_llm_calls: int  # at as_of
+    used_tokens: int
+    days: list[DayBudget]  # simulated days closed by as_of
+    today: str  # the UTC date of as_of
+    today_llm_calls: int
+    today_tokens: int
+
+
+class ActivityOut(Out):
+    meta: Meta
+    budget: BudgetOut
+    steps: list[StepActivity]  # oldest first, within the requested window
+
+
+class EscalationOut(Out):
+    id: str
+    run_id: str
+    scenario_id: str
+    event_id: str
+    reason: str
+    links: list[str]
+    status: str
+    created_at: datetime
+
+
+class EscalationList(Out):
+    as_of: datetime | None = None  # the time asked for; each run's own clock limits it
+    escalations: list[EscalationOut]
+
+
 Json = dict[str, Any]
