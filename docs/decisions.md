@@ -1655,3 +1655,37 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   divided by the number of targets, or a false-discovery rate), or a null-control line stated as
   a rate; (2) whether to chase the remaining under-coverage of beta (the mid/last hypothesis
   first); (3) item 3's options A–D.
+
+### 2026-11-18 — Session 4g methods (written before any run)
+- **Phase:** 4g, approved by the user (plan Q1–Q4 as proposed).
+- **Holm–Bonferroni within each driver:** at each attribution (one driver, one move) the family
+  is the dependent targets with a computable p (insufficient-data targets left out; 8 on
+  `midterms_v1`). A target's p is the intersection–union p `max(p_residual, p_placebo)` (both
+  conditions are needed, so rejecting both at level t is rejecting the max at t). Holm: sort
+  ascending, reject `p_(i) <= alpha / (m - i + 1)` until the first failure; adjusted p stored.
+  `passed` = move past threshold and Holm-rejected. A target that clears both raw conditions but
+  not Holm fails the new condition `multiple_testing`. New `MarketEvidence` fields `holm_p`,
+  `family_size`, `family_rank` (defaults; `schema_version` unchanged).
+- **Shifts:** `analysis.placebo_windows` 200 -> 1000 (code default and scenarios), so p can reach
+  `1/1001 ~ 0.001 < alpha/8 = 0.00625`. With all history (~700–750 eligible shifts) the test uses
+  every eligible shift (the exact permutation set). Known limit: a history with fewer than
+  `m/alpha - 1` (159 for m = 8) eligible shifts cannot pass at rank 1.
+- **Null control as a rate (deviation from design §15's "every", like the recovery rule):** pass
+  if at most 5% of null-target cells end with accepted evidence. Reason: with a per-cell test at
+  level alpha, "every" over 180 cells fails a correct system unless the test is made far more
+  conservative than its level. Also reported: effect targets' zero cells and every stored version.
+- **Mid vs last (beta coverage):** diagnostic `harness/eval/dp_check.py` on seeds 0–19 (seen),
+  data only: per driver `dp_mid - dp_last` (sd, max, share of bars that differ), implied
+  attenuation `1 - var(diff)/var(dp)`; per effect cell `|beta_mid - beta_last| / se`. **Confirmed
+  mismatch only if an attenuation exceeds 1% for some driver or the median `|dbeta|/se` exceeds
+  0.1**; then stop and ask before any fix. Prior from code: venue A's bid/ask are `last +-
+  spread/2` rounded to 4 decimals, so the mid equals the last up to ~5e-5 except at the 0/1
+  clips; the generator's bar dp uses the same alignment as `align_driver_to_bars`.
+- **Gap coverage over all cells:** besides the posterior gap of passed cells (selected), every
+  effect cell's raw beta/se is combined with the neutral prior whether it passed or not (the
+  unselected, counterfactual gap); both coverages reported by target. The difference measures the
+  selection effect (winner's curse).
+- **Combined interval:** no change; documented as conservative when research is noisy and true
+  effects are small (independent yes/no errors; "Session 4f item 3"). `montecarlo.py` and
+  `band.py` untouched.
+- **Evaluation:** once, on fresh seeds 40–59.
