@@ -33,6 +33,7 @@ from harness.runtime.replay import (  # noqa: E402
 )
 
 SCENARIO = ROOT / "tests" / "fixtures" / "scenarios" / "mini_api.yaml"
+LOCAL = "http://localhost:8000"  # the API answers only for localhost:8000 / 127.0.0.1:8000
 SCENARIO_ID = "scn_mini_api"
 RUN_ID = "api_test"
 START = datetime(2026, 11, 3, 6, tzinfo=UTC)

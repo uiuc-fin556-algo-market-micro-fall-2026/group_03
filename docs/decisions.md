@@ -1457,3 +1457,53 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   them. A test checks they agree with `scripts/run_static.py`.
 - **Reason:** found while building the worker. A run's settings must still be known for capped runs, without
   ever guessing: any other change to the file still gives 409.
+
+### 2026-11-18 — Replay control
+- **Phase:** 5b
+- **Decision** (`harness/runtime/replay.py` `StepControl`, `harness/runtime/worker.py`, `harness/store/control.py`,
+  `harness/api/control.py`), approved (5b Q1–Q4):
+  - **Hook:** `ReplayRunner(control=...)` calls `before_step(prev, now)` before each clock step (it may wait, or
+    return False to stop) and `after_step(now)` after it. A control never writes to the run store. Tests: a
+    paused, stepped and resumed run ends with the same store digest as a straight run; so does a run whose
+    worker died and was relaunched.
+  - **Command table:** `runs/<id>/control.sqlite`, append-only `commands` (pause / resume / step / stop) and
+    `status` (latest row wins), kept apart from `store.sqlite`. Wall-clock times (control plane).
+  - **Worker:** its own process. `scripts/replay_worker.py` is started detached (`start_new_session`) by
+    `SubprocessLauncher`, so an API restart or a page reload doesn't stop it. Pause holds the next step (an
+    event already being handled finishes first). `step` runs exactly one clock step, then pauses. `speed` is
+    simulated hours per wall-clock second (default 1; `0` = as fast as possible).
+  - **Liveness** is a process check (`worker.pid`, `/proc`, zombies count as dead), not a heartbeat: during a
+    real step the worker may make LLM calls for minutes without writing. The API writes "starting" before it
+    launches, so the worker's own rows always come later. A dead worker that never finished shows as `lost`.
+  - **Stop is final** (Q4). `resume` on a lost worker relaunches it over the existing store, which resumes from
+    the last *daily* checkpoint: up to a simulated day is redone and its LLM calls are spent again. Before the
+    first checkpoint a lost run can't be resumed (409). Both caveats are in every run status (`notes`).
+  - **`POST /runs`** (Q2, Q3): `scenario` is a plain file name in the scenario folder (pattern, no separators
+    or leading dot, and the resolved path must stay inside the folder). `run_id` must match
+    `[A-Za-z0-9_-]{1,64}`. **Both `max_llm_calls` and `max_tokens` are required**; `orchestrator` defaults to
+    `rule`. It refuses (409) while `ANTHROPIC_API_KEY` is set in the API's environment; the worker refuses too.
+    Invalid moves are 409 and list the allowed ones; bad bodies are 422 and create nothing.
+- **Reason:** phase-5.md §5b. The run must survive the UI, and steering it must not change what it computes.
+
+### 2026-11-18 — API: threat model
+- **Phase:** 5b
+- **Decision** (`harness/api/security.py`), from the user's 5b review. **Assets:** the replay runs (which spend
+  LLM calls on the user's subscription) and the run data. **Setting:** no authentication, one person per
+  container. Uvicorn binds 0.0.0.0 inside the container; the container publishes port 8000 on the host's
+  127.0.0.1 only, so other machines can't reach it. **Threat:** another web page open in the same browser
+  making requests to `localhost:8000`: forms, `fetch`, or DNS rebinding (an attacker's host name re-pointed at
+  127.0.0.1). **Defences**, checked for every request before any route:
+  1. **Host allowlist** (`localhost:<port>`, `127.0.0.1:<port>`; 400 otherwise). A rebinding page sends its own
+     host name, so it's refused even though it reached 127.0.0.1.
+  2. **Foreign `Origin` refused** (403), including `null`. Browsers send `Origin` on cross-origin requests and
+     on every POST/DELETE.
+  3. **`Sec-Fetch-Site: cross-site` refused** (403), where the browser sends it.
+  4. **POST/DELETE need `Content-Type: application/json`** (415). A form or a "simple" cross-site request can't
+     set it without a CORS preflight.
+  5. **No CORS middleware**, so no preflight ever succeeds and no response carries
+     `Access-Control-Allow-Origin`.
+
+  Tests cover each, plus a cross-site form POST that never reaches the launcher.
+- **Out of scope:** processes inside the container, and other local users of the host (one person per
+  container); TLS (loopback only).
+- **Reason:** a local, unauthenticated API that can start paid work must not be drivable from a web page.

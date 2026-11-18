@@ -21,7 +21,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from api_run import ROOT, SCENARIO, SCENARIO_ID, START, llm  # noqa: E402
+from api_run import LOCAL, ROOT, SCENARIO, SCENARIO_ID, START, llm  # noqa: E402
 
 from harness.core.scenario_config import (  # noqa: E402
     ScenarioConfig,
@@ -236,7 +236,7 @@ def test_the_api_serves_the_matrix_of_a_capped_run(straight: Path) -> None:
     from harness.api.app import create_app
 
     app = create_app(straight.parent, lambda p: FileStoreAdapter(ROOT / p))
-    with TestClient(app) as client:
+    with TestClient(app, base_url=LOCAL) as client:
         r = client.get(f"/scenarios/{SCENARIO_ID}/matrix")
         assert r.status_code == 200, r.text
     app.state.registry.close()

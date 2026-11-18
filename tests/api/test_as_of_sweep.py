@@ -45,8 +45,8 @@ def timestamps(value: Any, key: str = "") -> Iterator[tuple[str, str]]:
 def test_no_timestamp_after_as_of(client: TestClient, store: RunStore, at: datetime) -> None:
     checked = 0
     for url in urls(client.app, store):  # type: ignore[arg-type]
-        if url == "/scenarios":
-            continue
+        if url == "/scenarios" or url.startswith("/runs"):
+            continue  # the run catalogue and the control plane (wall-clock times, no as_of)
         r = client.get(url, params={"as_of": at.isoformat()})
         if r.status_code == 404:
             continue  # the object did not exist yet at that time

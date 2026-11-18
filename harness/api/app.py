@@ -9,7 +9,8 @@ endpoints check that the dataset is the one the run recorded.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -17,6 +18,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 from harness.api import activity, drivers, evidence, graph, queries
+from harness.api.control import Controller, Launcher, SubprocessLauncher, add_control_routes
 from harness.api.models import (
     ActivityOut,
     ChangelogOut,
@@ -34,6 +36,7 @@ from harness.api.models import (
     SourceOut,
 )
 from harness.api.runs import ApiError, RunInfo, RunRegistry, read_at, scenario_config
+from harness.api.security import RequestGuard, allowed_hosts
 from harness.core.models import Claim
 from harness.data.interfaces import DataSource
 
@@ -43,11 +46,30 @@ OpenData = Callable[[Path], DataSource]
 NO_NONE: dict[str, Any] = {"response_model_exclude_none": True}
 
 
-def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
+def create_app(
+    runs_root: Path,
+    open_data: OpenData | None = None,
+    *,
+    launcher: Launcher | None = None,
+    scenario_roots: Iterable[Path] = (Path("scenarios"),),
+    hosts: Iterable[str] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> FastAPI:
+    """The API over ``runs_root``. ``hosts``: the ``host:port`` values requests may name
+    (default localhost and 127.0.0.1 on port 8000); see :mod:`harness.api.security`."""
     registry = RunRegistry(runs_root)
-    app = FastAPI(title="Research harness API", version="0.5a", docs_url="/docs")
+    app = FastAPI(title="Research harness API", version="0.5b", docs_url="/docs")
     app.state.registry = registry
     app.state.open_data = open_data
+    app.middleware("http")(RequestGuard(hosts if hosts is not None else allowed_hosts()))
+    controller = Controller(
+        runs_root,
+        launcher if launcher is not None else SubprocessLauncher(),
+        scenario_roots,
+        env if env is not None else os.environ,
+    )
+    app.state.controller = controller
+    add_control_routes(app, controller)
     datasets: dict[str, DataSource | None] = {}
 
     def data_for(info: RunInfo) -> DataSource | None:

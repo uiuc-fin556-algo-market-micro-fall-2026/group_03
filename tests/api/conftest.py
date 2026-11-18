@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from api_run import ROOT, SCENARIO_ID, api_replay
+from api_run import LOCAL, ROOT, SCENARIO_ID, api_replay
 from fastapi.testclient import TestClient
 
 from harness.api.app import create_app
@@ -66,7 +66,7 @@ def open_data(dataset: Path) -> DataSource:
 @pytest.fixture(scope="session")
 def client(runs_root: Path) -> Iterator[TestClient]:
     app = create_app(runs_root, open_data)
-    with TestClient(app) as c:
+    with TestClient(app, base_url=LOCAL) as c:
         yield c
     app.state.registry.close()
 

@@ -17,6 +17,7 @@ from pathlib import Path
 import uvicorn
 
 from harness.api.app import create_app
+from harness.api.security import allowed_hosts
 from harness.data.filestore import FileStoreAdapter
 from harness.data.interfaces import DataSource
 
@@ -31,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args(argv)
-    app = create_app(args.runs_dir, open_data)
+    app = create_app(args.runs_dir, open_data, hosts=allowed_hosts(args.port))
     print(f"API on port {args.port}: http://localhost:{args.port}/docs (runs: {args.runs_dir})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

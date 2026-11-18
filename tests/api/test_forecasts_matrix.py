@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from api_run import SCENARIO_ID
+from api_run import LOCAL, SCENARIO_ID
 from fastapi.testclient import TestClient
 
 from harness.api.app import create_app
@@ -120,7 +120,7 @@ def test_without_the_unchanged_scenario_file_the_matrix_is_409(
     manifest["scenario_path"] = str(tmp_path / "gone.yaml")
     (run / "run_manifest.json").write_text(json.dumps(manifest))
     app = create_app(tmp_path / "runs")
-    with TestClient(app) as c:
+    with TestClient(app, base_url=LOCAL) as c:
         assert c.get(f"{BASE}/forecasts").status_code == 200
         r = c.get(f"{BASE}/matrix")
         assert r.status_code == 409 and "scenario file" in r.json()["detail"]

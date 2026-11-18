@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_run import SCENARIO_ID, START
+from api_run import LOCAL, SCENARIO_ID, START
 from conftest import open_data
 from fastapi.testclient import TestClient
 
@@ -185,7 +185,7 @@ def rejected_client(
             )
         )
     app = create_app(run.parent, open_data)
-    with TestClient(app) as c:
+    with TestClient(app, base_url=LOCAL) as c:
         yield c
     app.state.registry.close()
 
