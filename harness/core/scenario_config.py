@@ -6,6 +6,9 @@ File layout (unknown keys are rejected)::
     question: ...              # one sentence
     dataset: data/...          # dataset directory, as written (relative to the working directory)
     drivers: [CONTRACT_ID, ...]  # driver contract ids in the dataset, at least one
+    driver_labels:             # optional (phase 5e): words for each outcome of a contract,
+      CONTRACT_ID: {yes_label: ..., no_label: ...}  # used as the outcome labels; without them
+        # the dataset's outcome label and "not: <it>" (plain yes/no keys would be YAML booleans)
     targets: [TICKER, ...]     # may be empty: target discovery
     trigger_rules: {...}       # optional, TriggerRules fields; durations as ISO 8601 ("PT1H")
     budget: {...}              # optional, Budget fields
@@ -170,6 +173,15 @@ class VerifySettings(BaseModel):
     same_gate_failures: int = Field(default=3, ge=2)  # in a row -> escalate (design §10)
 
 
+class DriverLabels(BaseModel):
+    """Optional words for the two outcomes of one driver contract (phase 5e)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    yes_label: NonBlankStr
+    no_label: NonBlankStr
+
+
 class _ScenarioFile(BaseModel):
     """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
 
@@ -179,6 +191,7 @@ class _ScenarioFile(BaseModel):
     question: NonBlankStr
     dataset: NonBlankStr
     drivers: list[Token] = Field(min_length=1)
+    driver_labels: dict[str, DriverLabels] = Field(default_factory=dict)
     targets: list[Token] = Field(default_factory=list)
     trigger_rules: TriggerRules = Field(default_factory=TriggerRules)
     budget: Budget = Field(default_factory=Budget)
@@ -191,6 +204,9 @@ class _ScenarioFile(BaseModel):
     def _no_duplicates(self) -> Self:
         _unique("drivers", self.drivers)
         _unique("targets", self.targets)
+        unknown = sorted(set(self.driver_labels) - set(self.drivers))
+        if unknown:
+            raise ValueError(f"driver_labels for contracts that are not drivers: {unknown}")
         return self
 
 
@@ -207,6 +223,7 @@ class ScenarioConfig:
     config_hash: str  # sha256 hex of the file bytes, for the runs table
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
     verify: VerifySettings = field(default_factory=VerifySettings)
+    driver_labels: dict[str, DriverLabels] = field(default_factory=dict)  # phase 5e, optional
 
 
 def driver_market_id(contract_id: str) -> str:
@@ -305,6 +322,7 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         research=spec.research,
         analysis=spec.analysis,
         verify=spec.verify,
+        driver_labels=dict(spec.driver_labels),
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )

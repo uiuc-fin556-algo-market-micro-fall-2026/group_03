@@ -103,6 +103,15 @@ test("detail rows: each pick's cell or its null status, and its share", () => {
   assert.equal(rows[1].index, 0);
 });
 
+test("the scenario's own outcome words, when it gives them", () => {
+  assert.deepEqual(w.outcomeWords({ label: "House flips", no_label: "House holds" }), { yes: "House flips", no: "House holds" });
+  assert.equal(w.outcomeWords({ label: "Democrats win House", no_label: "not: Democrats win House" }), null);
+  assert.equal(w.outcomeWords({}), null);
+  const rows = w.pickRows({ picks: [{ contract_id: "H", picked: "no", cell_status: "no_detectable_effect" }] },
+    [{ contract_id: "H", title: "t", label: "House flips", no_label: "House holds" }]);
+  assert.equal(rows[0].picked, "House holds");
+});
+
 test("unpicked drivers are the ones at market odds", () => {
   const ds = [{ contract_id: "A", picked: "yes" }, { contract_id: "B" }, { contract_id: "C", resolved: "no" }];
   assert.deepEqual(w.unpicked(ds).map((d) => d.contract_id), ["B"]);

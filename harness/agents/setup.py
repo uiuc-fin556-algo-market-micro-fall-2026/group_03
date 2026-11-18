@@ -120,11 +120,12 @@ def set_up(
                 resolution=resolution,
             )
         )
+        words = cfg.driver_labels.get(cid)  # phase 5e: the scenario's own words, if any
         outcomes.append(
             Outcome(
                 id=outcome_id(cid, True),
                 created_at=as_of,
-                label=chosen.outcome_label,
+                label=words.yes_label if words else chosen.outcome_label,
                 components={cid: True},
             )
         )
@@ -132,7 +133,7 @@ def set_up(
             Outcome(
                 id=outcome_id(cid, False),
                 created_at=as_of,
-                label=f"not: {chosen.outcome_label}",
+                label=words.no_label if words else f"not: {chosen.outcome_label}",
                 components={cid: False},
             )
         )

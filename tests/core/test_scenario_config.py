@@ -324,3 +324,21 @@ def test_the_committed_midterms_scenarios_turn_verification_on() -> None:
         cfg = load_scenario(path, created_at=T0)
         assert cfg.verify.enabled, path
         assert cfg.research.role_token_shares.verifier == 0.10
+
+
+def test_driver_labels_must_name_drivers_and_both_outcomes(tmp_path: Path) -> None:
+    base = "id: scn_x\nquestion: q?\ndataset: data/x\ndrivers: [A, B]\n"
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    ok = load_scenario(
+        write(tmp_path, base + "driver_labels:\n  A: {yes_label: A wins, no_label: A loses}\n"),
+        created_at=at,
+    )
+    assert ok.driver_labels["A"].yes_label == "A wins" and "B" not in ok.driver_labels
+    assert load_scenario(write(tmp_path, base), created_at=at).driver_labels == {}
+    for bad in (
+        "driver_labels:\n  C: {yes_label: c, no_label: d}\n",  # not a driver
+        "driver_labels:\n  A: {yes_label: a}\n",  # both outcomes
+        "driver_labels:\n  A: {yes_label: a, no_label: ''}\n",
+    ):
+        with pytest.raises(ScenarioConfigError):
+            load_scenario(write(tmp_path, base + bad), created_at=at)

@@ -91,3 +91,16 @@ def test_scenario_block_announces_discovery(tmp_path: Path, run_store: RunStore)
     cfg = mini_scenario(tmp_path, targets=[])
     block = scenario_block(cfg, set_up(cfg, data=DATA, store=run_store.objects, as_of=AS_OF))
     assert "lists no targets" in block
+
+
+def test_the_scenarios_own_outcome_words(tmp_path: Path, run_store: RunStore) -> None:
+    """Phase 5e: optional driver_labels become the outcome labels; others keep the old wording."""
+    cfg = mini_scenario(
+        tmp_path,
+        research="driver_labels:\n  HOUSE_D: {yes_label: House flips, no_label: House holds}\n",
+    )
+    s = set_up(cfg, data=DATA, store=run_store.objects, as_of=AS_OF)
+    labels = {o.id: o.label for o in s.outcomes}
+    assert labels["out_HOUSE_D_yes"] == "House flips"
+    assert labels["out_HOUSE_D_no"] == "House holds"
+    assert labels["out_SENATE_D_no"] == f"not: {labels['out_SENATE_D_yes']}"

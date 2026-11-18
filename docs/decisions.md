@@ -2133,3 +2133,18 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   Host/Origin/JSON guards.
 - **Reason:** phase-5.md §5d (session 5e, plan approved: the flag holds estimates out until re-reviewed; flags can be
   withdrawn).
+
+### 2026-11-18 — Scenario file: optional outcome words (`driver_labels`, 5e)
+- **Phase:** 5e
+- **Decision** (`harness/core/scenario_config.py`, `harness/agents/setup.py`): a scenario file may give, per driver
+  contract, `driver_labels: {CONTRACT: {yes_label: ..., no_label: ...}}`.
+  - Setup writes them as the two outcomes' labels, so the matrix rows and every view that shows an outcome use
+    them. Pick the winners shows them on each contract's card and in a target's pick rows.
+  - Without them, the wording is as before: the dataset's outcome label, and `not: <label>`.
+  - **Key names:** `yes_label` / `no_label`, because YAML reads bare `yes` / `no` as booleans.
+  - Labels for a contract that is not a driver are refused.
+  - Domain words stay in the scenario files (`mini_api.yaml` and `midterms_2026_synthetic.yaml` now have them).
+- **Consequence:** editing a scenario file changes its config hash, so runs made from the old file answer 409
+  `old_run` on the screens that need the file. The demo run `runs/demo/api_test` was rebuilt (same scripted replay,
+  no LLM).
+- **Reason:** session 5e request ("R wins House" instead of "not: Democrats win House").

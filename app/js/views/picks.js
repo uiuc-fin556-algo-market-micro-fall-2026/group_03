@@ -15,6 +15,7 @@ import {
   choice,
   dropConflicts,
   horizonText,
+  outcomeWords,
   parsePicks,
   pickRows,
   restsOnText,
@@ -97,6 +98,7 @@ export async function render(root, ctx) {
           c.locked ? h("span", { class: "pill good" }, c.note)
             : d.p === undefined ? h("span", { class: "null-text" }, "no quote yet")
               : [h("span", { class: "muted" }, "Market odds "), h("b", { class: "num" }, prob(d.p))]),
+        outcomeWords(d) ? h("div", { class: "small ink2" }, `Yes: ${outcomeWords(d).yes} · No: ${outcomeWords(d).no}`) : null,
         h("div", { class: "seg", role: "radiogroup", "aria-label": `${title}: your pick` },
           OPTIONS.map(([value, label]) => h("button", {
             type: "button", role: "radio", class: ["seg-btn", value === MARKET ? "market" : value],

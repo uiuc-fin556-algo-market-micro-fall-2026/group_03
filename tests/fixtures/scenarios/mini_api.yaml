@@ -5,6 +5,10 @@ id: scn_mini_api
 question: How would the three synthetic driver outcomes affect these companies?
 dataset: tests/fixtures/mini_dataset
 drivers: [HOUSE_D, SENATE_D, GOV_XX]
+driver_labels:  # phase 5e: the outcome words the matrix and Pick the winners show
+  HOUSE_D: {yes_label: D wins House, no_label: R wins House}
+  SENATE_D: {yes_label: D wins Senate, no_label: R wins Senate}
+  GOV_XX: {yes_label: D wins XX governor, no_label: R wins XX governor}
 targets: [SYN_ENRG, SYN_XXUT, SYN_NUL1, SYN_WEAK]
 budget:
   max_llm_calls_per_run: 100

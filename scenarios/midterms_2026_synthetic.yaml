@@ -13,6 +13,14 @@ drivers:
   - SENATE_D  # Democrats win the Senate in 2026
   - GOV_XX    # Democrat wins the 2026 XX governor race
 
+# Optional words for each outcome (used by the matrix and Pick the winners). Without them the
+# dataset's label and "not: <label>" are used. Keys are yes_label / no_label (plain yes / no would
+# be read by YAML as booleans).
+driver_labels:
+  HOUSE_D: {yes_label: D wins House, no_label: R holds House}
+  SENATE_D: {yes_label: D wins Senate, no_label: R holds Senate}
+  GOV_XX: {yes_label: D wins XX governor, no_label: R wins XX governor}
+
 # Target tickers in the dataset. Each one becomes one ImpactTarget (tgt_<ticker>).
 targets:
   - SYN_ENRG  # Synthetic Petroleum Corp

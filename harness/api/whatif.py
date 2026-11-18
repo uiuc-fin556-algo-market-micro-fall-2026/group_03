@@ -194,6 +194,7 @@ def what_if(r: ReadAt, data: DataSource | None, raw_picks: str | None) -> WhatIf
             contract_id=d.contract_id,
             title=titles.get(d.contract_id, d.contract_id),
             label=labels.get(d.contract_id),
+            no_label=outcomes.get(d.no_outcome_id),
             yes_outcome_id=d.yes_outcome_id,
             no_outcome_id=d.no_outcome_id,
             p=markets_p.get(d.contract_id),

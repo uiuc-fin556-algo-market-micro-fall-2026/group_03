@@ -100,17 +100,27 @@ export function changeView(t) {
   return { text: NO_EFFECT, kind: "null" };
 }
 
+/** The scenario's own words for a driver's outcomes, or null when it gave none (the no label
+ * is then the default "not: …"). */
+export function outcomeWords(driver) {
+  const yes = driver && driver.label;
+  const no = driver && driver.no_label;
+  if (!yes || !no || /^not: /.test(no)) return null;
+  return { yes, no };
+}
+
 /** The detail rows for one target: each pick with its cell and its share of the change. */
 export function pickRows(t, drivers) {
   const byId = Object.fromEntries((drivers || []).map((d, i) => [d.contract_id, { ...d, index: i }]));
   return ((t && t.picks) || []).map((e) => {
     const d = byId[e.contract_id] || { title: e.contract_id, index: 0 };
     const est = e.cell_status === "estimated" && isNum(e.cell_mean);
+    const words = outcomeWords(d);
     return {
       contractId: e.contract_id,
       title: d.label || d.title,
       index: d.index,
-      picked: e.picked === "yes" ? "Yes" : "No",
+      picked: words ? words[e.picked] : e.picked === "yes" ? "Yes" : "No",
       cell: est ? effect(e.cell_mean) : statusText(e.cell_status),
       cellNull: !est,
       shift: isNum(e.shift) ? effect(e.shift) : "",
