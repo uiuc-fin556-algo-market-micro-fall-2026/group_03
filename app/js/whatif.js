@@ -1,7 +1,7 @@
 // "Pick the winners" (session 5d): the screen's logic. Pure functions, no DOM, no math beyond
 // formatting: every number comes from GET /scenarios/{id}/what-if (computed by the forecaster).
 // A pick is "yes" or "no" per contract; no entry means "at market odds".
-import { effect, statusText, NO_EFFECT } from "./format.js";
+import { effect, resolvedLabel, statusText, NO_EFFECT } from "./format.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export const MARKET = "market";
@@ -54,12 +54,7 @@ export function dropConflicts(picks, drivers) {
   return { picks: out, dropped };
 }
 
-/** "Resolved: Yes" for a published result, else "". */
-export function resolvedLabel(resolution) {
-  if (resolution === "yes") return "Resolved: Yes";
-  if (resolution === "no") return "Resolved: No";
-  return "";
-}
+export { resolvedLabel };
 
 /** What a driver's three-way control shows: the selected value and whether it is locked. */
 export function choice(driver) {

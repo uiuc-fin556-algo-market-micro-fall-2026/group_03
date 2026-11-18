@@ -1,7 +1,7 @@
 // Overview (phase 5c, mockup v2-overview): driver cards, belief curves per target, odds so far.
 import { effectDomain } from "../charts.js";
 import { add, h } from "../dom.js";
-import { effect, interval, points, probDigits, prob, statusText, targetLabel } from "../format.js";
+import { effect, interval, points, probDigits, prob, resolvedLabel, statusText, targetLabel } from "../format.js";
 import { axisLabels } from "../scrubber.js";
 import { beliefSvg, curveAxis, driverClass, oddsSvg, sparkSvg } from "../svg.js";
 
@@ -29,14 +29,15 @@ export function driverCard(d, i) {
     h("div", { class: "driver-top" },
       h("div", { class: "driver-title" }, h("span", { class: "swatch" }), d.outcome_label || d.driver.title),
       h("span", { class: "driver-id" }, d.driver.contract_id)),
-    h("div", { class: "big-prob", "aria-label": `probability ${prob(d.probability_of_record)}` },
-      d.probability_of_record === null || d.probability_of_record === undefined
-        ? h("span", { class: "null-text" }, "no quote yet")
-        : [probDigits(d.probability_of_record), h("small", {}, "%")]),
+    rec.resolution
+      ? h("div", { class: "big-prob resolved" }, resolvedLabel(rec.resolution))
+      : h("div", { class: "big-prob", "aria-label": `probability ${prob(d.probability_of_record)}` },
+        d.probability_of_record === null || d.probability_of_record === undefined
+          ? h("span", { class: "null-text" }, "no quote yet")
+          : [probDigits(d.probability_of_record), h("small", {}, "%")]),
     h("div", { class: "venues" },
       d.venues.map((v) => h("span", {}, `${v.venue} `, v.p === undefined ? h("span", { class: "muted" }, "not open") : prob(v.p))),
-      ch ? h("span", { class: ["change", `dir-${ch.dir}`] }, ch.arrow, ` ${ch.text} 7d`) : h("span", { class: "muted" }, "7-day change: not enough history"),
-      rec.resolution ? h("span", { class: "pill good" }, `resolved ${rec.resolution}`) : null),
+      ch ? h("span", { class: ["change", `dir-${ch.dir}`] }, ch.arrow, ` ${ch.text} 7d`) : h("span", { class: "muted" }, "7-day change: not enough history")),
     sparkSvg(rec.series || [], driverClass(i)),
   );
 }
@@ -74,7 +75,7 @@ function effectRow(f, ctx, domain) {
 
 export function oddsCard(drivers, ctx) {
   return h("section", { class: "card" },
-    h("div", { class: "card-head" }, h("h2", {}, "Odds so far"),
+    h("div", { class: "card-head stacked" }, h("h2", {}, "Odds so far"),
       h("div", { class: "legend" },
         drivers.map((d, i) => h("span", { class: driverClass(i) }, h("i"), d.outcome_label || d.driver.contract_id)),
         h("span", {}, h("i", { class: "move" }), "market move"),

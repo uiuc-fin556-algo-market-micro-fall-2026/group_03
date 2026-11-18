@@ -7,6 +7,7 @@
 .driver-id { font: 500 11.5px var(--mono); color: var(--muted); }
 .big-prob { font: 700 40px/1 var(--display); letter-spacing: -0.02em; margin-top: 6px; }
 .big-prob small { font-size: 17px; color: var(--muted); font-weight: 600; margin-left: 1px; }
+.big-prob.resolved, .odds-change .now.resolved { font-size: 26px; }
 .venues { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
 .change { font-size: 13px; display: inline-flex; gap: 3px; align-items: center; }
 

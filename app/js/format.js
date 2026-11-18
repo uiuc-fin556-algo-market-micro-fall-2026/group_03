@@ -57,6 +57,13 @@ export function interval(lo, hi, digits = 1) {
   return `${effect(lo, digits)} to ${effect(hi, digits)}`;
 }
 
+/** A contract's published result as its headline: "Resolved: Yes" / "Resolved: No" (never "0%"). */
+export function resolvedLabel(resolution) {
+  if (resolution === "yes") return "Resolved: Yes";
+  if (resolution === "no") return "Resolved: No";
+  return "";
+}
+
 /** The words for a forecast or cell that has no number. */
 export function statusText(status, held) {
   if (status === "no_detectable_effect") return NO_EFFECT;

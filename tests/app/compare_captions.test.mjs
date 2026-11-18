@@ -39,6 +39,10 @@ test("odds then -> now", () => {
   assert.equal(r.label, "House");
   assert.ok(Math.abs(r.delta - 0.13) < 1e-12);
   assert.equal(oddsChange(mk(null), mk(0.61))[0].delta, null);
+  assert.equal(r.resolved, null);
+  const done = [{ driver: { contract_id: "H", title: "t" }, probability_of_record: 0,
+    venues: [{ venue: "B", of_record: false }, { venue: "A", of_record: true, resolution: "no" }] }];
+  assert.equal(oddsChange(mk(0.48), done)[0].resolved, "no"); // shown as "Resolved: No", not 0%
 });
 
 test("captions are written by code from changelog and events", () => {

@@ -4,7 +4,7 @@
 import { effectDomain } from "../charts.js";
 import { compareRows, oddsChange, whyChanged } from "../compare.js";
 import { add, h } from "../dom.js";
-import { day, effect, isoZ, prob, signedPoints, statusText, targetLabel } from "../format.js";
+import { day, effect, isoZ, prob, resolvedLabel, signedPoints, statusText, targetLabel } from "../format.js";
 import { debounce } from "../state.js";
 import { beliefSvg, driverClass } from "../svg.js";
 import { floorToStep, timeScale } from "../scrubber.js";
@@ -71,7 +71,7 @@ export async function render(root, ctx) {
       h("section", { class: ["card", "odds-change", driverClass(i)] },
         h("span", { class: "swatch" }), h("b", {}, o.label),
         h("span", { class: "muted small" }, o.then === null ? "—" : prob(o.then)), h("span", { class: "muted" }, "→"),
-        h("span", { class: "now" }, o.now === null ? "—" : prob(o.now)),
+        h("span", { class: ["now", o.resolved ? "resolved" : null] }, o.resolved ? resolvedLabel(o.resolved) : o.now === null ? "—" : prob(o.now)),
         o.delta === null ? null : h("span", { class: "pill info" }, signedPoints(o.delta))))),
     h("section", { class: "card", style: { marginTop: "16px" } },
       h("table", { class: "table compare-table" },

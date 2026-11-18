@@ -37,7 +37,9 @@ export function oddsChange(thenDrivers, nowDrivers) {
     const a = then[d.driver.contract_id];
     const pa = a ? a.probability_of_record : null;
     const pb = d.probability_of_record;
+    const rec = (d.venues || []).find((v) => v.of_record) || {};
     return {
+      resolved: rec.resolution || null,
       contract: d.driver.contract_id,
       label: d.outcome_label || d.driver.title,
       then: isNum(pa) ? pa : null,

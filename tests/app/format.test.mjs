@@ -59,3 +59,9 @@ test("labels", () => {
   assert.equal(f.tokens(1400), "1.4k tok");
   assert.equal(f.tokens(30), "30 tok");
 });
+
+test("a resolved contract's headline is its result, never 0%", () => {
+  assert.equal(f.resolvedLabel("yes"), "Resolved: Yes");
+  assert.equal(f.resolvedLabel("no"), "Resolved: No");
+  assert.equal(f.resolvedLabel(null), "");
+});
