@@ -51,6 +51,8 @@
     }
   },
   "remoteUser": "node",
+  // The phase 5 web app (make app). VS Code forwards it to localhost on this computer only.
+  "forwardPorts": [8000],
   // Named volumes, one set per machine and container. The Claude login lives in claude-code-config-*,
   // so it survives rebuilds and never touches the repo. Never replace it with a bind mount of a shared folder.
   "mounts": [

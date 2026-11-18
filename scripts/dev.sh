@@ -60,8 +60,10 @@ create() {
   docker image inspect "$IMAGE" >/dev/null 2>&1 || build
   echo "Creating container $NAME..."
   # Capabilities, volumes and env match devcontainer.json. /run/harness (tmpfs) holds this start's firewall result.
+  # Port 8000 (the phase 5 web app) is published on 127.0.0.1 only: reachable from this computer, never the network.
   docker run -d --name "$NAME" --hostname "$NAME" \
     --cap-add=NET_ADMIN --cap-add=NET_RAW \
+    -p 127.0.0.1:8000:8000 \
     --tmpfs /run/harness:uid=1000,gid=1000 \
     -v "$REPO_ROOT":/workspace \
     -v fin556-claude-config:/home/node/.claude \

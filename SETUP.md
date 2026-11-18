@@ -108,6 +108,10 @@ Notes:
 - Your git name and email are copied into the container so commits made inside it are yours.
   **Push from your own terminal** (outside the container); the container has no GitHub login, on purpose.
 - The VS Code route and `scripts/dev.sh` use separate containers and separate Claude logins. Pick one.
+- **The web app (phase 5)** runs inside the container on port 8000 and opens at <http://localhost:8000> on your
+  computer. The port is published on `127.0.0.1` only, so nothing else on your network can reach it. A container
+  created before this setting existed needs `scripts/dev.sh rebuild` once (your Claude login is kept). The VS Code
+  route forwards the same port automatically.
 
 ---
 
