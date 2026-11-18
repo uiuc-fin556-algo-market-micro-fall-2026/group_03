@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 
@@ -26,7 +26,7 @@ from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_r
 from harness.core.models import Event, ImpactEstimate, ImpactTarget, MarketEvidence, Outcome
 from harness.llm.client import LLMClient
 from harness.quant.attribution import attribute
-from harness.quant.holm import holm
+from harness.quant.holm import benjamini_hochberg, holm
 from harness.runtime.router import dependent_targets
 from harness.tools.analysis import (
     analysis_seed,
@@ -160,7 +160,7 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
             if fields["status"] == "insufficient_data" and not fields["note"]:
                 fields["note"] = "insufficient data"
         rows.append((common, fields))
-    _holm(rows, a.attribution_alpha)
+    _holm(rows, a.attribution_alpha, a.multiple_testing)
     for common, fields in rows:
         prev = ctx.store.objects.get(common["id"])
         if isinstance(prev, MarketEvidence):
@@ -174,7 +174,11 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
     return out
 
 
-def _holm(rows: list[tuple[dict[str, Any], dict[str, Any]]], alpha: float) -> None:
+def _holm(
+    rows: list[tuple[dict[str, Any], dict[str, Any]]],
+    alpha: float,
+    method: Literal["holm", "bh"] = "holm",
+) -> None:
     """Holm-Bonferroni across the targets of this attribution (session 4g), in place.
 
     Family: targets with both p-values. A target's p is ``max(p_residual, p_placebo)`` (the rule
@@ -186,7 +190,8 @@ def _holm(rows: list[tuple[dict[str, Any], dict[str, Any]]], alpha: float) -> No
         for common, fields in rows
         if fields.get("p_value") is not None and fields.get("placebo_p") is not None
     }
-    result = holm(ps, alpha=alpha)
+    # "bh" only for the post-hoc sensitivity analysis (session 4g); the rule is Holm
+    result = holm(ps, alpha=alpha) if method == "holm" else benjamini_hochberg(ps, alpha=alpha)
     for common, fields in rows:
         r = result.get(common["id"])
         if r is None:

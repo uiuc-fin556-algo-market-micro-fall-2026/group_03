@@ -311,3 +311,13 @@ def test_holm_fails_a_borderline_target_in_a_family_of_eight() -> None:
     assert border["status"] == "no_detectable_market_evidence"
     assert border["multiple_testing_clear"] is False and border["holm_p"] == pytest.approx(0.21)
     assert "holm_p" not in by["mev_short_D"]  # no p-values: not in the family
+
+
+def test_bh_is_only_a_switch_for_the_sensitivity_analysis() -> None:
+    from harness.agents.attributor import _holm
+    from harness.core.scenario_config import AnalysisSettings
+
+    assert AnalysisSettings().multiple_testing == "holm"  # the rule
+    rows = [_row("a", 0.001, 0.001), _row("b", 0.04, 0.03), _row("c", 0.045, 0.02)]
+    _holm(rows, 0.05, "bh")
+    assert [f["status"] for _, f in rows] == ["passed"] * 3  # Holm would fail b and c

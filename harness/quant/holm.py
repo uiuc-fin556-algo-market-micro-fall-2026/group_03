@@ -31,3 +31,24 @@ def holm(p_values: Mapping[str, float], *, alpha: float) -> dict[str, HolmResult
         running = max(running, min(1.0, (m - i + 1) * p_values[key]))
         out[key] = HolmResult(p_values[key], running, i, m, running <= alpha + 1e-15)
     return out
+
+
+def benjamini_hochberg(p_values: Mapping[str, float], *, alpha: float) -> dict[str, HolmResult]:
+    """Benjamini-Hochberg step-up adjusted p-values (false-discovery rate at ``alpha``).
+
+    Added in session 4g **for a post-hoc sensitivity analysis only**; the attributor's rule is
+    Holm (``analysis.multiple_testing: holm``). Adjusted value of the i-th smallest:
+    ``min_{j >= i} min(1, m p_(j) / j)``.
+    """
+    m = len(p_values)
+    order = sorted(p_values, key=lambda k: p_values[k])
+    adjusted = [0.0] * m
+    running = 1.0
+    for i in range(m, 0, -1):
+        key = order[i - 1]
+        running = min(running, min(1.0, m * p_values[key] / i))
+        adjusted[i - 1] = running
+    return {
+        key: HolmResult(p_values[key], adjusted[i], i + 1, m, adjusted[i] <= alpha + 1e-15)
+        for i, key in enumerate(order)
+    }

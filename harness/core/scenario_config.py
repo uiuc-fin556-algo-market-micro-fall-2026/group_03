@@ -129,6 +129,9 @@ class AnalysisSettings(BaseModel):
     # 4f: None (default) = all history up to as_of. ASSUMPTION: a stable beta over the whole
     # history (true for the generator; revisit for real data in phase 7). A number cuts it.
     attribution_lookback_days: int | None = Field(default=None, ge=5)
+    # 4g: multiple testing across the targets of one attribution. The rule is Holm; "bh"
+    # (Benjamini-Hochberg) exists only for the post-hoc sensitivity analysis and is not adopted.
+    multiple_testing: Literal["holm", "bh"] = "holm"
     # Aggregation (phase 4c; docs/decisions.md "Bayesian combine", "Probability band",
     # "Monte Carlo forecast", "Joint outcomes: Gaussian copula"). ``simple`` keeps phase 2.
     aggregation: Literal["simple", "bayesian"] = "simple"
