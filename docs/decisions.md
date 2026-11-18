@@ -1556,3 +1556,33 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   stored phase 3 LLM run.
 - **Evaluation:** after all of the above, the math tier runs **once** on fresh seeds 20–39; the
   4b coverage test and the null / false-pass tests must keep passing.
+
+### 2026-11-18 — Session 4f item 3: why the combined interval is wide (finding; no change)
+- **Phase:** 4f. Protocol as written in "Session 4f methods", run on seeds 0–19 (already seen)
+  with the new attributor (`runs/eval_math_20261118T020003Z_midterms_v1/`, `CALIBRATION=1`);
+  only its diagnostics are used, not as an evaluation.
+- **Results** (honest analyst, `min_prior_sd` 0.02, 160 forecasts):
+  - (a) coverage 90.0%, 90% seed-cluster CI **86.2–93.8%**: not sampling noise.
+  - (b) SBC from the system's own inputs: 79.7% with the band, **80.2% at face value**: the
+    machinery is calibrated given its inputs, and the band does not widen what matters. The Monte
+    Carlo inputs rebuilt from the cells reproduce 155 of 160 intervals exactly; the other 5
+    differ by ~1e-4 (equal-variance posterior pairs: eigenvector sign).
+  - (c) band off 89.4%, independent outcomes 89.4% (same CIs): neither the band nor the copula is
+    the cause; median widths 0.160 in all three.
+- **Explanation** (analysis, then a pure-math simulation with no data and no truth): the honest
+  analyst's yes and no cells carry **independent** errors (the 4c ASSUMPTION the combine also
+  makes). For a driver with a small true gap, the two cell means still differ by
+  `e_yes - e_no`, so the forecast mixes two outcome modes the truth does not have. Under a flat
+  prior that is Bayesian-correct, but the width depends on the noisy `|m_yes - m_no|` (not
+  pivotal), so the frequentist coverage exceeds 80% when true gaps are small next to the prior
+  sd. Simulated (s = 0.03, p = 0.5 / 0.8): a null target (3 zero gaps) 96% / 92%; one effect of
+  −0.08 and two zero gaps 91% / 89%; two effects 89% / 87%; one large gap alone 80% / 80%. That
+  is the 4e pattern by target (nulls 80–95%, XXUT 95%, ENRG 85%); 18 of the 24 cells per seed
+  have a zero gap.
+- **Decision: no component changed** (the protocol isolated none; the band and `montecarlo.py`
+  are untouched). The 4e pass/fail line for the combined interval stays as approved.
+- **Options for the user** (not done): (A) accept: the interval is conservative when research is
+  noisy and effects are small; (B) model correlated yes/no errors in the prior (a shared level
+  error), which shrinks spurious gaps but needs a correlation from somewhere; (C) a prior on the
+  gap that favours 0 (a null-leaning shrinkage); (D) judge the combined interval on effect
+  targets only and report nulls separately.
