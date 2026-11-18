@@ -21,7 +21,7 @@ typecheck:
 
 # lint + typecheck + test + secret scan / large-file guard. Run before every commit.
 # The pre-commit hooks scan staged changes; `gitleaks git` also scans every commit already in history.
-check: lint typecheck test
+check: lint typecheck test test-js
 	uv run pre-commit run --all-files
 	gitleaks git --redact --no-banner .
 
@@ -58,4 +58,4 @@ api: app
 
 # Frontend logic tests (phase 5c): Node's built-in test runner, no npm packages.
 test-js:
-	node --test tests/app/
+	node --test "tests/app/*.test.mjs"

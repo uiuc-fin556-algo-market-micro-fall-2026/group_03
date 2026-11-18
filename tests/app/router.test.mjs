@@ -1,0 +1,24 @@
+// node --test: app/js/router.js and app/js/api.js
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apiUrl } from "../../app/js/api.js";
+import { VIEWS, buildHash, parseHash } from "../../app/js/router.js";
+
+test("nine views; Scenario links (phase 6) is not one of them", () => {
+  assert.equal(VIEWS.length, 9);
+  assert.ok(!VIEWS.some((v) => v.includes("link")));
+});
+
+test("hash round-trips and ignores unknown views and keys", () => {
+  const h = buildHash("matrix", { as_of: "2026-10-15T00:00:00Z", run: "r1", junk: "x", target: "" });
+  assert.equal(h, "#matrix?run=r1&as_of=2026-10-15T00%3A00%3A00Z");
+  assert.deepEqual(parseHash(h), { view: "matrix", params: { run: "r1", as_of: "2026-10-15T00:00:00Z" } });
+  assert.deepEqual(parseHash("#nope?evil=1"), { view: "overview", params: {} });
+  assert.deepEqual(parseHash(""), { view: "overview", params: {} });
+});
+
+test("api urls are under /api and skip empty parameters", () => {
+  assert.equal(apiUrl("/scenarios/s/forecasts", { as_of: "2026-10-15T00:00:00Z", run: null, target: "" }),
+    "/api/scenarios/s/forecasts?as_of=2026-10-15T00%3A00%3A00Z");
+  assert.equal(apiUrl("runs"), "/api/runs");
+});
