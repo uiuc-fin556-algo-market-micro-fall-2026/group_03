@@ -124,6 +124,8 @@ class RunRegistry:
 
     def _info(self, path: Path) -> RunInfo | None:
         store = self._open(path.parent.name, path)
+        if not store.db.schema_ready():
+            return None  # a worker is creating this store right now: not a run yet
         rec = _record(store)
         if rec is None:
             return None
@@ -146,7 +148,7 @@ class RunRegistry:
         with self._lock:
             store = self._stores.get(key)
             if store is None:
-                store = RunStore.open(path, scenario_id="")
+                store = RunStore.open(path, scenario_id="", readonly=True)
                 self._stores[key] = store
             return store
 

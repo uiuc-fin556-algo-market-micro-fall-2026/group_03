@@ -214,7 +214,7 @@ class Controller:
             raise ApiError(404, f"no run {run_id!r}")
         if not (run_dir / "control.sqlite").is_file():
             return self._uncontrolled(run_id, run_dir)
-        c = ControlStore(run_dir / "control.sqlite")
+        c = ControlStore(run_dir / "control.sqlite", readonly=True)
         try:
             st, cmds = c.status(), c.commands()
         finally:
@@ -223,8 +223,10 @@ class Controller:
         state: str = st.state if st else "starting"
         pid = _pid(run_dir)
         alive = pid is not None and self.launcher.alive(pid)
-        if state not in FINAL_STATES and not alive:
+        launching = state == "starting" and pid is None  # between "starting" and worker.pid
+        if state not in FINAL_STATES and not alive and not launching:
             state = "lost"
+        alive = alive or launching
         return RunStatusOut(
             run_id=run_id,
             controlled=True,
@@ -332,8 +334,22 @@ class Controller:
             )
         finally:
             c.close()
-        pid = self.launcher.launch(run_dir)
-        (run_dir / "worker.pid").write_text(str(pid), encoding="utf-8")
+        try:
+            pid = self.launcher.launch(run_dir)
+        except Exception as exc:
+            c = ControlStore(run_dir / "control.sqlite")
+            try:
+                c.write_status(
+                    Status(
+                        state="failed", error=f"launch failed: {exc}"[:500], created_at=wall_now()
+                    )
+                )
+            finally:
+                c.close()
+            raise ApiError(500, "the worker could not be started; see the run status") from None
+        tmp = run_dir / "worker.pid.tmp"
+        tmp.write_text(str(pid), encoding="utf-8")
+        tmp.replace(run_dir / "worker.pid")  # atomic: a reader never sees a half-written pid
 
     # -------------------------------------------------------------- commands
 

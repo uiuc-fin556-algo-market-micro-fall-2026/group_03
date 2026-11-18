@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -93,7 +94,20 @@ def test_a_bad_cursor_or_run_is_refused(runs_root: Path) -> None:
     app.state.registry.close()
 
 
+WAIT = 300.0  # generous: other sessions may load the machine; every wait is on a condition
+
+
+def wait_until(cond: Callable[[], bool], what: str, timeout: float = WAIT) -> None:
+    deadline = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {timeout:.0f}s waiting for {what}")
+        time.sleep(0.05)
+
+
 def test_a_live_run_streams_as_it_is_stepped(tmp_path: Path) -> None:
+    """Start paused, one step, resume to the end; the stream must report every state transition
+    (paused included), every forecast version and event, then end. No fixed sleeps."""
     launcher = SpawnLauncher()
     app = create_app(tmp_path, launcher=launcher, scenario_roots=[SCENARIOS], stream_poll=0.02)
     end = datetime(2026, 11, 3, 10, tzinfo=UTC)
@@ -108,25 +122,38 @@ def test_a_live_run_streams_as_it_is_stepped(tmp_path: Path) -> None:
         "start_paused": True,
     }
     got: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
+
+    def consume(c: TestClient) -> None:
+        try:
+            got.extend(read(c, "/runs/live1/stream"))
+        except BaseException as exc:  # surfaced below, not lost in the thread
+            errors.append(exc)
+
     with TestClient(app, base_url=LOCAL) as c:
         assert c.post("/runs", json=body).status_code == 201
-        t = threading.Thread(target=lambda: got.extend(read(c, "/runs/live1/stream")))
+        t = threading.Thread(target=consume, args=(c,), daemon=True)
         t.start()
         control = ControlStore(tmp_path / "live1" / "control.sqlite")
-        deadline = time.monotonic() + 120
-        while (st := control.status()) is None or st.state != "paused":
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-        control.add_command("step")
-        while (st := control.status()) is None or st.steps_done < 1 or st.state != "paused":
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-        control.add_command("resume")
-        t.join(120)
-        control.close()
-    launcher.join()
+        try:
+
+            def state() -> tuple[str | None, int]:
+                st = control.status()
+                return (st.state, st.steps_done) if st else (None, 0)
+
+            wait_until(lambda: state() == ("paused", 0), "the worker to start paused")
+            control.add_command("step")
+            wait_until(lambda: state() == ("paused", 1), "one step, then paused again")
+            control.add_command("resume")
+            wait_until(lambda: state()[0] == "finished", "the run to finish")
+        finally:
+            control.close()
+        t.join(WAIT)
+        assert not t.is_alive(), "the stream did not end after the run finished"
+    launcher.join(WAIT)
+    assert not errors, errors
     states = [m["data"]["state"] for m in got if m["event"] == "status"]
-    assert "paused" in states and states[-1] == "finished"
+    assert "paused" in states and "running" in states and states[-1] == "finished", states
     assert got[-1]["event"] == "end" and got[-1]["data"]["state"] == "finished"
     with RunStore.open(tmp_path / "live1" / "store.sqlite", scenario_id=SCENARIO_ID) as s:
         n_fct = len(s.db.read("SELECT 1 FROM forecasts"))
@@ -136,3 +163,30 @@ def test_a_live_run_streams_as_it_is_stepped(tmp_path: Path) -> None:
     assert sum(m["event"] == "event" for m in got) == n_evt
     assert last is not None and last <= end
     app.state.registry.close()
+
+
+def test_status_messages_report_every_transition() -> None:
+    """Unit check of the fix: a short "paused" between two polls is still reported."""
+    from harness.api.control import RunStatusOut
+    from harness.api.stream import Cursor, status_messages
+    from harness.store.control import Status
+
+    t = datetime(2026, 11, 18, tzinfo=UTC)
+    rows = [
+        Status(state=st, steps_done=n, created_at=t)
+        for st, n in [("starting", 0), ("paused", 0), ("paused", 0), ("running", 1), ("paused", 1),
+                      ("running", 1), ("running", 2), ("finished", 3)]
+    ]  # fmt: skip
+    current = RunStatusOut(run_id="r", controlled=True, state="finished", steps_done=3)
+    cur = Cursor.decode(None)
+    msgs, last = status_messages(rows[:3], current, cur, None)
+    assert [json.loads(m.data)["state"] for m in msgs] == ["starting", "paused"]
+    msgs, last = status_messages(rows, current, cur, last)
+    assert [json.loads(m.data)["state"] for m in msgs] == [
+        "running",
+        "paused",
+        "running",
+        "finished",
+    ]
+    assert cur["s"] == len(rows) and last == "finished"
+    assert status_messages(rows, current, cur, last)[0] == []  # nothing new

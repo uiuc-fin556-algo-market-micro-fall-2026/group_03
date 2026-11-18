@@ -37,7 +37,7 @@ from harness.api.queries import forecast_out
 from harness.api.runs import ApiError
 from harness.core.models import Event, Forecast, Verification
 from harness.store import ChangelogRecord, DirectiveRecord, LLMCallRecord, RunStore, ToolCallRecord
-from harness.store.control import FINAL_STATES
+from harness.store.control import FINAL_STATES, ControlStore, Status
 
 # table -> (cursor key, SSE event name, row body -> payload). Order = priority within one time.
 Convert = Callable[[str], BaseModel]
@@ -146,17 +146,45 @@ def replay_messages(store: RunStore, cursor: Cursor) -> list[Message]:
     return out
 
 
-def _status_rows(run_dir: Path) -> int:
-    from harness.store.control import ControlStore
-
+def _status_rows(run_dir: Path) -> list[Status]:
     path = run_dir / "control.sqlite"
     if not path.is_file():
-        return 0
-    c = ControlStore(path)
+        return []
+    c = ControlStore(path, readonly=True)
     try:
-        return len(c.statuses())
+        return c.statuses()
     finally:
         c.close()
+
+
+def status_messages(
+    rows: list[Status], current: RunStatusOut, cursor: Cursor, last_state: str | None
+) -> tuple[list[Message], str | None]:
+    """One ``status`` message per state transition in the rows after the cursor (heartbeat rows
+    that repeat a state are skipped), so a short state such as "paused" is never missed between
+    polls. The last message carries the run's full current status."""
+    new = rows[cursor["s"] :]
+    out: list[Message] = []
+    changes = []
+    for row in new:
+        if row.state != last_state:
+            changes.append(row)
+            last_state = row.state
+    cursor["s"] = len(rows)
+    for i, row in enumerate(changes):
+        if i == len(changes) - 1 and row.state == current.state:
+            payload = current
+        else:
+            payload = current.model_copy(
+                update={
+                    "state": row.state,
+                    "clock": row.clock,
+                    "steps_done": row.steps_done,
+                    "updated_at": row.created_at,
+                }
+            )
+        out.append(Message("status", _json(payload), cursor.encode()))
+    return out, last_state
 
 
 def _over(st: RunStatusOut) -> bool:
@@ -173,6 +201,7 @@ async def stream(
 ) -> AsyncIterator[str]:
     run_dir = controller.runs_root / run_id
     store: RunStore | None = None
+    last_state: str | None = None
     last_beat = time.monotonic()
     try:
         while True:
@@ -180,16 +209,19 @@ async def stream(
             over = _over(st)  # read before the rows, so rows written before "over" are sent
             sent = False
             if store is None and (run_dir / "store.sqlite").is_file():
-                store = RunStore.open(run_dir / "store.sqlite", scenario_id="")
+                opened = RunStore.open(run_dir / "store.sqlite", scenario_id="", readonly=True)
+                if opened.db.schema_ready():
+                    store = opened
+                else:  # the worker has made the file but not committed its tables yet
+                    opened.close()
             if store is not None:
                 while batch := replay_messages(store, cursor):
                     for m in batch:
                         yield m.render()
                     sent = True
-            n_status = _status_rows(run_dir)
-            if n_status > cursor["s"]:
-                cursor["s"] = n_status
-                yield Message("status", _json(st), cursor.encode()).render()
+            msgs, last_state = status_messages(_status_rows(run_dir), st, cursor, last_state)
+            for m in msgs:
+                yield m.render()
                 sent = True
             if over:
                 yield Message("end", json.dumps({"state": st.state}), cursor.encode()).render()

@@ -1524,3 +1524,30 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **The API never creates `store.sqlite`:** until the worker has, the stream only reports status.
   - **Limit:** a run started with `make replay` (no command table) is streamed as it stands, then ends.
 - **Reason:** phase-5.md §5b; simpler than WebSocket and enough for a one-way feed.
+
+### 2026-11-18 — Readers never take the write lock (flaky live-feed test)
+- **Phase:** 5b fix
+- **Decision** (`harness/store/schema.py`, `harness/store/control.py`, `harness/api/`): opening a run store always
+  ran its schema statements inside a write transaction. So the API, a pure reader, asked for SQLite's write lock
+  while the worker wrote, and under parallel load it gave up after 5 s with "database is locked". That was the
+  cause of `test_a_live_run_streams_as_it_is_stepped` failing about 1 run in 2.
+  - **Read-only opens:** `RunStore.open(..., readonly=True)` / `ControlStore(..., readonly=True)` open the file
+    read-only (`mode=ro`), run no schema statements, and wait up to 60 s for a writer's commit. The API's
+    registry, run status reads and live feed use them.
+  - **Schema readiness:** a store counts as ready (`Database.schema_ready()`) only once its tables are committed.
+    A worker creates the file a moment before that, so the live feed waits and the run list skips a store that
+    isn't ready yet.
+  - **Rollback journal kept** (not WAL): tests and checkpoints copy store files, and a WAL file could leave
+    committed rows behind.
+  - **Two stream fixes found on the way:**
+    - the feed sends one `status` per state transition in the status rows, so a short state ("paused") can't
+      fall between two polls;
+    - a run between its "starting" row and its `worker.pid` no longer shows as "lost". `worker.pid` is written
+      atomically, and a failed launch is recorded as `failed`.
+  - **The test** waits on explicit conditions, each with its own 300 s timeout, and checks the stream thread's
+    errors and completion.
+  - **Verified:** 20 consecutive rounds under `pytest -n auto`, with the other process-spawning tests (control,
+    worker, replay control, read-only store) in each round: 20/20 passed. The rounds before each fix showed
+    1/11 and then 2/20 failures.
+- **Reason:** a UI process must be able to read a run while it's being written, without ever blocking or
+  breaking the writer.

@@ -25,7 +25,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from harness.core.timeutils import UtcDatetime
-from harness.store.schema import CONNECTION_PRAGMAS, _append_only_ddl, ts
+from harness.store.schema import CONNECTION_PRAGMAS, READ_TIMEOUT, _append_only_ddl, ts
 
 CommandKind = Literal["pause", "resume", "step", "stop"]
 WorkerState = Literal["starting", "running", "paused", "stopped", "finished", "failed"]
@@ -77,14 +77,23 @@ _DDL = (
 class ControlStore:
     """One run's command table. Safe to open from the API and the worker at once."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, readonly: bool = False) -> None:
         self.path = path
+        self._lock = threading.RLock()
+        if readonly:  # a reader (status, the live feed): no schema statements, no write lock
+            self._conn = sqlite3.connect(
+                f"{path.resolve().as_uri()}?mode=ro",
+                uri=True,
+                isolation_level=None,
+                check_same_thread=False,
+                timeout=READ_TIMEOUT,
+            )
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         # timeout: the other process may hold the write lock for a moment
         self._conn = sqlite3.connect(
-            path, isolation_level=None, check_same_thread=False, timeout=10
+            path, isolation_level=None, check_same_thread=False, timeout=30
         )
-        self._lock = threading.RLock()
         with self._lock:
             for pragma in CONNECTION_PRAGMAS:
                 self._conn.execute(pragma)
