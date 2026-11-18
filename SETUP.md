@@ -332,38 +332,40 @@ paths of the changelog and the manifest. A replay stopped part-way (Ctrl-C, a cr
 checkpoint with the same settings plus `RESUME=<run_id>`. Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
 
-### The read API (phase 5)
+### The web app and its API (phase 5)
 
 ```
-make api
+make app
 ```
 
-serves the runs under `runs/` through a read-only API (FastAPI on uvicorn, port 8000). Open
-<http://localhost:8000/docs> in your browser for the list of endpoints, which you can try out there. The VS Code
-route forwards port 8000 by itself. On the `scripts/dev.sh` route the port is published on `127.0.0.1` only (a
-container created before that setting needs `scripts/dev.sh rebuild` once). Nothing else on your network can reach
-it. Run a replay (`make replay ...`) first, or the list is empty. Optional: `RUNS=dir` (another runs folder) and
-`PORT=n`. `fastapi` and `uvicorn` are ordinary dependencies, installed by `make install` / `uv sync`. Every
-endpoint takes `as_of` (an ISO time with a zone, e.g. `2026-10-05T12:00:00Z`) and returns the state as it was then.
-The matrix and evidence-graph endpoints need the run's scenario file unchanged since the run (they answer 409
-otherwise). The API never returns secrets, environment values, prompts or raw LLM replies.
-**You should see** `API on port 8000: http://localhost:8000/docs`, then uvicorn's `Uvicorn running on
+serves the web app (FastAPI on uvicorn, port 8000) over the runs under `runs/`: the frontend at
+<http://localhost:8000/> and the API under `/api` (its endpoint list, which you can try out, is at
+<http://localhost:8000/api/docs>). `make api` is the same command. The VS Code route forwards port 8000 by itself.
+On the `scripts/dev.sh` route the port is published on `127.0.0.1` only (a container created before that setting
+needs `scripts/dev.sh rebuild` once). Nothing else on your network can reach it. Run a replay (`make replay ...`)
+first, or the list is empty. Optional: `RUNS=dir` (another runs folder) and `PORT=n`. `fastapi` and `uvicorn` are
+ordinary dependencies, installed by `make install` / `uv sync`. The frontend is plain HTML, CSS and JavaScript in
+`app/` (no build step, no CDN; fonts are in `app/vendor/fonts/`). Every endpoint takes `as_of` (an ISO time with a
+zone, e.g. `2026-10-05T12:00:00Z`) and returns the state as it was then. The matrix and evidence-graph endpoints
+need the run's scenario file unchanged since the run (they answer 409 otherwise). The API never returns secrets,
+environment values, prompts or raw LLM replies.
+**You should see** `App on port 8000: http://localhost:8000/ ...`, then uvicorn's `Uvicorn running on
 http://0.0.0.0:8000` (inside the container; use `localhost` in your browser). Stop it with Ctrl-C.
 
 **The API only answers requests addressed to `localhost:8000` or `127.0.0.1:8000`** (with `PORT=n`, that port).
 This protects it from other web pages open in your browser. Any other host name gets `400`; from scripts, use
-`http://localhost:8000`. Requests that change something (`POST`, `DELETE`) must send
+`http://localhost:8000/api/...`. Requests that change something (`POST`, `DELETE`) must send
 `Content-Type: application/json`, even with an empty body (`-H 'Content-Type: application/json' -d '{}'` in curl).
 
-**Starting and steering a replay from the API (phase 5b).** `POST /runs` starts a replay in a separate worker
+**Starting and steering a replay from the API (phase 5b).** `POST /api/runs` starts a replay in a separate worker
 process (`scripts/replay_worker.py`, output in `runs/<run_id>/worker.log`), so stopping or restarting the API
 doesn't stop the run. The body needs the scenario's file name in `scenarios/` (just the name, e.g.
 `midterms_2026_synthetic.yaml`), `start` and `end` (with a zone), **and both `max_llm_calls` and `max_tokens`**.
 Even with the default `orchestrator: "rule"`, the research roles make real LLM calls on your subscription (or the
 backend set by `HARNESS_LLM_BACKEND`). Optional: `step_seconds` (default 3600), `speed` (simulated hours per
 second, default 1; `0` = as fast as possible), `run_id`, `start_paused`. Then:
-`POST /runs/<id>/pause`, `/resume`, `/step` (one clock step while paused) and `DELETE /runs/<id>` (stop).
-`GET /runs/<id>` shows the state; `GET /runs/<id>/stream` is the live feed (Server-Sent Events). Two things to
+`POST /api/runs/<id>/pause`, `/resume`, `/step` (one clock step while paused) and `DELETE /api/runs/<id>` (stop).
+`GET /api/runs/<id>` shows the state; `GET /api/runs/<id>/stream` is the live feed (Server-Sent Events). Two things to
 know, also shown in every run status: **stop is final**; and if the worker dies (container restart, crash),
 `resume` restarts it from the run's last daily checkpoint, which redoes up to one simulated day and spends those
 LLM calls again. The API refuses to start runs while `ANTHROPIC_API_KEY` is set.

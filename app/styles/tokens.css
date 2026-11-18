@@ -1,0 +1,41 @@
+/* Design tokens from the fin556 Research Console mockup v2.
+   Phase 5 copies these into app/styles/tokens.css. Light values on :root, dark values for the OS setting
+   and for an explicit data-theme toggle. Fonts: Space Grotesk (display), Inter (text), JetBrains Mono (numbers),
+   all SIL Open Font License; saved locally under app/vendor/fonts/ (no CDN loads). */
+:root {
+  --page: #eef1f5;  --surface: #ffffff;  --surface-2: #f6f8fb;  --line: #dfe5ec;  --line-2: #c9d2dd;
+  --ink: #0e1726;   --ink-2: #445166;    --muted: #7a8698;
+  --brand: #3b4fd8; --brand-soft: #e7eafd;
+  --d1: #2a78d6;    --d2: #eb6834;       --d3: #1baf7a;          /* drivers: House, Senate, Governor */
+  --pos: #2a78d6;   --neg: #e34948;      --mid: #eef0f2;         /* diverging: + effect / - effect / null */
+  --good: #0a8f0a;  --warn: #c98500;     --bad: #d03b3b;
+  --good-soft: #e3f4e3; --warn-soft: #fbf1db; --bad-soft: #fbe6e6;
+  --shadow: 0 1px 2px rgba(14,23,38,.06), 0 8px 24px rgba(14,23,38,.06);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #090d14; --surface: #111723; --surface-2: #161e2d; --line: #222c3e; --line-2: #2e3a50;
+    --ink: #e8edf5; --ink-2: #a8b3c5; --muted: #76839a;
+    --brand: #8b98ff; --brand-soft: #1d2346;
+    --d1: #3987e5; --d2: #d95926; --d3: #199e70;
+    --pos: #3987e5; --neg: #e66767; --mid: #1b2333;
+    --good: #2fbf4a; --warn: #e3a417; --bad: #ef6b6b;
+    --good-soft: #12301b; --warn-soft: #33270b; --bad-soft: #3a1717;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #090d14; --surface: #111723; --surface-2: #161e2d; --line: #222c3e; --line-2: #2e3a50;
+  --ink: #e8edf5; --ink-2: #a8b3c5; --muted: #76839a;
+  --brand: #8b98ff; --brand-soft: #1d2346;
+  --d1: #3987e5; --d2: #d95926; --d3: #199e70;
+  --pos: #3987e5; --neg: #e66767; --mid: #1b2333;
+  --good: #2fbf4a; --warn: #e3a417; --bad: #ef6b6b;
+  --good-soft: #12301b; --warn-soft: #33270b; --bad-soft: #3a1717;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.25);
+  color-scheme: dark;
+}

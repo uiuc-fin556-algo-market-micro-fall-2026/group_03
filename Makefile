@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static replay api
+.PHONY: install test lint typecheck check doctor synth run-static replay api app test-js
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -49,7 +49,13 @@ replay:
 	@test -n "$(SCENARIO)" -a -n "$(START)" -a -n "$(END)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [MAX_LLM_CALLS=n] [MAX_TOKENS=n]"; exit 2; }
 	uv run python scripts/replay.py --scenario $(SCENARIO) --start $(START) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS))
 
-# The read API (phase 5a) over runs/, on port 8000 (FastAPI + uvicorn). Open http://localhost:8000/docs.
-# Optional: RUNS=dir (default runs), PORT=n (default 8000).
-api:
+# The web app (phase 5): the frontend at http://localhost:8000/ and the API under /api (FastAPI +
+# uvicorn), over runs/. `make api` is the same server. Optional: RUNS=dir (default runs), PORT=n.
+app:
 	uv run python scripts/api.py --runs-dir $(or $(RUNS),runs) --port $(or $(PORT),8000)
+
+api: app
+
+# Frontend logic tests (phase 5c): Node's built-in test runner, no npm packages.
+test-js:
+	node --test tests/app/
