@@ -1702,3 +1702,42 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   a probability-source mismatch; 4b's leverage / heavy-tail explanation (a few large jump bars
   dominate beta; the sd of `(beta - planted)/se` was 1.25) remains the working hypothesis, not
   verified here.
+
+### 2026-11-18 — Session 4g evaluation: math tier on fresh seeds 40–59 (run once)
+- **Phase:** 4g. `make eval FIRST_SEED=40`, `runs/eval_math_20261118T024458Z_midterms_v1/`, git
+  `52075686` (clean tree). Methods as recorded; nothing changed after the run. **Overall FAIL.**
+
+  | Check | 4f (seeds 20–39) | **4g (seeds 40–59)** |
+  |---|---|---|
+  | Recovery | FAIL: 7 missed | **FAIL: 23 missed**, 57 within / 20 outside 1 se, 0 wrong sign; within share 0.74 |
+  | Null control | FAIL ("every"): 11/180 | **PASS (rate): 1 of 180 = 0.6%** (line 5%) |
+  | Coverage, posterior gap | FAIL: 65.0% | **PASS: 81.5% (66/81)** |
+  | Coverage, combined (honest analyst) | FAIL: 87.5% | **FAIL: 91.2% (146/160)**: conservative, cause in "Session 4f item 3" |
+  | Confounding | PASS | **PASS** |
+
+- **Holm's cost in power (item 1):** of the 23 misses, **18 cleared both raw conditions and failed
+  only Holm** (`multiple_testing`); 4 failed the raw conditions too; 1 (SYN_XXUT × governor, seed
+  53) had no evidence at all: the governor contract never moved 5 points within an hour in that
+  seed, so no attribution ran (the trigger design). Passed by cell: DEFN × House 17/20, ENRG ×
+  House 10/20, ENRG × Senate 14/20, HLTH × Senate 17/20, XXUT × governor 19/20, WEAK 2/20 (4f:
+  17, 16, 20, 20, 20, 10). False passes: null targets 1/180, all zero cells 2/360 (0.6%), every
+  stored version 10/1305 (0.8%), against 4.7% / 4.1% in 4f: Holm is working, and costs power.
+- **Beta coverage (item 2):** raw 81.6% all cells, **84.0% effect cells**, 80.7% zero cells;
+  ENRG × House **90%** (4f 60%, 4e 45%). Mid vs last was ruled out; with 20 seeds a single cell's
+  coverage has a binomial sd of ~9 points, so the 4e/4f ENRG × House numbers were partly noise.
+- **Gap coverage, selected vs unselected (winner's curse):** effect cells selected 83.5% (66/79),
+  unselected (every effect cell, passed or not) 84.9% (101/119). By target the selection effect is
+  clear where power is low: **SYN_WEAK selected 1/3 (33%), unselected 18/20 (90%)**; ENRG 75% vs
+  80%; XXUT (power ~1) 84.2% both. Explanation: a cell passes only when its estimate is far
+  enough from 0; for a small true effect that happens mostly when the noise pushed the estimate
+  past the truth, so the intervals of the cells that pass sit too far out and miss the truth more
+  often. With high power almost every cell passes and nothing is selected. 4f's 65% also counted
+  the 11 false-pass null cells, which are 0% covered by construction.
+- **`min_prior_sd`** (79 combined cells): mis-specified pull median none 0.19, 0.01 0.49, **0.02
+  0.83**, 0.03 0.96. Keep 0.02.
+- **Runtime:** ~146 s per seed with 20 workers, ~2.5 min wall.
+- **For the user:** the remaining failure is the trade between null control and recovery. Options:
+  (1) a less conservative multiple-testing rule (Benjamini–Hochberg FDR across targets instead of
+  Holm's family-wise control); (2) state recovery's "no missed effect" as a power line (e.g. at
+  least 80% of effect cells found: 77% here); (3) accept Holm and the misses. The combined
+  interval stays documented as conservative (item 3).
