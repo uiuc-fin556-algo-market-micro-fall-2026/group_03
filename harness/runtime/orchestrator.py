@@ -343,6 +343,7 @@ class LLMOrchestrator:
                 ok=error is None,
                 error=error,
                 created_at=event.created_at,
+                event_id=event.id,
             )
         )
         return resp, error

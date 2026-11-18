@@ -171,6 +171,18 @@ def test_budgets_are_never_exceeded(baseline: ReplayResult) -> None:
     assert sum(d.llm_calls for d in baseline.days) == len(calls)
 
 
+def test_every_llm_call_names_its_event_and_the_opening_pass_none(baseline: ReplayResult) -> None:
+    with open_store(baseline) as s:
+        calls = s.logs.llm_calls(run_id=RUN)
+        handled = {r.event_id: r.created_at for r in s.logs.routes(run_id=RUN, status="handled")}
+    opening = [c for c in calls if c.event_id is None]
+    in_events = [c for c in calls if c.event_id is not None]
+    assert opening and in_events
+    assert all(c.created_at == START for c in opening)  # the research pass at START
+    for c in in_events:
+        assert c.event_id in handled and handled[c.event_id] == c.created_at
+
+
 def test_market_moves_wake_only_the_attributor_and_resolutions_nothing(
     baseline: ReplayResult,
 ) -> None:

@@ -46,6 +46,11 @@ class BudgetMeter:
     def max_steps_per_role(self) -> int:
         return self.budget.max_steps_per_role
 
+    @property
+    def current_event(self) -> str | None:
+        """The event being handled, for the call log (phase 4e); a plain meter has none."""
+        return None
+
     def _reason(self) -> str | None:
         if self._calls >= self.budget.max_llm_calls_per_run:
             return "max_llm_calls_per_run"

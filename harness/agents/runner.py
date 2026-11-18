@@ -270,6 +270,7 @@ def run_role(
                 ok=error is None,
                 error=error,
                 created_at=ctx.clock.now(),
+                event_id=ctx.budget.current_event,
             )
         )
 

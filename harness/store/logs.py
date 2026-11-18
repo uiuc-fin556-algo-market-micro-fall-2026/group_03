@@ -98,6 +98,9 @@ class LLMCallRecord(_CallRecord):
     tokens_in: NonNegInt | None = None
     tokens_out: NonNegInt | None = None
     attempts: Annotated[int, Field(ge=1)] | None = None  # backend tries (CLI retries a bad reply)
+    # phase 4e: the event being handled when the call was made (None outside an event, e.g. the
+    # replay's opening research pass or a static run). In the body only, not a column.
+    event_id: str | None = None
 
 
 class RunRecord(_Record):
