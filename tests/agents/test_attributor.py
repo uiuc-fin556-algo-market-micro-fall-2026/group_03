@@ -277,3 +277,37 @@ def test_an_exhausted_budget_still_attributes_in_code(store: RunStore, dataset: 
         "passed",
         "no_detectable_market_evidence",
     }
+
+
+# ------------------------------------------------------------------ session 4g: Holm
+
+
+def test_the_code_step_applies_holm_across_the_family(store: RunStore, dataset: Path) -> None:
+    evs = {e.target_id: e for e in attribute_driver(context(store, dataset), "SENATE_D")}
+    for e in evs.values():
+        assert e.family_size == 2 and e.holm_p is not None and e.family_rank in (1, 2)
+    enrg = evs["tgt_SYN_ENRG"]
+    assert enrg.status == "passed" and enrg.multiple_testing_clear is True
+    assert enrg.holm_p is not None and enrg.holm_p <= 0.05
+
+
+def _row(tid: str, p: float, placebo: float, status: str = "passed") -> tuple[dict, dict]:  # type: ignore[type-arg]
+    return {"id": f"mev_{tid}_D"}, {"status": status, "p_value": p, "placebo_p": placebo}
+
+
+def test_holm_fails_a_borderline_target_in_a_family_of_eight() -> None:
+    from harness.agents.attributor import _holm
+
+    rows = [_row("strong", 0.0001, 0.001), _row("border", 0.03, 0.02)]
+    rows += [_row(f"n{k}", 0.4, 0.5, "no_detectable_market_evidence") for k in range(6)]
+    rows.append(
+        ({"id": "mev_short_D"}, {"status": "insufficient_data", "p_value": None, "placebo_p": None})
+    )
+    _holm(rows, 0.05)
+    by = {c["id"]: f for c, f in rows}
+    assert by["mev_strong_D"]["status"] == "passed" and by["mev_strong_D"]["family_size"] == 8
+    assert by["mev_strong_D"]["holm_p"] == pytest.approx(8 * 0.001)
+    border = by["mev_border_D"]
+    assert border["status"] == "no_detectable_market_evidence"
+    assert border["multiple_testing_clear"] is False and border["holm_p"] == pytest.approx(0.21)
+    assert "holm_p" not in by["mev_short_D"]  # no p-values: not in the family

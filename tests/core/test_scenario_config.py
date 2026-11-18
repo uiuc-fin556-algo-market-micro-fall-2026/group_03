@@ -218,7 +218,7 @@ def test_analysis_settings_defaults(tmp_path: Path) -> None:
     cfg = load_scenario(write(tmp_path, MINIMAL), created_at=T0)
     assert cfg.analysis == AnalysisSettings()
     a = cfg.analysis
-    assert a.factor_ids == [] and a.confound_factor_sd == 3.0 and a.placebo_windows == 200
+    assert a.factor_ids == [] and a.confound_factor_sd == 3.0 and a.placebo_windows == 1000
     assert a.bootstrap_draws == 1000 and a.event_estimation_bars == 70
     assert a.event_window_bars == 3 and a.hac_lags is None
 

@@ -179,7 +179,8 @@ def test_placebo_separates_a_real_effect_from_none(worlds: dict[int, World]) -> 
     real = call(w, "placebo_test", ticker="SYN_ENRG", contract_id="SENATE_D")
     null = call(w, "placebo_test", ticker="SYN_NUL1", contract_id="SENATE_D")
     assert real["p_value"] < 0.05 and null["p_value"] > 0.05
-    assert real["event_windows"] and real["window_bars"] == 3 and real["n"] == 200
+    assert real["event_windows"] and real["window_bars"] == 3
+    assert real["n"] == AnalysisSettings().placebo_windows
     shock_bars = {c["ts"] for c in real["confounded"]}
     assert not shock_bars & set(real["event_windows"])  # confounded bars are never events
     assert call(w, "placebo_test", ticker="SYN_ENRG", contract_id="SENATE_D") == real  # seeded

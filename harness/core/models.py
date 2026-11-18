@@ -461,6 +461,11 @@ class MarketEvidence(VersionedModel):
     placebo_method: Literal["event_windows", "circular_shift"] = "event_windows"
     driver_controls: list[str] = Field(default_factory=list)  # other drivers in the regression
     control_betas: dict[str, float] = Field(default_factory=dict)
+    # session 4g: Holm-Bonferroni across the targets of one attribution (None on older records)
+    multiple_testing_clear: bool | None = None
+    holm_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    family_size: int = Field(default=0, ge=0)
+    family_rank: int = Field(default=0, ge=0)
     note: str | None = None
     created_by: NonBlankStr | None = None
 
@@ -477,11 +482,13 @@ class MarketEvidence(VersionedModel):
         if self.status == "passed":
             if not all(c is True for c in conds):
                 raise ValueError("passed evidence needs all three conditions true")
+            if self.multiple_testing_clear is False:
+                raise ValueError("passed evidence cannot fail the multiple-testing condition")
             for name in ("beta", "se", "placebo_p"):
                 if getattr(self, name) is None:
                     raise ValueError(f"passed evidence needs {name}")
         elif self.status == "no_detectable_market_evidence":
-            if not any(c is False for c in conds):
+            if not any(c is False for c in (*conds, self.multiple_testing_clear)):
                 raise ValueError("no_detectable_market_evidence must name a failed condition")
         elif not (self.note and self.note.strip()):
             raise ValueError("insufficient_data needs a note saying what is missing")

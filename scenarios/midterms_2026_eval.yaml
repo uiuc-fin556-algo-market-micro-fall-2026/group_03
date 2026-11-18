@@ -68,7 +68,7 @@ domain_tags: [us_politics, midterms_2026, synthetic]
 analysis:
   factor_ids: [MKT, SECTOR_ENERGY, SECTOR_DEFENSE, SECTOR_UTIL, RATES, VOL]  # factor controls
   confound_factor_sd: 3.0     # a driver move with a factor return beyond this many robust sds is confounded
-  placebo_windows: 200        # random windows per placebo test
+  placebo_windows: 1000       # placebo draws (4g: 1000 time shifts, so p can reach the Holm threshold)
   bootstrap_draws: 1000       # block-bootstrap draws
   event_estimation_bars: 70   # bars before an event used to fit the factor model (~10 trading days)
   event_window_bars: 3        # bars in an event window

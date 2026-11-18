@@ -118,7 +118,7 @@ class AnalysisSettings(BaseModel):
 
     factor_ids: list[NonBlankStr] = Field(default_factory=list)
     confound_factor_sd: float = Field(default=3.0, gt=0.0)
-    placebo_windows: int = Field(default=200, ge=10)
+    placebo_windows: int = Field(default=1000, ge=10)  # 4g: 1000 so p can reach alpha / 8
     bootstrap_draws: int = Field(default=1000, ge=100)
     event_estimation_bars: int = Field(default=70, ge=10)
     event_window_bars: int = Field(default=3, ge=1)

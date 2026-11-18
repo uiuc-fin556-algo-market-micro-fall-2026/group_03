@@ -26,6 +26,7 @@ from harness.agents.runner import DEFAULT_KEEP_RECENT_RESULTS, RoleResult, run_r
 from harness.core.models import Event, ImpactEstimate, ImpactTarget, MarketEvidence, Outcome
 from harness.llm.client import LLMClient
 from harness.quant.attribution import attribute
+from harness.quant.holm import holm
 from harness.runtime.router import dependent_targets
 from harness.tools.analysis import (
     analysis_seed,
@@ -82,6 +83,7 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
     move_pts = float(move.payload.get("delta_pts", 0.0)) if move else 0.0
     moved = abs(move_pts) + 1e-9 >= scenario_rules(ctx, ctx.as_of).min_move_pts
     out: list[MarketEvidence] = []
+    rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for tid in targets:
         target = view.get(tid)
         if not isinstance(target, ImpactTarget) or not target.ticker:
@@ -157,6 +159,9 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 common["lookback_start"] = max(start, pair.returns.index[0].to_pydatetime())
             if fields["status"] == "insufficient_data" and not fields["note"]:
                 fields["note"] = "insufficient data"
+        rows.append((common, fields))
+    _holm(rows, a.attribution_alpha)
+    for common, fields in rows:
         prev = ctx.store.objects.get(common["id"])
         if isinstance(prev, MarketEvidence):
             ev = prev.next_version(
@@ -167,6 +172,33 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
         ctx.store.objects.put(ev)
         out.append(ev)
     return out
+
+
+def _holm(rows: list[tuple[dict[str, Any], dict[str, Any]]], alpha: float) -> None:
+    """Holm-Bonferroni across the targets of this attribution (session 4g), in place.
+
+    Family: targets with both p-values. A target's p is ``max(p_residual, p_placebo)`` (the rule
+    needs both). A target that cleared both raw conditions but not Holm fails
+    ``multiple_testing``; ``passed`` needs the move and Holm.
+    """
+    ps = {
+        common["id"]: max(fields["p_value"], fields["placebo_p"])
+        for common, fields in rows
+        if fields.get("p_value") is not None and fields.get("placebo_p") is not None
+    }
+    result = holm(ps, alpha=alpha)
+    for common, fields in rows:
+        r = result.get(common["id"])
+        if r is None:
+            continue
+        fields.update(
+            holm_p=r.adjusted,
+            family_size=r.family_size,
+            family_rank=r.rank,
+            multiple_testing_clear=r.rejected,
+        )
+        if fields["status"] == "passed" and not r.rejected:
+            fields["status"] = "no_detectable_market_evidence"
 
 
 def _reset(fields: dict[str, Any]) -> dict[str, Any]:
@@ -189,6 +221,10 @@ def _reset(fields: dict[str, Any]) -> dict[str, Any]:
         placebo_method="circular_shift",
         driver_controls=[],
         control_betas={},
+        multiple_testing_clear=None,
+        holm_p=None,
+        family_size=0,
+        family_rank=0,
         note=None,
     )
     return blank | fields
