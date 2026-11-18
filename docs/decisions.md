@@ -1503,3 +1503,56 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   Lean: 2 seeds, events Oct 15 → Nov 4 (~8M tokens); standard: 3 seeds (~16M). **Waiting for the
   user's decision on a power fix and on trimming the orchestrator's state summary first.**
 - **Reason:** the full tier's scorer and tooling, ready to run once the budget is approved.
+
+### 2026-11-18 — Session 4f methods (written before any evaluation run)
+- **Phase:** 4f (follow-up to 4e's findings), approved by the user (plan Q1–Q4 as recommended).
+- **1. Placebo: circular time-shift on the full sample** (replaces the attributor's event-window
+  placebo; the analysts' window `placebo_test` tool is unchanged):
+  - Statistic: the studentized t of the attributed driver's beta in the attribution regression
+    (same `hac_hc3` se). Placebo draws: shift the attributed driver's `dp` circularly by `k` rows
+    over the regression sample (returns, factors and the other drivers fixed), re-estimate, keep
+    `t_k`. Shifts `k` in `[m, n - m]` with `m = 2 * hac_lags` (the Newey–West lag rule), 200
+    seeded draws (`analysis.placebo_windows`), or every eligible shift if fewer. Two-sided
+    `p = (1 + #{|t_k| >= |t|}) / (n_shifts + 1)`; condition 3 is `p < attribution_alpha`.
+  - Why (statistics): under H0 (the driver's `dp` is unrelated to the residual return process,
+    both stationary), a circular shift keeps each series' distribution and autocorrelation exactly
+    and breaks only their alignment, so `t_k` are draws from the null distribution, including the
+    heavy tails a few large jump bars give `t` (which the normal p of condition 2 misses: 4b's
+    9.3% residual-only false passes). It uses every bar instead of 1–3 windows. Studentizing makes
+    each draw account for its own design (collinearity, leverage). Shifts inside the dependence
+    range are excluded. The circular wrap adds one discontinuity, negligible for hundreds of rows.
+  - Computed exactly by Frisch–Waugh–Lovell (the other regressors are fixed across shifts; the
+    leverage of the full design is the others' leverage plus a rank-one term), tested against
+    direct refits.
+  - **Condition 2 is kept** (HAC t, normal p), as design §9 asks for both: a slightly more
+    conservative rule.
+- **History: all of it up to `as_of`** (`analysis.attribution_lookback_days: null`, now the default
+  in code and in both midterms scenarios; a number still cuts the history). ASSUMPTION: **a stable
+  beta over the whole history**. Under a constant beta every bar is informative (se ~ 1/sqrt(sum
+  dp^2)); a 60-day cut discards earlier jumps. True for the generator, **not guaranteed on real
+  data: revisit in phase 7** (time-varying effects would argue for a window or a weighted
+  history).
+- **2. One regression with every driver:** `r = a + sum_j beta_j dp_j + sum_f lam_f F_f + e` over
+  every scenario driver with quotes at `as_of`; the attributed driver's beta is reported, the
+  others' are stored as controls. Matches 4c's additive-effects ASSUMPTION, so beta_d is the
+  partial gap the combine expects. Rows missing any driver's `dp` are dropped, never set to 0.
+  Collinearity (House/Senate) widens se; it does not bias beta. Confounded bars: the union over
+  drivers of bars where that driver's `|dp|` reaches the trigger with a factor beyond
+  `confound_factor_sd` (the regression is joint, so a shock bar contaminates every column).
+  `MarketEvidence` gains `placebo_method` and `driver_controls` (defaults; `schema_version`
+  unchanged). The scorer's confounding check becomes: no **passed** version's regression sample
+  contains a planted shock bar where some driver's move reached the trigger (there are no event
+  windows any more).
+- **3. Width of the combined interval: protocol** (on seeds 0–19, already seen; diagnostics only):
+  (a) a seed-cluster bootstrap CI of 4e's 89.4% (targets in a seed share outcomes); (b)
+  simulation-based calibration: the system's own inputs (stated priors, probabilities, bands,
+  copula) with synthetic truths drawn from the system's assumed model (no `truth/`): ~80% means
+  the implementation is calibrated; (c) ablations against the real truths: band off; independent
+  outcomes instead of the copula. **A component is changed only if (b) or (c) isolates it and
+  there is a modelling reason**; otherwise the finding is "no modelling cause found", with (a).
+- **4. Orchestrator state summary:** instances list `tools` only as additions/removals against
+  their role's default grant; `last_summary` cut to 200 characters; null and empty fields left
+  out; compact JSON. Which instances are shown does not change. Measured before/after on the
+  stored phase 3 LLM run.
+- **Evaluation:** after all of the above, the math tier runs **once** on fresh seeds 20–39; the
+  4b coverage test and the null / false-pass tests must keep passing.
