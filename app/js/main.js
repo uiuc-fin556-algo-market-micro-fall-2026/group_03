@@ -4,12 +4,13 @@
 
 import { errorText, get, send } from "./api.js";
 import { clear, h, mount } from "./dom.js";
-import { dayTime, day, isoZ, month, prob } from "./format.js";
+import { dayTime, day, isoZ, prob } from "./format.js";
 import { icon } from "./icons.js";
 import { buildHash, parseHash } from "./router.js";
 import {
   axisLabels,
   floorToStep,
+  labelText,
   nextTick,
   playbackTimes,
   prevTick,
@@ -303,7 +304,7 @@ function renderScrubber() {
     els.range,
     els.thumb,
     h("div", { class: "labels", "aria-hidden": "true" }, labels.at.map((d) =>
-      h("span", { style: { left: `${ctx.scale.toFrac(d) * 100}%` } }, labels.unit === "month" ? month(d) : day(d)))));
+      h("span", { style: { left: `${ctx.scale.toFrac(d) * 100}%` } }, labelText(d, labels.unit)))));
 }
 
 // ------------------------------------------------------------------ rail: counts, budget, escalations

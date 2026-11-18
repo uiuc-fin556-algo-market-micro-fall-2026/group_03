@@ -82,11 +82,27 @@ export function monthStarts(start, end) {
   return out;
 }
 
-/** Day labels when the window is too short for months (the mini fixture covers three days). */
-export function axisLabels(start, end) {
+const HOUR = 3_600_000;
+const HOUR_STEPS = [1, 2, 3, 6, 12];
+
+/** Every ``every`` hours on the UTC clock (00:00, 06:00, ...) inside [start, end]. */
+function hourMarks(start, end, every) {
+  const step = every * HOUR;
+  const out = [];
+  for (let t = Math.ceil(ms(start) / step) * step; t <= ms(end); t += step) out.push(new Date(t));
+  return out;
+}
+
+/** Axis labels for a run window: months for a season, days for weeks, and hours for a run shorter
+ * than 3 days (at most ``maxHours`` labels, on round hours). */
+export function axisLabels(start, end, { maxHours = 8 } = {}) {
   const span = ms(end) - ms(start);
   const DAY = 86_400_000;
   if (span > 45 * DAY) return { unit: "month", at: monthStarts(start, end) };
+  if (span < 3 * DAY) {
+    const every = HOUR_STEPS.find((k) => span / (k * HOUR) <= maxHours) || 24;
+    return { unit: "hour", at: hourMarks(start, end, every) };
+  }
   const out = [];
   const a = new Date(ms(start));
   let d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate()));
@@ -97,6 +113,19 @@ export function axisLabels(start, end) {
     d = new Date(d.getTime() + every * DAY);
   }
   return { unit: "day", at: out };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The text of one axis label: "Jun"; "Nov 4"; "06:00", or "Nov 4" at midnight on an hour axis. */
+export function labelText(d, unit) {
+  const t = new Date(ms(d));
+  const dayText = `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}`;
+  if (unit === "month") return MONTHS[t.getUTCMonth()];
+  if (unit === "hour" && (t.getUTCHours() || t.getUTCMinutes())) {
+    return `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
+  }
+  return dayText;
 }
 
 /** The times a playback visits from ``from`` to ``to`` (inclusive), every ``stepMs``. */

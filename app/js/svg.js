@@ -8,7 +8,8 @@ import {
   sparkline,
 } from "./charts.js";
 import { s } from "./dom.js";
-import { effect, month } from "./format.js";
+import { effect } from "./format.js";
+import { labelText } from "./scrubber.js";
 
 const DRIVER_CLASSES = ["d1", "d2", "d3"];
 
@@ -89,7 +90,7 @@ export function oddsSvg(drivers, { start, end, asOf, labels, width = 460, height
   }
   for (const d of labels.at) {
     parts.push(s("text", { class: "tick", x: x(d.getTime()), y: height - 4, "text-anchor": "middle" },
-      labels.unit === "month" ? month(d) : `${d.getUTCDate()}`));
+      labelText(d, labels.unit)));
   }
   const ax = x(Math.min(Math.max(new Date(asOf).getTime(), t0), t1));
   parts.push(s("rect", { class: "future", x: ax, y: pad.t, width: Math.max(width - pad.r - ax, 0),

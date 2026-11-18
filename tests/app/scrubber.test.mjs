@@ -55,9 +55,21 @@ test("axis labels: months for a season, days for a short run", () => {
   const months = s.axisLabels(START, END);
   assert.equal(months.unit, "month");
   assert.equal(months.at.length, 6); // Jun..Nov
-  const days = s.axisLabels("2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z");
+  const days = s.axisLabels("2026-11-01T06:00:00Z", "2026-11-04T21:00:00Z");
   assert.equal(days.unit, "day");
-  assert.deepEqual(days.at.map((d) => d.toISOString().slice(0, 10)), ["2026-11-04"]);
+  assert.deepEqual(days.at.map((d) => d.toISOString().slice(0, 10)), ["2026-11-02", "2026-11-03", "2026-11-04"]);
+});
+
+test("axis labels: hours on round clock times for a run shorter than 3 days", () => {
+  const hours = s.axisLabels("2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z"); // 39 h
+  assert.equal(hours.unit, "hour");
+  assert.deepEqual(hours.at.map((d) => s.labelText(d, hours.unit)),
+    ["06:00", "12:00", "18:00", "Nov 4", "06:00", "12:00", "18:00"]);
+  const short = s.axisLabels("2026-11-03T06:30:00Z", "2026-11-03T10:00:00Z"); // 3.5 h: every hour
+  assert.deepEqual(short.at.map((d) => s.labelText(d, "hour")), ["07:00", "08:00", "09:00", "10:00"]);
+  assert.ok(s.axisLabels("2026-11-01T00:00:00Z", "2026-11-03T23:00:00Z").at.length <= 8); // 71 h
+  assert.equal(s.labelText("2026-11-04T00:00:00Z", "day"), "Nov 4");
+  assert.equal(s.labelText("2026-06-01T00:00:00Z", "month"), "Jun");
 });
 
 test("playback visits every step and ends exactly at the end", () => {
