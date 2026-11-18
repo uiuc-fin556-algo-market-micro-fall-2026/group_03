@@ -89,7 +89,7 @@ export async function render(root, ctx) {
   function drawDrivers() {
     mount(driversEl, state.data.drivers.map((d, i) => {
       const c = choice({ ...d, picked: state.picks[d.contract_id] });
-      const title = d.label || d.title;
+      const title = outcomeWords(d) ? d.title : d.label || d.title; // the words go on their own line
       return h("section", { class: ["card", "pick-card", driverClass(i)], dataset: { contract: d.contract_id } },
         h("div", { class: "driver-top" },
           h("div", { class: "driver-title" }, h("span", { class: "swatch" }), title),

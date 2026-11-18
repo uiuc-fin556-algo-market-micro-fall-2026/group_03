@@ -118,7 +118,7 @@ export function pickRows(t, drivers) {
     const words = outcomeWords(d);
     return {
       contractId: e.contract_id,
-      title: d.label || d.title,
+      title: words ? e.contract_id : d.label || d.title, // with the scenario's words, they name the pick
       index: d.index,
       picked: words ? words[e.picked] : e.picked === "yes" ? "Yes" : "No",
       cell: est ? effect(e.cell_mean) : statusText(e.cell_status),

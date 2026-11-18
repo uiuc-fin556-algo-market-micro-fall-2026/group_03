@@ -110,6 +110,7 @@ test("the scenario's own outcome words, when it gives them", () => {
   const rows = w.pickRows({ picks: [{ contract_id: "H", picked: "no", cell_status: "no_detectable_effect" }] },
     [{ contract_id: "H", title: "t", label: "House flips", no_label: "House holds" }]);
   assert.equal(rows[0].picked, "House holds");
+  assert.equal(rows[0].title, "H"); // not "House flips: House holds"
 });
 
 test("unpicked drivers are the ones at market odds", () => {
