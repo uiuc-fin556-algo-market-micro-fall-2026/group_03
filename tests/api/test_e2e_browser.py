@@ -167,3 +167,43 @@ def test_pick_the_winners(browser: Any, app_url: str) -> None:
     assert checked == "true"
     assert not errors, errors
     page.close()
+
+
+def test_present_mode_runs_the_whole_replay(browser: Any, app_url: str) -> None:
+    """Session 5d: Present plays the run from its start to its end with code-written captions
+    (one per frame, never empty), logs no error, and Exit returns to the overview with the rail."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.add_init_script(
+        "window.__frames = []; new MutationObserver(() => {"
+        " const v = document.querySelector('[data-view=\"present\"]');"
+        " const p = v && v.querySelector('.caption-bar p');"
+        " if (p) window.__frames.push([v.dataset.asOf, p.textContent]);"
+        "}).observe(document, {childList: true, subtree: true});"
+    )
+    page.goto(f"{app_url}#present?run=api_test")
+    page.wait_for_selector('[data-view="present"] .caption-bar', timeout=30_000)
+    assert page.evaluate("document.body.classList.contains('presenting')")  # rail hidden
+    # The first render is at the run's clock; playback then restarts from the run's start. Renders
+    # are debounced (a busy machine may skip a frame), so wait on the recorded frames: an early
+    # one first, then the end after it.
+    start, end = "2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z"
+    page.wait_for_function(
+        f"() => {{ const f = window.__frames; const i = f.findIndex(x => x[0] < '{end}');"
+        f" return i >= 0 && f.slice(i).some(x => x[0] === '{end}'); }}",
+        timeout=120_000,
+    )
+    frames: list[list[str]] = page.evaluate("window.__frames")
+    times = sorted({t for t, _ in frames})
+    assert _t(times[0]) <= _t("2026-11-03T09:00:00Z")  # from the start (06:00), give or take
+    assert times[-1] == end and len(times) >= 10  # through to its end, step by step
+    assert start <= times[0]
+    assert all(text.strip() for _, text in frames)  # every frame has a caption
+    assert len({text for _, text in frames}) >= 2  # captions follow the replay
+    page.click(".caption-bar button")
+    page.wait_for_selector('[data-view="overview"]', timeout=30_000)
+    assert not page.evaluate("document.body.classList.contains('presenting')")
+    assert not errors, errors
+    page.close()
