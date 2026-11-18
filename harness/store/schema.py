@@ -200,6 +200,7 @@ WHERE t.version = (SELECT MAX(v.version) FROM {spec.table} AS v WHERE v.id = t.i
 # See docs/decisions.md "Object store: append-only guard".
 
 CONNECTION_PRAGMAS = ("PRAGMA recursive_triggers = ON",)
+READ_TIMEOUT = 60.0  # seconds a read-only connection waits for a writer (see Database)
 
 
 def _append_only_ddl(table: str) -> list[str]:
@@ -311,16 +312,37 @@ class Database:
     statement runs under the lock.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, readonly: bool = False) -> None:
+        """``readonly`` (phase 5b readers: the API while a worker writes): open an existing file
+        without running the schema statements, which would take the write lock, and wait up to
+        ``READ_TIMEOUT`` seconds for a writer's transaction instead of failing as "locked"."""
         self.path = path
+        self._lock = threading.RLock()
+        if readonly:
+            self.connection = sqlite3.connect(
+                f"{path.resolve().as_uri()}?mode=ro",
+                uri=True,
+                isolation_level=None,
+                check_same_thread=False,
+                timeout=READ_TIMEOUT,
+            )
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
-        self._lock = threading.RLock()
         for pragma in CONNECTION_PRAGMAS:
             self.connection.execute(pragma)
         with self.write() as conn:
             for stmt in all_ddl():
                 conn.execute(stmt)
+
+    def schema_ready(self) -> bool:
+        """True once the store's tables exist. A writer creates the file a moment before it commits
+        the schema (all tables in one transaction), so a read-only reader checks this first."""
+        rows = self.read(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (ALL_TABLES[-1],),
+        )
+        return bool(rows and rows[0][0])
 
     @contextmanager
     def write(self) -> Iterator[sqlite3.Connection]:

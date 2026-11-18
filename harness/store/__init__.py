@@ -52,9 +52,10 @@ class RunStore:
         self.logs = CallLog(db)
 
     @classmethod
-    def open(cls, path: Path, *, scenario_id: str) -> RunStore:
-        """Open (creating if needed) the store file at ``path``."""
-        return cls(Database(path), scenario_id)
+    def open(cls, path: Path, *, scenario_id: str, readonly: bool = False) -> RunStore:
+        """Open (creating if needed) the store file at ``path``; ``readonly`` opens an existing
+        file for reading only, never taking the write lock (see ``Database``)."""
+        return cls(Database(path, readonly=readonly), scenario_id)
 
     def close(self) -> None:
         self.db.close()

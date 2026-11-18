@@ -1,0 +1,24 @@
+# API test scenario (phase 5a) on the committed mini fixture (synthetic). Run from the repo root.
+# Same as mini_synthetic.yaml plus the phase 4 parts the API serves: Bayesian aggregation with
+# Monte Carlo forecasts (and their shape) and the verifier panel. Double estimates are off.
+id: scn_mini_api
+question: How would the three synthetic driver outcomes affect these companies?
+dataset: tests/fixtures/mini_dataset
+drivers: [HOUSE_D, SENATE_D, GOV_XX]
+targets: [SYN_ENRG, SYN_XXUT, SYN_NUL1, SYN_WEAK]
+budget:
+  max_llm_calls_per_run: 100
+  max_tokens_per_run: 500000
+  max_steps_per_role: 8
+research:
+  analyst_group_size: 4
+  min_target_score: 0.5
+  horizon_days: 1
+domain_tags: [test, synthetic]
+analysis:
+  factor_ids: [MKT, SECTOR_ENERGY, SECTOR_UTIL, RATES]
+  aggregation: bayesian
+  mc_draws: 2000
+verify:
+  enabled: true
+  double_estimate_sample_rate: 0.0

@@ -1752,3 +1752,276 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   confounding PASS. Not adopted.
 - **Checklist:** ticked only `make check` green; the math-tier item (not all four checks) and the
   full-system item (not run) stay open. Summary in `docs/phases/phase-4.md`.
+
+### 2026-11-18 — Forecast shape
+- **Phase:** 5a
+- **Decision** (`harness/quant/montecarlo.py`, `harness/quant/bayesian.py`, `Forecast.shape`), approved
+  (5a Q1, option A, with the user's safeguard). phase-5.md asks for "a small binned density from the
+  stored draws", but the draws are not stored (only `mc_draws` and `mc_seed`), and they can't be rebuilt
+  later: the copula correlation comes from market history at `as_of` and is not stored either. So the
+  shape is computed **when the forecast is written** and stored on it:
+  - `ForecastShape`: 40 bins over the central 99.8% of the draws (ASSUMPTION), `density` per unit of
+    the effect, integrating to `mass_in_range`; `band_widening` = the `ci_level` interval width with
+    the probability bands ÷ the width with every band off; `widening_level` = `ci_level`.
+  - **Safeguard: no forecast number changes.** The bins come from the same draws, which consume no
+    randomness. The band-off run uses a **separate generator** (same seed, its own stream) that still
+    draws the band's normals and throws them away. The two runs then share every other random number,
+    so the factor isolates the band (common random numbers) without more draws. The main stream's
+    code path is unchanged. `shape` is carried into new forecast versions but is **not** one of the
+    fields compared to decide whether a version is written, so turning shape on or off never changes
+    which versions exist. Tests: same mean, sd and intervals with shape on/off (independent and copula);
+    the whole mini replay gives an identical store digest on/off once the forecasts' `shape` key is
+    removed.
+  - The factor is **not** ≥ 1 by construction: in a bimodal mixture a small band can narrow a central
+    interval slightly (measured 0.9997). It is reported as it is.
+  - Flag `analysis.forecast_shape` (default true) and `BayesInputs.shape`. `simple` forecasts, nulls,
+    pending forecasts and stores written before 5a have `shape: null`. The API returns that as "no
+    shape stored", never a curve fitted to mean and sd. The field has a default, so `schema_version`
+    is unchanged (as in 4c).
+- **Options considered:** (A) store at write time; (B) rebuild the draws in the API from the stored
+  inputs plus the data layer (duplicates the aggregator, re-estimates the copula, fragile).
+- **Reason:** the UI must draw the real (possibly bimodal) distribution without computing anything,
+  and the numbers already stored must not move.
+
+### 2026-11-18 — API: runs, `as_of`, nulls and privacy
+- **Phase:** 5a
+- **Decision** (`harness/api/`), approved in the 5a plan:
+  - **Runs, not just scenarios.** There is one store per run, and the scenario id comes from the scenario file,
+    so a scenario can have several runs. `create_app(runs_root, open_data)` serves every
+    `<runs_root>/*/store.sqlite` that has a `runs` row. `/scenarios/{id}/…` reads that scenario's latest run, or
+    `?run=<run_id>`. ASSUMPTION: "latest" = latest `runs.created_at` (the run's start on the replay clock), then
+    run id; the store records no wall-clock creation time.
+  - **`as_of`:** ISO 8601 with a zone; a naive or unparseable time is 422. Missing means the run's clock (its
+    last replay day's clock time; for a static run, its latest forecast). A time after the clock is limited to
+    the clock. Every response repeats the `as_of` used and the `run_clock`. Objects are read through
+    `ObjectStore.as_of`, and log rows are kept when `created_at <= as_of` (log rows carry replay-clock times).
+  - **Run settings:** the analysis and verify settings are not in the store, so the endpoints that recombine
+    cells (matrix, graph) load the run's scenario file and use it only if its sha256 equals the run's recorded
+    `config_hash`; otherwise they answer 409. They never guess.
+  - **Data endpoints** (`/drivers`, `/sources/{id}`, added in the plan, Q3) read through the data interfaces.
+    The adapter is built by the caller (`scripts/api.py`), never imported by `harness/api` (rule 1). The app
+    checks that the dataset's manifest equals the one the run recorded.
+  - **Null is a result:** every route is serialised with `exclude_none`, so a value that doesn't exist is
+    absent: a `no_detectable_effect` forecast or cell has `status` and no `mean` key. The core models already
+    forbid numbers on nulls; the API adds no zeros.
+  - **Privacy:** responses hold no filesystem paths, environment values, prompts or raw LLM replies (the store
+    keeps none of the latter). Activity and lineage return call summaries only: role, agent, tool, tokens,
+    latency, ok/error, directive reason. Tests: sentinel secrets in the environment and every environment value
+    of 8+ characters are absent from every GET route's response; sentinels the fixture LLM puts in every reply's
+    free text and backend details are absent; so is every line of the role prompt files.
+- **Reason:** the screens need point-in-time reads of one run, with nothing from after the scrubber's time.
+
+### 2026-11-18 — API: activity, changelog windows, escalations
+- **Phase:** 5a
+- **Decision** (`harness/api/activity.py`):
+  - **Activity is grouped by replay-clock step, not by event** (ASSUMPTION). Every call made while handling an
+    event runs at that event's time, but two events at one step share that time, and call rows carry no event
+    id. So each step lists its events (routing, directives with the orchestrator's `reason`, the verifier
+    reviews of that event with every gate's status) and the tool and LLM call summaries made at that time.
+    Optional `from` (exclusive) and `limit` (the latest n steps).
+  - **Budget:** the scenario's caps, the LLM calls and tokens used up to `as_of`, the simulated days closed by
+    then (`replay_days`), and "today" (the UTC date of `as_of`).
+  - **Changelog:** material entries by default (`include_minor=true` for all), in `(from, to]`, with `to`
+    limited to `as_of`. `from` after `to` is 422. Compare = two `as_of` reads plus this window; no new math.
+    The stored `old`/`new` numbers are retyped so a null version carries no number keys.
+  - **Escalations:** `/escalations` is the queue across every run (filter `scenario=` / `run=`). Each run's rows
+    are cut at `as_of` limited to that run's clock.
+- **Reason:** the AI-reasoning timeline needs events, then directives, then calls, without inventing a link
+  from a call to an event that the store doesn't record.
+
+### 2026-11-18 — API: drivers
+- **Phase:** 5a
+- **Decision** (`harness/api/drivers.py`, `GET /scenarios/{id}/drivers`, added in the 5a plan, Q3): per driver
+  and venue at `as_of`, read through the data interfaces:
+  - the latest quote (p = mid with a bid and an ask, else last), spread and volume;
+  - `p_7d_ago` and `change_7d` from the snapshot seven days earlier (absent when there is no quote then; never 0);
+  - the resolution once it is public;
+  - an hourly series, the last quote of each hour (ASSUMPTION: hourly is enough for a chart), from
+    `series_from` (default `as_of − 30 days`).
+
+  `probability_of_record` is the forecaster's own (`driver_probabilities` on the venue of record; 1 / 0 once
+  resolved). A test checks it against every stored forecast version's `probabilities_used`. Markers are the
+  run's `market_move` and `resolution` events for the contract, so the chart's ticks are the events the system
+  actually reacted to.
+- **Reason:** the Overview and Compare screens need odds per venue without the frontend touching data files.
+
+### 2026-11-18 — API: evidence graph
+- **Phase:** 5a
+- **Decision** (`harness/api/graph.py`, `GET /scenarios/{id}/targets/{target}/graph`): nodes in four columns,
+  and every edge between existing nodes, all computed in code:
+  - **Columns:** sources → claims and market evidence → one "if this outcome happens" node per cell (the
+    aggregator's own cells at `as_of`) → the forecast.
+  - **Edges:** `quotes` (source → claim), `cites` (claim → the cell whose estimate cites it), `combined`
+    (market evidence the cell combined), `not_used` (market evidence that didn't pass or wasn't accepted, still
+    drawn), `weighted` (cell → forecast, weighted by the outcome's probability).
+  - **Rejected claims** are drawn red and dashed, never hidden: claims a failing `source_check` gate names,
+    and (ASSUMPTION) `write_claim` calls the tool refused whose `about` shares an actor with the target's cited
+    claims. A refused claim cites nothing, so the actor is the only link to a target the store records. Its
+    intended source is drawn as "not visible at as_of" when it doesn't exist yet.
+  - **Arithmetic:** design §9 step 1 for the current forecast version: per driver, the outcome probability
+    used × the cell mean, summed to `analytic_mean`. It is computed from the cells at the **version's own
+    time**, so it is exactly what that version used. A null or pending cell gets a note and no product; a
+    driver with no products has no `contribution` (never 0). The stored `forecast_mean` comes alongside:
+    for Monte Carlo forecasts the probability band can move the mean slightly from the analytic sum.
+- **Reason:** mockup v2's evidence graph: click any box for its quote, its checks, or the forecast's arithmetic.
+
+### 2026-11-18 — API: the config hash of a capped run (5a fix)
+- **Phase:** 5b (fixes 5a)
+- **Decision:** a run started with budget caps (`make replay MAX_LLM_CALLS=… MAX_TOKENS=…`, and every `POST /runs`)
+  records `config_hash` = sha256(file + the caps given), even when a cap equals the file's own value. 5a compared
+  only the plain file hash, so the matrix and graph of any capped run answered 409. The API now also accepts the
+  hash of the file plus any combination of the two overridable caps (`max_llm_calls_per_run`,
+  `max_tokens_per_run`) at the manifest's values, and loads the scenario with those caps. The helpers
+  (`with_budget_overrides`, `overridden_hash`) live in `harness/core/scenario_config.py`, so the worker can use
+  them. A test checks they agree with `scripts/run_static.py`.
+- **Reason:** found while building the worker. A run's settings must still be known for capped runs, without
+  ever guessing: any other change to the file still gives 409.
+
+### 2026-11-18 — Replay control
+- **Phase:** 5b
+- **Decision** (`harness/runtime/replay.py` `StepControl`, `harness/runtime/worker.py`, `harness/store/control.py`,
+  `harness/api/control.py`), approved (5b Q1–Q4):
+  - **Hook:** `ReplayRunner(control=...)` calls `before_step(prev, now)` before each clock step (it may wait, or
+    return False to stop) and `after_step(now)` after it. A control never writes to the run store. Tests: a
+    paused, stepped and resumed run ends with the same store digest as a straight run; so does a run whose
+    worker died and was relaunched.
+  - **Command table:** `runs/<id>/control.sqlite`, append-only `commands` (pause / resume / step / stop) and
+    `status` (latest row wins), kept apart from `store.sqlite`. Wall-clock times (control plane).
+  - **Worker:** its own process. `scripts/replay_worker.py` is started detached (`start_new_session`) by
+    `SubprocessLauncher`, so an API restart or a page reload doesn't stop it. Pause holds the next step (an
+    event already being handled finishes first). `step` runs exactly one clock step, then pauses. `speed` is
+    simulated hours per wall-clock second (default 1; `0` = as fast as possible).
+  - **Liveness** is a process check (`worker.pid`, `/proc`, zombies count as dead), not a heartbeat: during a
+    real step the worker may make LLM calls for minutes without writing. The API writes "starting" before it
+    launches, so the worker's own rows always come later. A dead worker that never finished shows as `lost`.
+  - **Stop is final** (Q4). `resume` on a lost worker relaunches it over the existing store, which resumes from
+    the last *daily* checkpoint: up to a simulated day is redone and its LLM calls are spent again. Before the
+    first checkpoint a lost run can't be resumed (409). Both caveats are in every run status (`notes`).
+  - **`POST /runs`** (Q2, Q3): `scenario` is a plain file name in the scenario folder (pattern, no separators
+    or leading dot, and the resolved path must stay inside the folder). `run_id` must match
+    `[A-Za-z0-9_-]{1,64}`. **Both `max_llm_calls` and `max_tokens` are required**; `orchestrator` defaults to
+    `rule`. It refuses (409) while `ANTHROPIC_API_KEY` is set in the API's environment; the worker refuses too.
+    Invalid moves are 409 and list the allowed ones; bad bodies are 422 and create nothing.
+- **Reason:** phase-5.md §5b. The run must survive the UI, and steering it must not change what it computes.
+
+### 2026-11-18 — API: threat model
+- **Phase:** 5b
+- **Decision** (`harness/api/security.py`), from the user's 5b review. **Assets:** the replay runs (which spend
+  LLM calls on the user's subscription) and the run data. **Setting:** no authentication, one person per
+  container. Uvicorn binds 0.0.0.0 inside the container; the container publishes port 8000 on the host's
+  127.0.0.1 only, so other machines can't reach it. **Threat:** another web page open in the same browser
+  making requests to `localhost:8000`: forms, `fetch`, or DNS rebinding (an attacker's host name re-pointed at
+  127.0.0.1). **Defences**, checked for every request before any route:
+  1. **Host allowlist** (`localhost:<port>`, `127.0.0.1:<port>`; 400 otherwise). A rebinding page sends its own
+     host name, so it's refused even though it reached 127.0.0.1.
+  2. **Foreign `Origin` refused** (403), including `null`. Browsers send `Origin` on cross-origin requests and
+     on every POST/DELETE.
+  3. **`Sec-Fetch-Site: cross-site` refused** (403), where the browser sends it.
+  4. **POST/DELETE need `Content-Type: application/json`** (415). A form or a "simple" cross-site request can't
+     set it without a CORS preflight.
+  5. **No CORS middleware**, so no preflight ever succeeds and no response carries
+     `Access-Control-Allow-Origin`.
+
+  Tests cover each, plus a cross-site form POST that never reaches the launcher.
+- **Out of scope:** processes inside the container, and other local users of the host (one person per
+  container); TLS (loopback only).
+- **Reason:** a local, unauthenticated API that can start paid work must not be drivable from a web page.
+
+### 2026-11-18 — Live feed: SSE instead of WebSocket
+- **Phase:** 5b
+- **Decision** (`harness/api/stream.py`, `GET /runs/{id}/stream`): Server-Sent Events, not the WebSocket of design
+  §6.
+  - **Why it's enough:** the feed only goes server → browser, and commands are ordinary POSTs. The browser's
+    `EventSource` reconnects by itself and sends `Last-Event-ID`.
+  - **Mechanics:** the stream polls the run store (default every 0.5 s) and sends forecast versions, changelog
+    entries, events, directives (with their reason), verifier reviews and call summaries, using 5a's response
+    models (same null and privacy rules). Each table's rows stay in order; tables are merged by replay-clock
+    time. Worker `status` messages follow each poll's replay messages (they're on the wall clock). `end` comes
+    once the run is over and everything has been sent. A comment line every 15 s keeps the connection open.
+  - **Cursor:** the message `id` is the last `rowid` sent from each table (SQLite dialect). Reconnecting with
+    it gives exactly the messages after it (test).
+  - **The API never creates `store.sqlite`:** until the worker has, the stream only reports status.
+  - **Limit:** a run started with `make replay` (no command table) is streamed as it stands, then ends.
+- **Reason:** phase-5.md §5b; simpler than WebSocket and enough for a one-way feed.
+
+### 2026-11-18 — Readers never take the write lock (flaky live-feed test)
+- **Phase:** 5b fix
+- **Decision** (`harness/store/schema.py`, `harness/store/control.py`, `harness/api/`): opening a run store always
+  ran its schema statements inside a write transaction. So the API, a pure reader, asked for SQLite's write lock
+  while the worker wrote, and under parallel load it gave up after 5 s with "database is locked". That was the
+  cause of `test_a_live_run_streams_as_it_is_stepped` failing about 1 run in 2.
+  - **Read-only opens:** `RunStore.open(..., readonly=True)` / `ControlStore(..., readonly=True)` open the file
+    read-only (`mode=ro`), run no schema statements, and wait up to 60 s for a writer's commit. The API's
+    registry, run status reads and live feed use them.
+  - **Schema readiness:** a store counts as ready (`Database.schema_ready()`) only once its tables are committed.
+    A worker creates the file a moment before that, so the live feed waits and the run list skips a store that
+    isn't ready yet.
+  - **Rollback journal kept** (not WAL): tests and checkpoints copy store files, and a WAL file could leave
+    committed rows behind.
+  - **Two stream fixes found on the way:**
+    - the feed sends one `status` per state transition in the status rows, so a short state ("paused") can't
+      fall between two polls;
+    - a run between its "starting" row and its `worker.pid` no longer shows as "lost". `worker.pid` is written
+      atomically, and a failed launch is recorded as `failed`.
+  - **The test** waits on explicit conditions, each with its own 300 s timeout, and checks the stream thread's
+    errors and completion.
+  - **Verified:** 20 consecutive rounds under `pytest -n auto`, with the other process-spawning tests (control,
+    worker, replay control, read-only store) in each round: 20/20 passed. The rounds before each fix showed
+    1/11 and then 2/20 failures.
+- **Reason:** a UI process must be able to read a run while it's being written, without ever blocking or
+  breaking the writer.
+
+### 2026-11-18 — Web frontend (phase 5c)
+- **Phase:** 5c
+- **Decision** (`app/`, `harness/api/web.py`), approved in the 5c plan (Q1, Q3, Q4):
+  - **One server:** `make app` (and its alias `make api`) serves the frontend at `/` and the API under `/api`,
+    behind the same request guard. Frontend responses carry a strict CSP: this origin only, no inline script
+    or style attributes, no framing. So no CDN load can happen even by accident. `/api` responses don't carry
+    it, because FastAPI's `/api/docs` developer page loads Swagger UI from a CDN.
+  - **No build step:** plain ES modules. All logic is in pure modules (`format`, `scrubber`, `router`,
+    `api`, `charts`, `compare`, `captions`, `state`), tested with `node --test` (`make test-js`, part of
+    `make check`, no npm packages). Views only draw.
+  - **No HTML injection:** text from the API (claims, quotes, titles, the reporter's words) goes into text
+    nodes through `dom.h()` / `dom.add()`, never `innerHTML`. Styles go through the CSSOM, which the CSP
+    allows. A test fails on `innerHTML`, `eval`, inline handlers or styles, any `http(s)://` URL, and any
+    `.append(` outside `dom.js`. The last rule exists because the DOM's own `append` turns `null` into the
+    text "null", a bug the Node smoke test caught.
+  - **Before a browser exists:** `tests/api/test_frontend_smoke.py` serves the app on a free localhost port
+    and renders all nine views in Node through a minimal DOM (`tests/app/smoke/`), at three times, with
+    clicks on a matrix cell and every graph box. It fails on exceptions, "NaN"/"undefined"/"null" in the
+    text, or a null forecast not labelled "No detectable effect".
+  - **Play:** for a finished run, Play is a *playback*. It moves `as_of` from the start (or the scrubber)
+    to the clock and re-reads; nothing is recomputed. With `prefers-reduced-motion` it jumps event to event
+    once a second. For a live run started through the API, Play/Pause send `resume`/`pause`, `›` sends
+    `step`, and the view follows the SSE stream while the scrubber is at the clock. The scrubber snaps to
+    event ticks and the replay clock's steps. Its state is mirrored in the URL hash, so a reload shows the
+    same moment.
+  - **Belief curves** are drawn from the stored bins (`Forecast.shape`), never a normal curve fitted to the
+    mean and sd. Null and pending forecasts draw no curve and show words.
+  - **Where the real data differs from the mockup** (Q3):
+    - **Macro-shock lines:** the mockup knows macro-shock days from the hidden truth. The UI marks the
+      windows the attributor itself flagged as confounded, plus the run's real market moves and resolutions.
+    - **The "example numbers" badge** is the run's real status.
+    - **Avatars** are initials, coloured from the name (never from any affiliation).
+  - **End-to-end and screenshots** (Q4): Playwright 1.64.1, with Chromium baked into the dev container image
+    at build time (`.devcontainer/Dockerfile`; the browser is downloaded as `node`, and only `install-deps`
+    runs as root). `tests/api/test_e2e_browser.py` skips until the rebuild, and a test checks that the pin in
+    pyproject.toml and the Dockerfile agree. `scripts/screenshots.py --run-id <id>` saves every screen
+    (light/dark, 1440/390 px) to `runs/screens/<id>/` for the visual review.
+- **Reason:** phase-5.md §5c: no build step, no CDN, the API is the only data source, and polish is part of done.
+
+### 2026-11-18 — Confounded-window markers (5c)
+- **Phase:** 5c
+- **Decision** (`harness/api/drivers.py`, `DriverMarker`): `/drivers` also marks every bar the attributor excluded
+  as **confounded** (design §14: a market factor moved more than `confound_factor_sd` robust sds in that bar).
+  - **Source:** these bars come from the `excluded_windows` of the market evidence visible at `as_of`. They're
+    the code-detected stand-in for the mockup's macro-shock lines; only the sealed truth knows which days were
+    macro shocks, and the UI never reads it.
+  - **One marker per bar and driver,** whichever targets flagged it (the largest |z| is kept), with
+    `factor_id` and `z`. There's no `event_id`, which is now optional on `DriverMarker`. A bar appears only
+    once the evidence that flagged it exists, and never after `as_of`.
+  - **Drawing:** dashed lines in the odds chart (market moves are thin amber lines), with a legend entry
+    "confounded window (excluded)", and grey ticks on the scrubber.
+  - **Tests:** against the mini run's own exclusions at several times, plus an injected bar flagged by two
+    targets.
+- **Reason:** 5c Q3, approved: show what the system itself detected, and nothing it can't know.

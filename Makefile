@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static replay score score-math eval
+.PHONY: install test lint typecheck check doctor synth run-static replay score score-math eval api app test-js
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -21,7 +21,7 @@ typecheck:
 
 # lint + typecheck + test + secret scan / large-file guard. Run before every commit.
 # The pre-commit hooks scan staged changes; `gitleaks git` also scans every commit already in history.
-check: lint typecheck test
+check: lint typecheck test test-js
 	uv run pre-commit run --all-files
 	gitleaks git --redact --no-banner .
 
@@ -72,3 +72,14 @@ score-math:
 # The phase 4 acceptance run: the math tier on 20 seeds. Must pass before phase 4 closes.
 eval:
 	$(MAKE) score-math SEEDS=20 $(if $(FIRST_SEED),FIRST_SEED=$(FIRST_SEED)) $(if $(WORKERS),WORKERS=$(WORKERS))
+
+# The web app (phase 5): the frontend at http://localhost:8000/ and the API under /api (FastAPI +
+# uvicorn), over runs/. `make api` is the same server. Optional: RUNS=dir (default runs), PORT=n.
+app:
+	uv run python scripts/api.py --runs-dir $(or $(RUNS),runs) --port $(or $(PORT),8000)
+
+api: app
+
+# Frontend logic tests (phase 5c): Node's built-in test runner, no npm packages.
+test-js:
+	node --test "tests/app/*.test.mjs"

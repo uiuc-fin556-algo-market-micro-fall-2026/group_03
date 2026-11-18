@@ -1,0 +1,68 @@
+// node --test: app/js/scrubber.js (scrubber <-> as_of mapping)
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as s from "../../app/js/scrubber.js";
+
+const START = "2026-06-01T00:00:00Z";
+const END = "2026-11-05T00:00:00Z";
+const H = 3_600_000;
+
+test("time <-> track position round-trips and clamps", () => {
+  const sc = s.timeScale(START, END);
+  assert.equal(sc.toFrac(START), 0);
+  assert.equal(sc.toFrac(END), 1);
+  assert.equal(sc.toFrac("2020-01-01T00:00:00Z"), 0);
+  assert.equal(sc.toFrac("2030-01-01T00:00:00Z"), 1);
+  const t = "2026-08-17T12:00:00Z";
+  assert.equal(sc.fromFrac(sc.toFrac(t)).toISOString(), new Date(t).toISOString());
+  assert.equal(sc.fromFrac(2).toISOString(), new Date(END).toISOString());
+  assert.throws(() => s.timeScale(END, START));
+});
+
+test("the replay clock stops on steps", () => {
+  const t = s.floorToStep("2026-06-01T05:59:00Z", START, H);
+  assert.equal(t.toISOString(), "2026-06-01T05:00:00.000Z");
+  assert.equal(s.floorToStep("2026-05-01T00:00:00Z", START, H).toISOString(), new Date(START).toISOString());
+});
+
+const DRIVERS = [
+  { driver: { contract_id: "A" }, markers: [
+    { at: "2026-07-02T10:00:00Z", kind: "market_move", event_id: "e1" },
+    { at: "2026-11-04T06:00:00Z", kind: "resolution", event_id: "e2" },
+  ] },
+  { driver: { contract_id: "B" }, markers: [{ at: "2026-07-02T10:00:00Z", kind: "market_move", event_id: "e3" }] },
+];
+
+test("ticks are sorted, de-duplicated, and snap within a tolerance", () => {
+  const ticks = s.ticksFrom(DRIVERS);
+  assert.deepEqual(ticks.map((k) => k.kind), ["market_move", "resolution"]);
+  assert.equal(s.snap("2026-07-02T11:00:00Z", ticks, 2 * H).toISOString(), "2026-07-02T10:00:00.000Z");
+  assert.equal(s.snap("2026-07-02T15:00:00Z", ticks, 2 * H).toISOString(), "2026-07-02T15:00:00.000Z");
+  assert.equal(s.prevTick("2026-07-02T10:00:00Z", ticks), null);
+  assert.equal(s.nextTick("2026-07-02T10:00:00Z", ticks).kind, "resolution");
+  assert.equal(s.prevTick("2026-12-01T00:00:00Z", ticks).kind, "resolution");
+});
+
+test("axis labels: months for a season, days for a short run", () => {
+  const months = s.axisLabels(START, END);
+  assert.equal(months.unit, "month");
+  assert.equal(months.at.length, 6); // Jun..Nov
+  const days = s.axisLabels("2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z");
+  assert.equal(days.unit, "day");
+  assert.deepEqual(days.at.map((d) => d.toISOString().slice(0, 10)), ["2026-11-04"]);
+});
+
+test("playback visits every step and ends exactly at the end", () => {
+  const times = s.playbackTimes("2026-11-03T06:00:00Z", "2026-11-03T08:30:00Z", H);
+  assert.deepEqual(times.map((d) => d.toISOString().slice(11, 16)), ["06:00", "07:00", "08:00", "08:30"]);
+  assert.equal(s.isFuture("2026-11-03T09:00:00Z", "2026-11-03T08:30:00Z"), true);
+  assert.equal(s.isFuture("2026-11-03T08:30:00Z", "2026-11-03T08:30:00Z"), false);
+});
+
+test("confounded windows become ticks too (they have no event id)", () => {
+  const ticks = s.ticksFrom([{ driver: { contract_id: "A" }, markers: [
+    { at: "2026-07-02T10:00:00Z", kind: "market_move", event_id: "e1" },
+    { at: "2026-07-03T15:00:00Z", kind: "confounded", factor_id: "MKT", z: -6.3 },
+  ] }]);
+  assert.deepEqual(ticks.map((k) => [k.kind, k.eventId]), [["market_move", "e1"], ["confounded", undefined]]);
+});

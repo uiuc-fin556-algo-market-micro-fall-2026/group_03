@@ -187,6 +187,7 @@ def bayes_inputs(
             mc_draws=analysis.mc_draws,
             neutral_prior_sd=analysis.neutral_prior_sd,
             min_prior_sd=analysis.min_prior_sd,
+            shape=analysis.forecast_shape,
         ),
         corr,
     )

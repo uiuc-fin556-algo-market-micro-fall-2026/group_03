@@ -1,0 +1,107 @@
+// Time scrubber logic (phase 5c): the mapping between a run's time window and a position on the
+// track, its ticks, snapping and playback steps. Pure functions, no DOM.
+
+const ms = (t) => (t instanceof Date ? t.getTime() : new Date(t).getTime());
+
+/** A linear map between [start, end] (times) and [0, 1] (fraction of the track). */
+export function timeScale(start, end) {
+  const a = ms(start);
+  const b = ms(end);
+  if (!(b > a)) throw new Error("end must be after start");
+  const clamp = (t) => Math.min(Math.max(t, a), b);
+  return {
+    start: a,
+    end: b,
+    toFrac: (t) => (clamp(ms(t)) - a) / (b - a),
+    fromFrac: (f) => new Date(a + Math.min(Math.max(f, 0), 1) * (b - a)),
+    clamp: (t) => new Date(clamp(ms(t))),
+  };
+}
+
+/** Round a time down to the run's step (the replay clock only stops on steps). */
+export function floorToStep(t, start, stepMs) {
+  const a = ms(start);
+  const n = Math.floor((ms(t) - a) / stepMs);
+  return new Date(a + Math.max(n, 0) * stepMs);
+}
+
+/** The nearest tick within ``toleranceMs`` of ``t``, else ``t`` itself. */
+export function snap(t, ticks, toleranceMs) {
+  let best = null;
+  for (const k of ticks) {
+    const d = Math.abs(ms(k.at) - ms(t));
+    if (d <= toleranceMs && (best === null || d < best.d)) best = { d, at: ms(k.at) };
+  }
+  return new Date(best ? best.at : ms(t));
+}
+
+/** Ticks from driver markers (market moves, resolutions), sorted and de-duplicated by time+kind. */
+export function ticksFrom(drivers) {
+  const seen = new Set();
+  const out = [];
+  for (const d of drivers || []) {
+    for (const m of d.markers || []) {
+      const key = `${m.at}|${m.kind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ at: m.at, kind: m.kind, contract: d.driver.contract_id, eventId: m.event_id });
+    }
+  }
+  return out.sort((x, y) => ms(x.at) - ms(y.at));
+}
+
+/** The tick strictly before / after ``t`` (for the ‹ › buttons), or null. */
+export function prevTick(t, ticks) {
+  let found = null;
+  for (const k of ticks) if (ms(k.at) < ms(t)) found = k;
+  return found;
+}
+
+export function nextTick(t, ticks) {
+  for (const k of ticks) if (ms(k.at) > ms(t)) return k;
+  return null;
+}
+
+/** First instant of each month inside [start, end], for the axis labels. */
+export function monthStarts(start, end) {
+  const a = new Date(ms(start));
+  const b = ms(end);
+  const out = [];
+  let d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1));
+  if (d.getTime() < a.getTime()) d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1));
+  while (d.getTime() <= b) {
+    out.push(d);
+    d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  }
+  return out;
+}
+
+/** Day labels when the window is too short for months (the mini fixture covers three days). */
+export function axisLabels(start, end) {
+  const span = ms(end) - ms(start);
+  const DAY = 86_400_000;
+  if (span > 45 * DAY) return { unit: "month", at: monthStarts(start, end) };
+  const out = [];
+  const a = new Date(ms(start));
+  let d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate()));
+  if (d.getTime() < a.getTime()) d = new Date(d.getTime() + DAY);
+  const every = span > 14 * DAY ? 7 : 1;
+  while (d.getTime() <= ms(end)) {
+    out.push(d);
+    d = new Date(d.getTime() + every * DAY);
+  }
+  return { unit: "day", at: out };
+}
+
+/** The times a playback visits from ``from`` to ``to`` (inclusive), every ``stepMs``. */
+export function playbackTimes(from, to, stepMs) {
+  const out = [];
+  for (let t = ms(from); t <= ms(to); t += stepMs) out.push(new Date(t));
+  if (!out.length || out[out.length - 1].getTime() !== ms(to)) out.push(new Date(ms(to)));
+  return out;
+}
+
+/** True when ``t`` is after the scrubber time: drawn grey as "not yet known". */
+export function isFuture(t, asOf) {
+  return ms(t) > ms(asOf);
+}

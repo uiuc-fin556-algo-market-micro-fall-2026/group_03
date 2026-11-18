@@ -100,6 +100,8 @@ make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run
 make score RUN=<run_id>          # score a finished replay vs its synthetic truth (no LLM) -> runs/<run_id>/score.md
 make score-math SEEDS=n [FIRST_SEED=n] [WORKERS=n] [CALIBRATION=1]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
 make eval        # make score-math SEEDS=20: the phase 4 acceptance run (not part of make check)
+make app         # web app on port 8000: frontend at /, API under /api (make api = same); http://localhost:8000/
+make test-js     # frontend logic tests (node --test, no npm packages); part of make check
 ```
 
 ## Layout
@@ -115,14 +117,15 @@ harness/
   llm/         # [1] LLMClient interface, FakeLLM, ClaudeCLIClient, ClaudeAPIClient
   synthetic/   # [1] synthetic generator + its config
   store/       # [2] SQLite object store (append-only, versioned), repositories
+               # [5] control.sqlite: a run's command table (control.py)
   tools/       # [2] tool registry, typed tools, per-role permissions, as_of injection, call log
   agents/      # [2] role runner, role definitions; prompts/ holds one .md prompt per role
   quant/       # [2] aggregator; [4] attribution, placebo, Monte Carlo, Bayesian combine; [8] lead-lag
   runtime/     # [3] event bus, market-move detector, router, orchestrator, directives,
-               #     per-event/day budgets, replay runner
+               #     per-event/day budgets, replay runner; [5] replay worker (worker.py)
   verify/      # [4] verifier panel gates
   eval/        # [4] scoring vs synthetic truth; [8] resolution scoring
-  api/         # [5] FastAPI read + control API, live feed
+  api/         # [5] FastAPI read + control API, live feed (SSE), request guard (security.py)
   links/       # [6] cross-scenario link queries
 app/           # [5] web frontend: index.html, styles/, js/, vendor/ (served by FastAPI; no build step)
 scenarios/     # [2] scenario config files (YAML): domain words allowed here

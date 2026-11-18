@@ -31,6 +31,7 @@ from harness.core.models import (
     Claim,
     Forecast,
     ForecastInterval,
+    ForecastShape,
     ImpactEstimate,
     ImpactTarget,
     MarketEvidence,
@@ -39,7 +40,7 @@ from harness.quant.aggregate import AggregateResult, Cell, Driver, combine_cell
 from harness.quant.band import ProbabilityBand
 from harness.quant.combine import CellPrior, DriverPosterior, combine_driver
 from harness.quant.joint import JointOutcomeModel
-from harness.quant.montecarlo import LEVELS, DriverDraw, mc_seed, simulate
+from harness.quant.montecarlo import LEVELS, DriverDraw, Shape, mc_seed, simulate
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class BayesInputs:
     mc_draws: int = 20_000
     neutral_prior_sd: float = 0.10
     min_prior_sd: float | None = None
+    shape: bool = True  # phase 5a: store the binned density; never changes the numbers
 
 
 def latest_passed(evidence: Sequence[MarketEvidence]) -> dict[tuple[str, str], MarketEvidence]:
@@ -105,6 +107,18 @@ def _moments(cell: Cell) -> tuple[float, float] | None:
     if cell.status == "no_detectable_effect":
         return 0.0, 0.0  # math only: a null is never stored or shown as 0
     return None
+
+
+def _shape(s: Shape | None) -> ForecastShape | None:
+    if s is None:
+        return None
+    return ForecastShape(
+        bin_edges=list(s.edges),
+        density=list(s.density),
+        mass_in_range=min(max(s.mass_in_range, 0.0), 1.0),
+        band_widening=s.band_widening,
+        widening_level=s.widening_level,
+    )
 
 
 def aggregate_bayesian(
@@ -196,7 +210,15 @@ def aggregate_bayesian(
             forecasts.append(Forecast(status="no_detectable_effect", **base))  # type: ignore[arg-type]
             continue
         seed = mc_seed(scenario_id, target.id)
-        mc = simulate(draws, bayes.joint, n=bayes.mc_draws, seed=seed, levels=levels)
+        mc = simulate(
+            draws,
+            bayes.joint,
+            n=bayes.mc_draws,
+            seed=seed,
+            levels=levels,
+            shape=bayes.shape,
+            widening_level=ci_level,
+        )
         main = mc.interval(ci_level)
         forecasts.append(
             Forecast(
@@ -211,6 +233,7 @@ def aggregate_bayesian(
                 ],
                 mc_draws=mc.n,
                 mc_seed=seed,
+                shape=_shape(mc.shape),
                 **base,  # type: ignore[arg-type]
             )
         )

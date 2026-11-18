@@ -1,0 +1,61 @@
+// node --test: app/js/format.js
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as f from "../../app/js/format.js";
+
+test("effects are signed percent with a real minus", () => {
+  assert.equal(f.effect(0.005), "+0.5%");
+  assert.equal(f.effect(-0.018), "−1.8%");
+  assert.equal(f.effect(0.00001), "±0.0%");
+  assert.equal(f.effect(0.1234, 2), "+12.34%");
+});
+
+test("a missing number is never shown as 0", () => {
+  for (const v of [null, undefined, NaN, "0.1"]) {
+    assert.equal(f.effect(v), "");
+    assert.equal(f.prob(v), "");
+    assert.equal(f.interval(v, 0.1), "");
+  }
+  assert.equal(f.effectOrStatus({ status: "no_detectable_effect" }), f.NO_EFFECT);
+  assert.equal(f.effectOrStatus({ status: "pending" }), f.PENDING);
+  assert.equal(f.effectOrStatus(null), f.PENDING);
+  assert.equal(f.effectOrStatus({ status: "estimated", mean: -0.004 }), "−0.4%");
+  assert.equal(f.effectOrStatus({ status: "estimated" }), "", "estimated without a mean: nothing");
+});
+
+test("held estimates are named, never shown as plain pending", () => {
+  assert.equal(f.statusText("pending", { e1: "escalated" }), "Escalated for review");
+  assert.equal(f.statusText("pending", { e1: "awaiting_review" }), "Awaiting review");
+  assert.equal(
+    f.effectOrStatus({ status: "pending", held_estimates: { a: "in_review", b: "escalated" } }),
+    "Escalated for review",
+  );
+});
+
+test("probabilities and point changes", () => {
+  assert.equal(f.prob(0.613), "61%");
+  assert.equal(f.probDigits(0.087), "9");
+  assert.deepEqual(f.points(-0.17), { text: "17.0 pts", dir: "down", arrow: "▼" });
+  assert.equal(f.points(0.014).dir, "up");
+  assert.equal(f.points(0.0001).dir, "flat");
+  assert.equal(f.points(null), null);
+  assert.equal(f.signedPoints(0.134), "+13.4 pts");
+  assert.equal(f.interval(-0.049, 0.04), "−4.9% to +4.0%");
+});
+
+test("dates are UTC", () => {
+  assert.equal(f.day("2026-10-15T00:00:00Z"), "Oct 15");
+  assert.equal(f.dayTime("2026-10-14T14:05:00Z"), "Oct 14 14:05 UTC");
+  assert.equal(f.month("2026-06-30T23:00:00-02:00"), "Jul");
+  assert.equal(f.isoZ(new Date(Date.UTC(2026, 9, 15, 6))), "2026-10-15T06:00:00Z");
+});
+
+test("labels", () => {
+  assert.equal(f.targetLabel("tgt_SYN_ENRG"), "SYN_ENRG");
+  assert.equal(f.initials("Sen. Maya Okonkwo-Lind"), "MO");
+  assert.equal(f.initials("Rep. Dana Whitcombe"), "DW");
+  assert.equal(f.initials("Tom Kesselring"), "TK");
+  assert.equal(f.initials(""), "?");
+  assert.equal(f.tokens(1400), "1.4k tok");
+  assert.equal(f.tokens(30), "30 tok");
+});
