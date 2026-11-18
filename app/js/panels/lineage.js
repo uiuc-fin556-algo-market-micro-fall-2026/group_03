@@ -7,6 +7,7 @@ import { icon } from "../icons.js";
 const GATE_NAMES = {
   point_in_time: "Point-in-time",
   source_check: "Source check",
+  operator_flag: "Operator flag",
   rationale_ids: "Rationale ids",
   overconfidence: "Overconfidence",
   placebo: "Placebo",

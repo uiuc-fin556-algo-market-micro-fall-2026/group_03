@@ -25,6 +25,7 @@ from typing import Any
 from harness.core.models import (
     ActorProfile,
     Claim,
+    ClaimFlag,
     DriverMarket,
     Event,
     Forecast,
@@ -125,6 +126,9 @@ OBJECT_SPECS: tuple[TableSpec, ...] = (
             "outcome": _field("outcome"),
         },
     ),
+    # phase 5e: operator flags on claims (a store from before 5e has no such table; readers use
+    # harness.verify.accepted.claim_flags, which treats a missing table as no flags)
+    TableSpec(ClaimFlag, "claim_flags", {"claim_id": _field("claim_id")}),
 )
 
 SPEC_BY_MODEL: dict[type[VersionedModel], TableSpec] = {s.model: s for s in OBJECT_SPECS}

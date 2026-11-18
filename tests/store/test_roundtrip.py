@@ -16,7 +16,7 @@ SAMPLES = sample_objects()
 
 
 def test_samples_cover_every_core_type() -> None:
-    assert len({type(o) for o in SAMPLES}) == 11  # nine + MarketEvidence (4b) + Verification (4d)
+    assert len({type(o) for o in SAMPLES}) == 12  # nine + MarketEvidence, Verification, ClaimFlag
 
 
 @pytest.mark.parametrize("obj", SAMPLES, ids=lambda o: type(o).__name__)

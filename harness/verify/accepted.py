@@ -11,14 +11,21 @@
 
 Estimates without an accepted version are reported by their latest review's outcome, so a cell
 held back for budget reasons reads "awaiting review" and never plain "pending".
+
+**Operator flags** (phase 5e, :func:`hold_flagged`): an estimate that cites a claim with an active
+:class:`~harness.core.models.ClaimFlag` never reaches the forecast, whatever version and whether or
+not verification is on; it is held as ``in_review`` until it is re-reviewed without the claim or
+the flag is withdrawn. A cell left with no usable estimate reads "in review" (or "no detectable
+effect" when its other estimates are nulls), never a number.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from harness.core.models import ImpactEstimate, MarketEvidence, Verification
+from harness.core.models import ClaimFlag, ImpactEstimate, MarketEvidence, Verification
 from harness.quant.aggregate import Held, HeldState
 from harness.store import StoreView
 from harness.store.objects import StoreError
@@ -117,6 +124,42 @@ def accepted_evidence(view: StoreView, latest: Sequence[MarketEvidence]) -> list
         elif m.version in accepted_versions(view, m.id):
             out.append(m)
     return out
+
+
+def claim_flags(view: StoreView) -> dict[str, ClaimFlag]:
+    """Claim id -> its active flag at the view's time. A store from before phase 5e has no flag
+    table: no flags."""
+    try:
+        found = view.query(ClaimFlag)
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return {}
+        raise
+    return {f.claim_id: f for f in found if f.active}
+
+
+def flagged_citations(est: ImpactEstimate, flags: dict[str, ClaimFlag]) -> list[str]:
+    return [c for c in dict.fromkeys(est.claim_ids) if c in flags]
+
+
+def hold_flagged(
+    view: StoreView, estimates: Sequence[ImpactEstimate], held: Sequence[Held] = ()
+) -> tuple[list[ImpactEstimate], list[Held]]:
+    """Drop every estimate citing a flagged claim; record it as held ``in_review``."""
+    flags = claim_flags(view)
+    if not flags:
+        return list(estimates), list(held)
+    keep: list[ImpactEstimate] = []
+    out = list(held)
+    seen = {h.estimate_id for h in out}
+    for e in estimates:
+        if flagged_citations(e, flags):
+            if e.id not in seen:
+                out.append(Held(e.id, e.outcome_id, e.target_id, "in_review"))
+                seen.add(e.id)
+            continue
+        keep.append(e)
+    return keep, out
 
 
 def verified_inputs(

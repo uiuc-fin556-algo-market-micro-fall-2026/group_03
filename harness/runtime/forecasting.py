@@ -61,7 +61,7 @@ from harness.runtime.router import RoutedEvent
 from harness.runtime.sources import iso
 from harness.store import ChangelogRecord, RunStore, StoreView, TargetChange
 from harness.tools.context import ToolContext
-from harness.verify.accepted import accepted_evidence, verified_inputs
+from harness.verify.accepted import accepted_evidence, hold_flagged, verified_inputs
 from harness.verify.panel import VerifierPanel
 
 _CONTENT = (
@@ -260,6 +260,7 @@ class Forecaster:
         held: list[Held] = []
         if self._verify.enabled:  # phase 4d: only verified versions reach the forecast
             estimates, held = verified_inputs(view, estimates)
+        estimates, held = hold_flagged(view, estimates, held)  # phase 5e: operator flags
         bayes = None
         if self._analysis.aggregation == "bayesian":
             # the bands from the market odds: a fixed driver keeps its band's random numbers

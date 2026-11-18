@@ -31,6 +31,7 @@ from harness.data.interfaces import DataSource
 from harness.store import StoreView
 from harness.store.objects import StoreError
 from harness.tools.knowledge import MIN_QUOTE_CHARS, normalise
+from harness.verify.accepted import claim_flags, flagged_citations
 
 ID_PATTERN = re.compile(r"\b(?:clm|mev|est|doc)_[A-Za-z0-9_\-]*[A-Za-z0-9](?:@v\d+)?")
 _MEV_REF = re.compile(r"^(?P<id>mev_\S+?)@v(?P<v>\d+)$")
@@ -126,6 +127,16 @@ def source_check(
         if len(quote) < MIN_QUOTE_CHARS or quote not in normalise(doc.text):
             fails.append(f"claim {cid}: its quoted span is not in {c.source_id}")
     return _gate("source_check", fails)
+
+
+def operator_flag(view: StoreView, est: ImpactEstimate) -> GateResult:
+    """Phase 5e: the estimate cites no claim the operator flagged as wrong (active at the view)."""
+    flags = claim_flags(view)
+    fails = [
+        f"cites {cid}, flagged as wrong by the operator: {flags[cid].reason}"
+        for cid in flagged_citations(est, flags)
+    ]
+    return _gate("operator_flag", fails)
 
 
 def rationale_ids(

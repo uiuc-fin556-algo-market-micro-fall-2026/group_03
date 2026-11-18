@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from harness.core.models import (
     ActorProfile,
     Claim,
+    ClaimFlag,
     DriverMarket,
     Event,
     Forecast,
@@ -156,6 +157,7 @@ def sample_objects() -> list[VersionedModel]:
             gates=[GateResult(gate="point_in_time", kind="code", status="pass")],
             outcome="accepted",
         ),
+        ClaimFlag(id="flg_a", created_at=T1, claim_id="clm_a", reason="misread quote"),
     ]
 
 

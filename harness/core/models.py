@@ -528,6 +528,7 @@ class MarketEvidence(VersionedModel):
 GateName = Literal[
     "point_in_time",
     "source_check",
+    "operator_flag",  # phase 5e: cites no claim the operator flagged as wrong
     "rationale_ids",
     "overconfidence",
     "placebo",
@@ -587,3 +588,27 @@ class Verification(VersionedModel):
             if g.gate == name:
                 return g
         return None
+
+
+class ClaimFlag(VersionedModel):
+    """An operator's flag on a claim as wrong (phase 5e). Id ``flg_<claim id without clm_>``.
+
+    While ``active``, every estimate citing the claim is held out of the forecast (any version,
+    including an older accepted one) and fails the ``operator_flag`` gate, so the verifier panel
+    re-reviews it and sends it back to its proposer. Withdrawing a flag writes a new version with
+    ``active=False``; the held estimates then pass that gate again. Written by code from an
+    operator action; ``event_id`` is the ``user_edit`` event that recorded it.
+    See docs/decisions.md "Operator actions".
+    """
+
+    ID_PREFIX: ClassVar[str] = "flg_"
+
+    claim_id: NonBlankStr
+    active: bool = True
+    reason: NonBlankStr
+    by: Literal["user"] = "user"
+    event_id: str | None = None
+
+    @staticmethod
+    def id_for(claim_id: str) -> str:
+        return f"flg_{claim_id.removeprefix('clm_')}"

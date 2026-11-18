@@ -41,7 +41,7 @@ from harness.quant.bayesian import BayesInputs
 from harness.quant.joint import IndependentOutcomes
 from harness.runtime.forecasting import _drivers  # the forecaster's own driver list
 from harness.store import StoreView
-from harness.verify.accepted import accepted_evidence, verified_inputs
+from harness.verify.accepted import accepted_evidence, hold_flagged, verified_inputs
 
 
 def meta(r: ReadAt) -> Meta:
@@ -185,6 +185,7 @@ def cells_at(view: StoreView, cfg: ScenarioConfig) -> CellsAt:
     held: list[Held] = []
     if cfg.verify.enabled:
         estimates, held = verified_inputs(view, estimates)
+    estimates, held = hold_flagged(view, estimates, held)
     analysis = cfg.analysis
     bayes = None
     if analysis.aggregation == "bayesian":

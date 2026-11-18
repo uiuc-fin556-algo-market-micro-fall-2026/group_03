@@ -395,6 +395,7 @@ class VerifierPanel:
         rows: list[GateResult] = [
             g.point_in_time(view, est, at, evidence),
             g.source_check(view, self._data, est, at),
+            g.operator_flag(view, est),
             g.rationale_ids(view, self._data, est, at, evidence),
             g.overconfidence(view, est, previous, s, an),
             g.placebo(evidence, an),
