@@ -27,6 +27,7 @@ from harness.eval.checks import (
     null_control,
     raw_beta_hits,
     recovery,
+    unselected_gap_hits,
     zero_cells,
 )
 from harness.eval.math_tier import (
@@ -126,6 +127,15 @@ def build_math_score(results: Sequence[SeedResult], meta: dict[str, Any]) -> dic
         ),
         "coverage_gap_by_target": {
             t: _cov("gap", gap_hits([c for c in cells if c.ticker == t])) for t in tickers
+        },
+        # 4g: every effect cell, passed or not (no selection by the test)
+        "coverage_unselected_gap_effect_cells": _cov("unselected_gap", unselected_gap_hits(cells)),
+        "coverage_selected_gap_effect_cells": _cov(
+            "selected_gap", gap_hits([c for c in cells if c.planted != 0.0])
+        ),
+        "coverage_unselected_gap_by_target": {
+            t: _cov("unselected_gap", unselected_gap_hits([c for c in cells if c.ticker == t]))
+            for t in tickers
         },
         "coverage_combined_arm_a_hollow": _cov("combined_arm_a", forecast_hits(fc(ARM_A, floor))),
         "arm_a_forecast_status": dict(
@@ -297,8 +307,9 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         f"{rec['within_1se']} within 1 se, {rec['outside_1se']} outside, {rec['wrong_sign']} wrong"
         f" sign, **{rec['missed']} missed**; within-1-se share {rec['within_share']:.2f} "
         f"(line {rec['min_within_share']:.2f}) |",
-        f"| Null control | {ok(nul)} | {nul['false_passes']} false passes in {nul['n']} "
-        "null-target cells |",
+        f"| Null control (rate, line {100 * nul['max_rate']:.0f}%) | {ok(nul)} | "
+        f"{nul['false_passes']} false passes in {nul['n']} null-target cells "
+        f"({_pct(nul['rate'])}) |",
         f"| Coverage: posterior gap (arm A) | {ok(cg)} | {_cov_cell(cg)} |",
         f"| Coverage: combined forecast (arm B honest, min_prior_sd {s['min_prior_sd']}) | {ok(cc)}"
         f" | {_cov_cell(cc)} |",
@@ -344,6 +355,10 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         f"| … effect cells | {_cov_cell(s['reported']['coverage_raw_beta_effect_cells'])} |",
         f"| … zero cells | {_cov_cell(s['reported']['coverage_raw_beta_zero_cells'])} |",
         f"| Posterior gap, combined cells only (arm A; selected by passing) | {_cov_cell(cg)} |",
+        f"| … effect cells only, selected | "
+        f"{_cov_cell(s['reported']['coverage_selected_gap_effect_cells'])} |",
+        f"| Gap of every effect cell, passed or not (unselected) | "
+        f"{_cov_cell(s['reported']['coverage_unselected_gap_effect_cells'])} |",
         f"| Combined forecast, arm B honest | {_cov_cell(cc)} |",
         f"| Combined forecast, arm A (prior-dominated: hollow, not judged) | "
         f"{_cov_cell(s['reported']['coverage_combined_arm_a_hollow'])} |",
@@ -356,10 +371,14 @@ def render_math_markdown(s: dict[str, Any]) -> str:
     for k, v in s["reported"]["coverage_raw_beta_by_cell"].items():
         lines.append(f"| {k.replace('|', ' × ')} | {_cov_cell(v)} |")
     lines += ["", "Posterior gap and combined forecast by target:", ""]
-    lines += ["| Target | Gap (arm A) | Combined (arm B honest) |", "|---|---|---|"]
+    lines += [
+        "| Target | Gap, selected (arm A) | Gap, unselected | Combined (arm B honest) |",
+        "|---|---|---|---|",
+    ]
     for t, v in s["reported"]["coverage_gap_by_target"].items():
         combined = s["reported"]["coverage_combined_by_target"][t]
-        lines.append(f"| {t} | {_cov_cell(v)} | {_cov_cell(combined)} |")
+        unsel = s["reported"]["coverage_unselected_gap_by_target"][t]
+        lines.append(f"| {t} | {_cov_cell(v)} | {_cov_cell(unsel)} | {_cov_cell(combined)} |")
     lines += [
         "",
         "Arm A forecast statuses (role: status → count): "

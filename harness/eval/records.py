@@ -26,6 +26,7 @@ from harness.data.interfaces import DataSource
 from harness.eval.checks import CellRecord, EvidenceVersionRecord
 from harness.eval.truth_access import Truth
 from harness.quant.aggregate import Cell, Driver
+from harness.quant.combine import CellPrior, combine_driver
 from harness.store import RunStore
 from harness.store.objects import StoreView
 from harness.synthetic.configs import VENUE_A as PRICING_VENUE
@@ -108,8 +109,11 @@ def cell_records(
     targets: Sequence[ImpactTarget],
     drivers: Sequence[Driver],
     truth: Truth,
+    *,
+    neutral_prior_sd: float = 0.10,
 ) -> list[CellRecord]:
-    """``accepted``: both outcomes of the driver have a number in the forecast."""
+    """``accepted``: both outcomes of the driver have a number in the forecast. The unselected gap
+    (4g) combines the raw beta/se with the neutral prior whatever the evidence's status."""
     out: list[CellRecord] = []
     for t in targets:
         tt = truth.targets[t.ticker or ""]
@@ -131,10 +135,21 @@ def cell_records(
                     )
                     if ok is False
                 )
+                if found.multiple_testing_clear is False:
+                    failed = (*failed, "multiple_testing")
                 if found.status == "insufficient_data":
                     failed = ("insufficient_data", *failed)
                 status, nw = found.status, found.n_windows
                 raw_beta, raw_se = found.beta, found.se
+            unsel = None
+            if raw_beta is not None and raw_se is not None and raw_se > 0:
+                post = combine_driver(
+                    CellPrior.neutral(neutral_prior_sd),
+                    CellPrior.neutral(neutral_prior_sd),
+                    beta=raw_beta,
+                    se=raw_se,
+                )
+                unsel = (post.gap_mean, post.gap_sd)
             out.append(
                 CellRecord(
                     seed=seed,
@@ -150,6 +165,8 @@ def cell_records(
                     gap_mean=gap[0] if gap else None,
                     gap_sd=gap[1] if gap else None,
                     n_windows=nw,
+                    unselected_gap_mean=unsel[0] if unsel else None,
+                    unselected_gap_sd=unsel[1] if unsel else None,
                 )
             )
     return out

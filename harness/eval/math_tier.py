@@ -431,7 +431,15 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         by_ticker = {t.id: t.ticker or "" for t in targets}
 
         # cell records (arm A)
-        cells = cell_records(seed, view, result.cells, targets, drivers, truth)
+        cells = cell_records(
+            seed,
+            view,
+            result.cells,
+            targets,
+            drivers,
+            truth,
+            neutral_prior_sd=cfg.analysis.neutral_prior_sd,
+        )
 
         # forecasts: arm A from the store, arm B in memory
         forecasts: list[ForecastRecord] = []

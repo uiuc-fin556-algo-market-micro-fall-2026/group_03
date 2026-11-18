@@ -43,6 +43,7 @@ from harness.core.models import (
 from harness.core.scenario_config import load_scenario
 from harness.data.filestore import FileStoreAdapter
 from harness.eval.checks import (
+    NULL_MAX_RATE,
     CheckResult,
     ForecastRecord,
     ShockBar,
@@ -76,15 +77,21 @@ def _median(xs: list[float]) -> float | None:
     return statistics.median(xs) if xs else None
 
 
-def null_forecasts(forecasts: list[ForecastRecord], null_tickers: set[str]) -> CheckResult:
+def null_forecasts(
+    forecasts: list[ForecastRecord], null_tickers: set[str], max_rate: float = NULL_MAX_RATE
+) -> CheckResult:
+    """4g: judged as a rate, like the math tier (with 2–3 seeds one false pass is 11–17%)."""
     rows = [f for f in forecasts if f.ticker in null_tickers]
     bad = [f for f in rows if f.status != "no_detectable_effect"]
+    rate = len(bad) / len(rows) if rows else 0.0
     return CheckResult(
         "null_control",
-        bool(rows) and not bad,
+        bool(rows) and rate <= max_rate + 1e-12,
         {
             "n": len(rows),
             "false_passes": len(bad),
+            "rate": rate,
+            "max_rate": max_rate,
             "false_pass_targets": [{"ticker": f.ticker, "status": f.status} for f in bad],
         },
     )
@@ -253,7 +260,15 @@ def score_run(run_dir: Path, *, dataset: Path | None = None) -> dict[str, Any]:
         agg = fc.compute([t.id for t in targets], at)
         tv = true_values(truth, data, markets, drivers, targets, at)
         seed = truth.seed
-        cells = cell_records(seed, view, agg.cells, targets, drivers, truth)
+        cells = cell_records(
+            seed,
+            view,
+            agg.cells,
+            targets,
+            drivers,
+            truth,
+            neutral_prior_sd=cfg.analysis.neutral_prior_sd,
+        )
         forecasts = []
         for f in sorted(agg.forecasts, key=lambda x: x.target_id):
             ticker = next(t.ticker or "" for t in targets if t.id == f.target_id)

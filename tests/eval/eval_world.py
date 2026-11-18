@@ -1,10 +1,11 @@
 """A small generated world for the evaluation-harness tests (imported by bare name).
 
 The committed mini fixture spans three days, too short for the attributor's history, so these
-tests generate a ~19-day variant of the ``mini`` config into a temporary directory: the same
+tests generate a ~34-day variant of the ``mini`` config into a temporary directory: the same
 four targets and drivers, one debate jump, one single-driver scandal, one macro shock, the
 result published at the end.
-Synthetic only; nothing is committed.
+Synthetic only; nothing is committed. 34 days: with Holm across 4 targets (4g) the shift placebo
+needs about 80 eligible shifts before any p can reach alpha / 4; the tests use seed 1.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ EVAL_WORLD: SyntheticConfig = MINI.model_copy(
     update={
         "name": "eval_world",
         "seed": 0,
-        "start": _utc(10, 16),
+        "start": _utc(10, 1),
         "end": _utc(11, 4, 21),
         "resolution_published_at": _utc(11, 4, 6),
         "drivers": _drivers(gov_b_opens=_utc(10, 20), gov_lag=timedelta(0)),

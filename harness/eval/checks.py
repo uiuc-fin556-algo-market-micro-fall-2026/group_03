@@ -12,8 +12,10 @@ Pass rules (approved in session 4e, docs/decisions.md "Evaluation harness"):
   Over every non-zero (target, driver) cell except the low-signal target: no **missed** effect
   (no combined number: the evidence did not pass, or was not accepted), no **wrong sign**, and a
   share of at least ``min_within_share`` (0.60; ~0.68 expected) within one posterior se.
-- **Null control:** no zero-effect target's cell ends with accepted (combined) market evidence.
-  "Every", taken literally. The zero cells of effect targets are reported by :func:`zero_cells`.
+- **Null control** (session 4g, a deviation from design §15's "every", like recovery): at most
+  ``max_rate`` (5%) of the zero-effect targets' cells end with accepted (combined) market
+  evidence. With a per-cell test at level alpha, "every" over 180 cells fails a correct system.
+  The zero cells of effect targets are reported by :func:`zero_cells`.
 - **Coverage:** 80% intervals contain the true value 75–85% of the time; the tiers say which
   intervals are pass/fail and which are reported only.
 - **Confounding:** no *passed* evidence version used a macro-shock bar where some driver's move
@@ -50,6 +52,9 @@ class CellRecord:
     gap_mean: float | None  # posterior yes - no, only where the evidence was combined
     gap_sd: float | None
     n_windows: int = 0
+    # 4g: raw beta/se combined with the neutral prior whether it passed or not (unselected)
+    unselected_gap_mean: float | None = None
+    unselected_gap_sd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -159,15 +164,23 @@ def recovery(
 # ------------------------------------------------------------------ null control
 
 
-def null_control(cells: Iterable[CellRecord], *, null_tickers: set[str]) -> CheckResult:
+NULL_MAX_RATE = 0.05
+
+
+def null_control(
+    cells: Iterable[CellRecord], *, null_tickers: set[str], max_rate: float = NULL_MAX_RATE
+) -> CheckResult:
     scored = [c for c in cells if c.ticker in null_tickers]
     bad = [c for c in scored if c.accepted]
+    rate = len(bad) / len(scored) if scored else 0.0
     return CheckResult(
         "null_control",
-        bool(scored) and not bad,
+        bool(scored) and rate <= max_rate + 1e-12,
         {
             "n": len(scored),
             "false_passes": len(bad),
+            "rate": rate,
+            "max_rate": max_rate,
             "false_pass_cells": [_key(c) for c in bad],
         },
     )
@@ -223,6 +236,17 @@ def gap_hits(cells: Iterable[CellRecord]) -> list[bool]:
         abs(c.gap_mean - c.planted) <= Z80 * c.gap_sd
         for c in cells
         if c.accepted and c.gap_mean is not None and c.gap_sd is not None
+    ]
+
+
+def unselected_gap_hits(cells: Iterable[CellRecord], *, effect_only: bool = True) -> list[bool]:
+    """Every cell's raw-evidence gap (neutral prior, passed or not) against the planted beta."""
+    return [
+        abs(c.unselected_gap_mean - c.planted) <= Z80 * c.unselected_gap_sd
+        for c in cells
+        if c.unselected_gap_mean is not None
+        and c.unselected_gap_sd is not None
+        and (c.planted != 0.0 or not effect_only)
     ]
 
 

@@ -20,6 +20,7 @@ from harness.eval.checks import (
     null_control,
     raw_beta_hits,
     recovery,
+    unselected_gap_hits,
     zero_cells,
 )
 
@@ -123,12 +124,15 @@ def test_null_control_passes_when_no_null_cell_has_accepted_evidence() -> None:
     assert r.passed and r.summary["n"] == 5 and r.summary["false_passes"] == 0
 
 
-def test_null_control_fails_on_one_false_pass() -> None:
-    cells = [null_cell(seed=s) for s in range(5)]
-    cells.append(null_cell(seed=5, status="passed", accepted=True, gap_mean=0.03, gap_sd=0.01))
-    r = null_control(cells, null_tickers={"T_NUL"})
-    assert not r.passed and r.summary["false_passes"] == 1
-    assert r.summary["false_pass_cells"] == [{"seed": 5, "ticker": "T_NUL", "contract_id": "C1"}]
+def test_null_control_is_judged_as_a_rate() -> None:
+    bad = dict(status="passed", accepted=True, gap_mean=0.03, gap_sd=0.01)
+    cells = [null_cell(seed=s) for s in range(19)] + [null_cell(seed=19, **bad)]
+    r = null_control(cells, null_tickers={"T_NUL"})  # 1 of 20 = 5%: at the line
+    assert r.passed and r.summary["false_passes"] == 1 and r.summary["rate"] == 0.05
+    assert r.summary["false_pass_cells"] == [{"seed": 19, "ticker": "T_NUL", "contract_id": "C1"}]
+    worse = cells + [null_cell(seed=20, **bad)]  # 2 of 21 = 9.5%
+    assert not null_control(worse, null_tickers={"T_NUL"}).passed
+    assert not null_control(cells, null_tickers={"T_NUL"}, max_rate=0.0).passed
 
 
 def test_zero_cells_diagnostic_counts_every_zero_cell() -> None:
@@ -261,3 +265,11 @@ def test_confounding_reports_unflagged_shock_bars(status: str) -> None:
     shock = ShockBar(seed=0, bar_ts=T0 + timedelta(days=1))  # in the lookback, not excluded
     r = confounding([version(status=status)], [shock])
     assert r.passed and r.summary["shock_bars_not_flagged"] == 1
+
+
+def test_unselected_gap_hits_count_every_effect_cell() -> None:
+    passed = cell(unselected_gap_mean=-0.08, unselected_gap_sd=0.02)
+    missed = cell(accepted=False, gap_mean=None, unselected_gap_mean=-0.03, unselected_gap_sd=0.02)
+    zero = null_cell(unselected_gap_mean=0.0, unselected_gap_sd=0.02)
+    assert unselected_gap_hits([passed, missed, zero]) == [True, False]
+    assert unselected_gap_hits([passed, missed, zero], effect_only=False) == [True, False, True]
