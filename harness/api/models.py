@@ -426,4 +426,59 @@ class EscalationList(Out):
     escalations: list[EscalationOut]
 
 
+# ------------------------------------------------------------------ drivers
+
+
+class QuotePoint(Out):
+    ts: datetime
+    p: float  # mid when there is a bid and an ask, else last
+    bid: float | None = None
+    ask: float | None = None
+
+
+class VenueOdds(Out):
+    """One venue's quotes for a driver, up to ``as_of``."""
+
+    venue: str
+    of_record: bool  # the venue the forecast uses
+    p: float | None = None  # latest; absent: no usable quote yet
+    method: Literal["mid", "last"] | None = None
+    quote_ts: datetime | None = None
+    bid: float | None = None
+    ask: float | None = None
+    spread: float | None = None
+    volume: float | None = None
+    p_7d_ago: float | None = None
+    change_7d: float | None = None  # p - p_7d_ago, probability units; absent without both
+    resolution: Literal["yes", "no"] | None = None  # once public at as_of
+    resolved_at: datetime | None = None
+    series: list[QuotePoint]  # hourly (the last quote of each hour), from series_from
+
+
+class DriverMarker(Out):
+    """An event on a driver's chart: a market move past threshold, or its resolution."""
+
+    event_id: str
+    kind: str
+    at: datetime
+    venue: str | None = None
+    p_before: float | None = None
+    p_after: float | None = None
+    value: str | None = None
+
+
+class DriverOut(Out):
+    driver: DriverMarket
+    outcome_label: str | None = None
+    probability_of_record: float | None = None  # what the forecast uses at as_of
+    venues: list[VenueOdds]
+    markers: list[DriverMarker]
+
+
+class DriversOut(Out):
+    meta: Meta
+    series_from: datetime
+    drivers: list[DriverOut]
+
+
 Json = dict[str, Any]

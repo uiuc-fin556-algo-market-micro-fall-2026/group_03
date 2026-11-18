@@ -1409,3 +1409,19 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     are cut at `as_of` limited to that run's clock.
 - **Reason:** the AI-reasoning timeline needs events, then directives, then calls, without inventing a link
   from a call to an event that the store doesn't record.
+
+### 2026-11-18 — API: drivers
+- **Phase:** 5a
+- **Decision** (`harness/api/drivers.py`, `GET /scenarios/{id}/drivers`, added in the 5a plan, Q3): per driver
+  and venue at `as_of`, read through the data interfaces:
+  - the latest quote (p = mid with a bid and an ask, else last), spread and volume;
+  - `p_7d_ago` and `change_7d` from the snapshot seven days earlier (absent when there is no quote then; never 0);
+  - the resolution once it is public;
+  - an hourly series, the last quote of each hour (ASSUMPTION: hourly is enough for a chart), from
+    `series_from` (default `as_of − 30 days`).
+
+  `probability_of_record` is the forecaster's own (`driver_probabilities` on the venue of record; 1 / 0 once
+  resolved). A test checks it against every stored forecast version's `probabilities_used`. Markers are the
+  run's `market_move` and `resolution` events for the contract, so the chart's ticks are the events the system
+  actually reacted to.
+- **Reason:** the Overview and Compare screens need odds per venue without the frontend touching data files.

@@ -16,12 +16,13 @@ from typing import Annotated, Any
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from harness.api import activity, evidence, queries
+from harness.api import activity, drivers, evidence, queries
 from harness.api.models import (
     ActivityOut,
     ChangelogOut,
     ClaimDetail,
     ClaimList,
+    DriversOut,
     EscalationList,
     ForecastList,
     LineageOut,
@@ -107,6 +108,18 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
         """Outcome x target cells at ``as_of``; a null cell has a status and no mean."""
         r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
         return queries.matrix(r)
+
+    @app.get("/scenarios/{scenario_id}/drivers", response_model=DriversOut, **NO_NONE)
+    def get_drivers(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        series_from: str | None = None,
+    ) -> DriversOut:
+        """Each driver's odds per venue at as_of: latest, 7-day change, hourly series, markers."""
+        info = registry.for_scenario(scenario_id, run)
+        r = read_at(registry, info, as_of)
+        return drivers.drivers(r, data_for(info), series_from=series_from)
 
     @app.get("/scenarios/{scenario_id}/claims", response_model=ClaimList, **NO_NONE)
     def get_claims(
