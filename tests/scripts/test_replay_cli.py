@@ -11,6 +11,7 @@ import pytest
 from scripted import ScriptedLLM
 
 from harness.llm.client import FakeLLM
+from harness.store import RunStore
 
 REPO = Path(__file__).resolve().parents[2]
 SCENARIO = "tests/fixtures/scenarios/mini_synthetic.yaml"
@@ -101,3 +102,113 @@ def test_refuses_to_run_with_anthropic_api_key_set(
         cli.main(argv, env={"ANTHROPIC_API_KEY": "x"})
     err = capsys.readouterr().err
     assert exc.value.code == 2 and "ANTHROPIC_API_KEY is set" in err and "x" not in err.split()
+
+
+# ------------------------------------------------------------------ phase 4e: --dataset, --from-run
+
+PARENT = ["--start", "2026-11-02T20:00:00Z", "--end", "2026-11-03T00:00:00Z"]
+
+
+def run_argv(cli: ModuleType, argv: list[str]) -> int:
+    code: int = cli.main(argv, llm=FakeLLM(ScriptedLLM("mini_synthetic.yaml")), env={})
+    return code
+
+
+def test_a_fork_continues_the_parent_like_an_uninterrupted_run(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = tmp_path / "runs"
+    base = ["--scenario", SCENARIO, "--runs-dir", str(runs)]
+    assert run_argv(cli, [*base, *PARENT, "--run-id", "parent"]) == 0
+    parent_files = {
+        p.relative_to(runs / "parent"): p.read_bytes()
+        for p in sorted((runs / "parent").rglob("*"))
+        if p.is_file()
+    }
+    capsys.readouterr()
+    end = "2026-11-03T04:00:00Z"
+    # A fork's run caps count its own calls on top of the parent's. Its only intended difference
+    # from one uninterrupted run is that budget; choose caps that add up to the scenario's.
+    with RunStore.open(
+        runs / "parent" / "checkpoints" / "2026-11-02.sqlite", scenario_id="scn_mini_synthetic"
+    ) as s:
+        spent = s.logs.llm_calls(run_id="parent")
+    calls = str(100 - len(spent))
+    tokens = str(500_000 - sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in spent))
+    caps = ["--max-llm-calls", calls, "--max-tokens", tokens]
+    fork = [*base, "--end", end, "--from-run", "parent", "--run-id", "fork", *caps]
+    assert run_argv(cli, fork) == 0
+    out = capsys.readouterr().out
+    assert "run id: fork (store run id parent)" in out and "forked from parent:" in out
+    m = json.loads((runs / "fork" / "run_manifest.json").read_text())
+    assert m["run_id"] == "parent" and m["end"] == end and m["finished"]
+    f = m["forked_from"]
+    assert f["run"] == "parent" and f["checkpoint"] == "2026-11-02.sqlite"
+    assert f["clock_time"] == "2026-11-03T00:00:00Z" and f["llm_calls"] > 0
+    # the parent is untouched
+    after = {
+        p.relative_to(runs / "parent"): p.read_bytes()
+        for p in sorted((runs / "parent").rglob("*"))
+        if p.is_file()
+    }
+    assert after == parent_files
+    # same final state as one run over the whole window (same store run id)
+    other = tmp_path / "other"
+    whole = ["--scenario", SCENARIO, "--runs-dir", str(other), *WINDOW, "--run-id", "parent"]
+    assert run_argv(cli, whole) == 0
+    digest = json.loads((other / "parent" / "run_manifest.json").read_text())["digest"]
+    assert m["digest"] == digest
+
+
+def test_a_fork_caps_its_own_calls(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["--scenario", SCENARIO, "--runs-dir", str(tmp_path)]
+    assert run_argv(cli, [*base, *PARENT, "--run-id", "parent"]) == 0
+    used = json.loads((tmp_path / "parent" / "run_manifest.json").read_text())
+    capsys.readouterr()
+    fork = [*base, "--end", "2026-11-03T04:00:00Z", "--from-run", "parent", "--run-id", "fork"]
+    assert run_argv(cli, [*fork, "--max-llm-calls", "5"]) == 0
+    m = json.loads((tmp_path / "fork" / "run_manifest.json").read_text())
+    parent_calls = m["forked_from"]["llm_calls"]
+    assert m["budget"]["max_llm_calls_per_run"] == used["budget"]["max_llm_calls_per_run"]
+    out = capsys.readouterr().out
+    assert f"calls of {parent_calls + 5}" in out
+
+
+def test_fork_usage_errors(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["--scenario", SCENARIO, "--runs-dir", str(tmp_path)]
+    with pytest.raises(SystemExit) as exc:
+        run_argv(cli, [*base, "--end", "2026-11-03T04:00:00Z", "--from-run", "nope"])
+    assert exc.value.code == 2 and "no run_manifest.json" in capsys.readouterr().err
+    assert run_argv(cli, [*base, *PARENT, "--run-id", "parent"]) == 0
+    with pytest.raises(SystemExit) as exc:  # the fork must end after the checkpoint
+        run_argv(cli, [*base, "--end", "2026-11-02T23:00:00Z", "--from-run", "parent"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        run_argv(cli, [*base, "--end", "2026-11-03T04:00:00Z"])  # no --start for a new run
+    assert exc.value.code == 2 and "--start is required" in capsys.readouterr().err
+
+
+def test_dataset_override_is_recorded_and_reused_on_resume(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import shutil
+
+    ds = tmp_path / "ds"
+    shutil.copytree(REPO / "tests" / "fixtures" / "mini_dataset", ds)
+    base = ["--scenario", SCENARIO, "--runs-dir", str(tmp_path / "runs")]
+    assert run_argv(cli, [*base, *WINDOW, "--run-id", "r", "--dataset", str(ds)]) == 0
+    m = json.loads((tmp_path / "runs" / "r" / "run_manifest.json").read_text())
+    assert m["dataset_path"] == str(ds)
+    # a resume reads the recorded dataset; another dataset is refused
+    assert run_argv(cli, [*base, "--end", WINDOW[3], "--resume", "r"]) == 0
+    other = tmp_path / "other"
+    shutil.copytree(ds, other)
+    mf = json.loads((other / "manifest.json").read_text())
+    (other / "manifest.json").write_text(json.dumps(mf | {"coverage_end": "2026-11-04T22:00:00Z"}))
+    with pytest.raises(SystemExit) as exc:
+        run_argv(cli, [*base, "--end", WINDOW[3], "--resume", "r", "--dataset", str(other)])
+    assert exc.value.code == 2 and "dataset differs" in capsys.readouterr().err

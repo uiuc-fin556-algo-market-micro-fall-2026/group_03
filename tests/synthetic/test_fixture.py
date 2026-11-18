@@ -9,6 +9,7 @@ If this fails after an intended change to the generator or the ``mini`` config, 
 from __future__ import annotations
 
 import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -62,3 +63,15 @@ def test_script_writes_the_fixture_and_refuses_to_clobber(tmp_path: Path) -> Non
     cmd = [sys.executable, str(script), "--config", "mini", "--out", str(not_a_dataset)]
     refused = subprocess.run([*cmd, "--overwrite"], capture_output=True, text=True, check=False)
     assert refused.returncode == 2 and (not_a_dataset / "keep.txt").exists()
+
+
+def test_script_seed_replaces_the_config_seed(tmp_path: Path) -> None:
+    script = REPO / "scripts" / "generate_synthetic.py"
+    out = tmp_path / "mini_s8"
+    cmd = [sys.executable, str(script), "--config", "mini", "--out", str(out), "--seed", "8"]
+    done = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads((out / "manifest.json").read_text())["seed"] == 8
+    assert _hashes(out) != _hashes(FIXTURE)
+    bad = subprocess.run([*cmd[:-1], "-1"], capture_output=True, text=True, cwd=REPO, check=False)
+    assert bad.returncode == 2

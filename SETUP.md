@@ -253,6 +253,8 @@ make synth
 writes the default synthetic dataset to `data/synthetic/midterms_v1/` (git-ignored) in a few seconds.
 **You should see** `wrote midterms_v1 (seed 20261103) to data/synthetic/midterms_v1: … KB in …s`.
 Running it again replaces that folder. The output is identical on every machine for the same code.
+`make synth SEED=101` writes the same config with seed 101 to `data/synthetic/midterms_v1_s101/` (phase 4e: the
+full-system evaluation uses fresh seeds 101–103, never the default one).
 
 The small committed test fixture `tests/fixtures/mini_dataset/` is the `mini` config's output. If you change the
 generator or `harness/synthetic/configs.py` on purpose, `make test` tells you the fixture is stale; regenerate it with
@@ -329,7 +331,14 @@ the rest of that day runs on the rules with no LLM roles. `EDITS=file.yaml` inje
 `{at: "<time with zone>", edit: {description, changes}}`).
 **You should see** `run id: replay_…`, the days covered, `degraded days: …`, the LLM calls and tokens used, and the
 paths of the changelog and the manifest. A replay stopped part-way (Ctrl-C, a crash) continues from its last daily
-checkpoint with the same settings plus `RESUME=<run_id>`. Concurrency here defaults to 1
+checkpoint with the same settings plus `RESUME=<run_id>` (`START` may then be left out). `DATASET=path` replays
+another dataset folder than the scenario's (for example a seed from `make synth SEED=n`); the manifest records it
+and a resume reuses it. `FROM_RUN=<run_id>` forks a **new** run from that run's latest daily checkpoint, with a new
+`END` (and `ORCH`), so a saved opening research pass is not paid for again; the parent is not changed, `START`
+comes from it, and `MAX_LLM_CALLS` / `MAX_TOKENS` cap the fork's own calls on top of what the parent spent. A
+parent that ends at midnight UTC gives the fork a fresh simulated day. `scenarios/midterms_2026_eval.yaml` is the
+scenario for the phase 4e full-system tier (same settings, larger budgets that are still a proposal: see its
+header). Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
 
 ### Scoring against the synthetic truth (phase 4)

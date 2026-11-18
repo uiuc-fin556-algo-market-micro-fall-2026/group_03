@@ -197,9 +197,12 @@ class ReplayRunner:
         git_commit: str | None = None,
         config_hash: str | None = None,
         stop_after: datetime | None = None,
+        dataset_path: Path | None = None,
     ) -> None:
         self.cfg = cfg
         self.data = data
+        # the dataset folder the run reads (recorded for the scorer; phase 4e)
+        self.dataset_path = dataset_path or cfg.dataset
         self.llm = llm
         self.run_dir = run_dir
         self.run_id = run_id
@@ -235,6 +238,7 @@ class ReplayRunner:
             "scenario_path": str(self.cfg.source_path),
             "config_hash": self.config_hash,
             "dataset_manifest": self.data.manifest.model_dump(mode="json"),
+            "dataset_path": str(self.dataset_path),
             "git_commit": self.git_commit,
             **s.key(),
             "budget": self.cfg.scenario.budget.model_dump(mode="json"),
@@ -256,21 +260,19 @@ class ReplayRunner:
         )
 
     def _restore(self) -> None:
-        folder = self.run_dir / "checkpoints"
-        days = (
-            sorted(p for p in folder.glob("*.sqlite") if p.stem != "final")
-            if folder.exists()
-            else []
-        )
-        if not days:
-            raise ReplayError(f"no checkpoint to resume from in {folder}")
-        src, dst = sqlite3.connect(days[-1]), sqlite3.connect(self._store_path)
+        try:
+            latest = latest_day_checkpoint(self.run_dir)
+        except ReplayError:
+            raise ReplayError(
+                f"no checkpoint to resume from in {self.run_dir / 'checkpoints'}"
+            ) from None
+        src, dst = sqlite3.connect(latest), sqlite3.connect(self._store_path)
         try:
             src.backup(dst)
         finally:
             src.close()
             dst.close()
-        log.info("resuming %s from checkpoint %s", self.run_id, days[-1].name)
+        log.info("resuming %s from checkpoint %s", self.run_id, latest.name)
 
     def _checkpoint(self, store: RunStore, name: str) -> Path:
         folder = self.run_dir / "checkpoints"
@@ -299,6 +301,8 @@ class ReplayRunner:
             mismatch = {k: v for k, v in s.key().items() if manifest.get(k) != v}
             if mismatch:
                 raise ReplayError(f"resume settings differ from the run's manifest: {mismatch}")
+            if manifest.get("dataset_manifest") != self.data.manifest.model_dump(mode="json"):
+                raise ReplayError("the dataset differs from the one the run was started on")
             self._restore()
         elif self._store_path.exists():
             raise ReplayError(f"{self._store_path} exists; use resume or a new run id")
@@ -665,6 +669,81 @@ class ReplayRunner:
             edits,
             HeartbeatSource(start=s.start, every=rules.heartbeat),
         ]
+
+
+def latest_day_checkpoint(run_dir: Path) -> Path:
+    folder = run_dir / "checkpoints"
+    days = (
+        sorted(p for p in folder.glob("*.sqlite") if p.stem != "final") if folder.exists() else []
+    )
+    if not days:
+        raise ReplayError(f"no day checkpoint in {folder}")
+    return days[-1]
+
+
+def fork_run(
+    parent_dir: Path, run_dir: Path, *, end: datetime, orchestrator: OrchestratorKind
+) -> dict[str, Any]:
+    """Prepare ``run_dir`` to continue ``parent_dir``'s replay from its latest day checkpoint.
+
+    A fork is a resume into a new folder with a new end (and orchestrator): the parent's
+    checkpoint and manifest are copied, the manifest gets the new settings and a
+    ``forked_from`` record (folder, checkpoint, clock time, the parent's LLM calls and tokens
+    up to it), and the store keeps the parent's internal run id (``run_id`` in the manifest), so
+    the router, the role registry and the budget meter rebuild from the logs exactly as on a
+    resume. Run the result with ``ReplayRunner(..., run_id=manifest["run_id"]).run(resume=True)``.
+    The parent is never changed. (Phase 4e: reuse a saved opening research pass.)
+    """
+    end = ensure_utc(end)
+    src_manifest = parent_dir / "run_manifest.json"
+    if not src_manifest.is_file():
+        raise ReplayError(f"{parent_dir}: no run_manifest.json to fork")
+    if run_dir.exists() and any(run_dir.iterdir()):
+        raise ReplayError(f"{run_dir} already exists; choose a new run id")
+    parent: dict[str, Any] = json.loads(src_manifest.read_text(encoding="utf-8"))
+    checkpoint = latest_day_checkpoint(parent_dir)
+    store = RunStore.open(checkpoint, scenario_id=parent["scenario_id"])
+    try:
+        days = store.logs.replay_days(run_id=parent["run_id"])
+        if not days:
+            raise ReplayError(f"{checkpoint.name} has no replay_days row")
+        clock = days[-1].clock_time
+        calls = store.logs.llm_calls(run_id=parent["run_id"])
+    finally:
+        store.close()
+    if clock >= end:
+        raise ReplayError(
+            f"the parent's checkpoint is at {iso(clock)}, not before the end {iso(end)}"
+        )
+    (run_dir / "checkpoints").mkdir(parents=True)
+    src, dst = (
+        sqlite3.connect(checkpoint),
+        sqlite3.connect(run_dir / "checkpoints" / checkpoint.name),
+    )
+    try:
+        src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
+    manifest = {
+        **parent,
+        "end": iso(end),
+        "orchestrator": orchestrator,
+        "finished": False,
+        "digest": None,
+        "resumes": [],
+        "forked_from": {
+            "run": parent_dir.name,
+            "checkpoint": checkpoint.name,
+            "clock_time": iso(clock),
+            "llm_calls": len(calls),
+            "tokens": sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in calls),
+        },
+    }
+    (run_dir / "run_manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return manifest
 
 
 def _tokens(meter: LayeredBudgetMeter) -> int:
