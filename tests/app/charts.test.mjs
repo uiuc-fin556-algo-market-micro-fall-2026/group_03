@@ -73,3 +73,20 @@ test("sparklines, series and links are well-formed paths", () => {
   assert.equal(c.seriesPath(pts, x, c.linear(0, 1, 100, 0)), "M0,50L10,40");
   assert.equal(c.linkPath(0, 0, 100, 50), "M0,0C50,0 50,50 100,50");
 });
+
+test("event labels: overlapping ones are dropped, edge ones anchored inward", () => {
+  const items = [
+    { x: 300, label: "Debate night" },
+    { x: 40, label: "Scandal" },
+    { x: 60, label: "Too close" },
+    { x: 450, label: "HOUSE_D: No" },
+    { x: 999, label: "outside" },
+  ];
+  const kept = c.placeLabels(items, { left: 34, right: 452 });
+  assert.deepEqual(kept.map((k) => [k.label, k.anchor]), [
+    ["Scandal", "start"],
+    ["Debate night", "middle"],
+    ["HOUSE_D: No", "end"],
+  ]);
+  assert.deepEqual(c.placeLabels([], { left: 0, right: 10 }), []);
+});

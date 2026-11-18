@@ -136,6 +136,26 @@ export function divergingFill(cell, maxAbs) {
   return `color-mix(in srgb, var(${cell.mean < 0 ? "--neg" : "--pos"}) ${pct}%, var(--surface))`;
 }
 
+/** Event labels along the top of a chart (phase 5e): ``items`` [{x, label, ...}] in pixels; a
+ * label that would overlap the previous kept one is dropped. Each kept item gets ``anchor``
+ * ("start" near the left edge, "end" near the right, else "middle"). Pure. */
+export function placeLabels(items, { left, right, charW = 5.6, gap = 8 } = {}) {
+  const out = [];
+  let lastRight = -Infinity;
+  for (const it of [...(items || [])].sort((a, b) => a.x - b.x)) {
+    if (!(it.x >= left && it.x <= right)) continue;
+    const w = String(it.label).length * charW;
+    let anchor = "middle";
+    let a = it.x - w / 2;
+    if (a < left) { anchor = "start"; a = it.x; }
+    if (a + w > right) { anchor = "end"; a = it.x - w; }
+    if (a < lastRight + gap) continue;
+    out.push({ ...it, anchor });
+    lastRight = a + w;
+  }
+  return out;
+}
+
 /** A curved link between two boxes (right edge of one to the left edge of the next). */
 export function linkPath(x1, y1, x2, y2) {
   const dx = Math.max((x2 - x1) / 2, 12);

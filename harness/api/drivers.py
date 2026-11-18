@@ -18,7 +18,14 @@ from datetime import datetime, timedelta
 import pandas as pd
 
 from harness.agents.probabilities import driver_probabilities
-from harness.api.models import DriverMarker, DriverOut, DriversOut, QuotePoint, VenueOdds
+from harness.api.models import (
+    DriverMarker,
+    DriverOut,
+    DriversOut,
+    EventLabel,
+    QuotePoint,
+    VenueOdds,
+)
 from harness.api.queries import meta
 from harness.api.runs import ApiError, ReadAt, old_run, parse_as_of
 from harness.core.models import DriverMarket, Event, MarketEvidence, Outcome
@@ -153,6 +160,56 @@ def _confounded(view: StoreView, contract_id: str, as_of: datetime) -> list[Driv
     return [best[t] for t in sorted(best)]
 
 
+LABEL_CHARS = 18
+
+
+def short_label(title: str, limit: int = LABEL_CHARS) -> str:
+    """A title cut at a word boundary to at most ``limit`` characters, with an ellipsis."""
+    t = " ".join(title.split())
+    if len(t) <= limit:
+        return t
+    cut = t[: limit - 1].rsplit(" ", 1)[0] if " " in t[: limit - 1] else t[: limit - 1]
+    return cut.rstrip(" ,.;:-") + "…"
+
+
+def _event_labels(r: ReadAt, events: list[Event], start: datetime) -> list[EventLabel]:
+    """New sources the run handled and published results, known at ``as_of``, in the window."""
+    handled = {
+        x.event_id
+        for x in r.store.logs.routes(run_id=r.info.run_id)
+        if x.status == "handled" and x.created_at <= r.as_of
+    }
+    out = []
+    for e in events:
+        pl = e.payload
+        if e.occurred_at < start or e.occurred_at > r.as_of:
+            continue
+        if e.kind == "new_source" and e.id in handled:
+            title = str(pl.get("title") or pl.get("doc_id") or "new source")
+            out.append(
+                EventLabel(
+                    event_id=e.id,
+                    kind=e.kind,
+                    at=e.occurred_at,
+                    label=short_label(title),
+                    title=title,
+                )
+            )
+        elif e.kind == "resolution" and isinstance(pl.get("contract_id"), str):
+            cid, value = pl["contract_id"], str(pl.get("value", "")).capitalize()
+            out.append(
+                EventLabel(
+                    event_id=e.id,
+                    kind=e.kind,
+                    at=e.occurred_at,
+                    label=short_label(f"{cid}: {value}"),
+                    title=f"{cid} resolved {value} (result published)",
+                    contract_id=cid,
+                )
+            )
+    return sorted(out, key=lambda x: (x.at, x.event_id))
+
+
 def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = None) -> DriversOut:
     if data is None:
         raise old_run("its dataset is no longer available or has changed")
@@ -189,4 +246,6 @@ def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = Non
                 ),
             )
         )
-    return DriversOut(meta=meta(r), series_from=start, drivers=out)
+    return DriversOut(
+        meta=meta(r), series_from=start, drivers=out, events=_event_labels(r, events, start)
+    )

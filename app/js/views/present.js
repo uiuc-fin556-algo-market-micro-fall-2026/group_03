@@ -35,7 +35,7 @@ export async function render(root, ctx) {
   add(root, 
     h("div", { class: "view-head" }, h("h1", {}, "Overview")),
     h("div", { class: "grid cols-3" }, drivers.drivers.map((d, i) => driverCard(d, i))),
-    h("div", { class: "grid cols-2", style: { marginTop: "16px" } }, effectCard(forecasts.forecasts, ctx), oddsCard(drivers.drivers, ctx)),
+    h("div", { class: "grid cols-2", style: { marginTop: "16px" } }, effectCard(forecasts.forecasts, ctx), oddsCard(drivers.drivers, ctx, drivers.events)),
     h("div", { class: "caption-bar", role: "status", "aria-live": "polite" },
       h("time", { datetime: ctx.asOf }, day(ctx.asOf)),
       h("p", {}, text),

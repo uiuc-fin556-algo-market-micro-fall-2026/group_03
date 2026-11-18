@@ -17,6 +17,7 @@ from harness.core.models import DriverMarket, Event, Forecast, MarketEvidence
 from harness.store import RunStore
 
 URL = f"/scenarios/{SCENARIO_ID}/drivers"
+START_ISO = START.isoformat().replace("+00:00", "Z")
 
 
 def iso(t: datetime) -> str:
@@ -205,3 +206,31 @@ def test_a_bar_is_marked_only_once_its_evidence_exists(
     clock = max(d.clock_time for d in store.logs.replay_days())
     early = confounded_client.get(URL, params={"as_of": iso(clock - timedelta(hours=1))}).json()
     assert not any(m["at"] == iso(BAR) for d in early["drivers"] for m in d["markers"])
+
+
+def test_event_labels_are_short_handled_and_known_at_as_of(
+    client: TestClient, store: RunStore
+) -> None:
+    """Phase 5e: labels for the new sources the run handled and the published results."""
+    from harness.api.drivers import short_label
+
+    body = client.get(f"/scenarios/{SCENARIO_ID}/drivers", params={"series_from": START_ISO}).json()
+    events = body["events"]
+    assert events, "the mini run handled news and published results"
+    handled = {x.event_id for x in store.logs.routes(run_id="api_test") if x.status == "handled"}
+    for e in events:
+        assert len(e["label"]) <= 18 and e["title"]
+        if e["kind"] == "new_source":
+            assert e["event_id"] in handled
+        else:
+            assert e["kind"] == "resolution" and e["label"].startswith(e["contract_id"])
+    assert any(e["kind"] == "resolution" for e in events)
+    early = client.get(
+        f"/scenarios/{SCENARIO_ID}/drivers",
+        params={"as_of": "2026-11-03T12:00:00Z", "series_from": START_ISO},
+    ).json()["events"]
+    assert all(e["at"] <= "2026-11-03T12:00:00Z" for e in early)
+    assert not any(e["kind"] == "resolution" for e in early)  # not published yet
+    assert short_label("Synthetic Petroleum Corp company update") == "Synthetic…"
+    assert short_label("Short title") == "Short title"
+    assert short_label("Averyveryverylongwordindeed") == "Averyveryverylong…"

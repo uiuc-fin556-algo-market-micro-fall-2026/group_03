@@ -18,7 +18,7 @@ export async function render(root, ctx) {
     h("div", { class: "grid cols-3" }, drivers.drivers.map((d, i) => driverCard(d, i))),
     h("div", { class: "grid cols-2", style: { marginTop: "16px" } },
       effectCard(forecasts.forecasts, ctx),
-      oddsCard(drivers.drivers, ctx)),
+      oddsCard(drivers.drivers, ctx, drivers.events)),
   );
 }
 
@@ -73,14 +73,15 @@ function effectRow(f, ctx, domain) {
   ];
 }
 
-export function oddsCard(drivers, ctx) {
+export function oddsCard(drivers, ctx, events = []) {
   return h("section", { class: "card" },
     h("div", { class: "card-head stacked" }, h("h2", {}, "Odds so far"),
       h("div", { class: "legend" },
         drivers.map((d, i) => h("span", { class: driverClass(i) }, h("i"), d.outcome_label || d.driver.contract_id)),
         h("span", {}, h("i", { class: "move" }), "market move"),
-        h("span", {}, h("i", { class: "dashed" }), "confounded window (excluded)"))),
-    oddsSvg(drivers, { start: ctx.start, end: ctx.end, asOf: ctx.asOf, labels: axisLabels(ctx.start, ctx.end) }),
+        h("span", {}, h("i", { class: "dashed" }), "confounded window (excluded)"),
+        events.length ? h("span", {}, h("i", { class: "dotted" }), "news the run handled") : null)),
+    oddsSvg(drivers, { start: ctx.start, end: ctx.end, asOf: ctx.asOf, labels: axisLabels(ctx.start, ctx.end), events }),
   );
 }
 

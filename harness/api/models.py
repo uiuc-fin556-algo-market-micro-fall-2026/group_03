@@ -482,10 +482,23 @@ class DriverOut(Out):
     markers: list[DriverMarker]
 
 
+class EventLabel(Out):
+    """A short label on the odds chart (phase 5e) for an event the run handled: a new source (its
+    title cut to a few words by code; the full title for hover) or a published result."""
+
+    event_id: str
+    kind: str  # new_source / resolution
+    at: datetime
+    label: str
+    title: str
+    contract_id: str | None = None  # resolution: its driver
+
+
 class DriversOut(Out):
     meta: Meta
     series_from: datetime
     drivers: list[DriverOut]
+    events: list[EventLabel] = []  # phase 5e: known at as_of, oldest first
 
 
 # ------------------------------------------------------------------ evidence graph

@@ -4,6 +4,7 @@ import {
   effectDomain,
   linear,
   linePath,
+  placeLabels,
   seriesPath,
   sparkline,
 } from "./charts.js";
@@ -77,8 +78,8 @@ export { effectDomain };
 
 /** The odds chart: each driver's venue-of-record series over the run window; event markers;
  * the future (after ``asOf``) shaded as "not yet known". */
-export function oddsSvg(drivers, { start, end, asOf, labels, width = 460, height = 230 }) {
-  const pad = { l: 34, r: 8, t: 22, b: 20 };
+export function oddsSvg(drivers, { start, end, asOf, labels, events = [], width = 460, height = 230 }) {
+  const pad = { l: 34, r: 8, t: 30, b: 20 };
   const t0 = new Date(start).getTime();
   const t1 = new Date(end).getTime();
   const x = linear(t0, t1, pad.l, width - pad.r);
@@ -115,6 +116,18 @@ export function oddsSvg(drivers, { start, end, asOf, labels, width = 460, height
         s("title", {}, `${what}: ${dr.driver.contract_id}`)));
     }
   });
+  // phase 5e: short labels for the news the run handled and the published results (known at asOf)
+  const known = (events || []).filter((e) => new Date(e.at).getTime() <= new Date(asOf).getTime());
+  for (const e of known.filter((x) => x.kind === "new_source")) {
+    const ex = x(new Date(e.at).getTime());
+    parts.push(s("line", { class: "news-line", x1: ex, x2: ex, y1: pad.t - 4, y2: height - pad.b }));
+  }
+  const placed = placeLabels(known.map((e) => ({ ...e, x: x(new Date(e.at).getTime()) })),
+    { left: pad.l, right: width - pad.r });
+  for (const e of placed) {
+    parts.push(s("text", { class: ["event-label", e.kind], x: e.x, y: pad.t - 10, "text-anchor": e.anchor },
+      e.label, s("title", {}, e.title)));
+  }
   parts.push(s("line", { class: "now-line", x1: ax, x2: ax, y1: pad.t - 6, y2: height - pad.b }));
   return s("svg", { class: "odds", viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "odds so far" }, parts);
 }
