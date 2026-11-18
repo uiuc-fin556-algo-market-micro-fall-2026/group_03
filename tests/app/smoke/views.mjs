@@ -71,8 +71,12 @@ const mx = await check("matrix", clock);
 if (mx) {
   const cell = mx.findAll((e) => e.tagName === "BUTTON" && e.dataset.cell)[0];
   await cell.dispatch("click");
-  await new Promise((r) => setTimeout(r, 50));
   const panel = mx.findAll((e) => e.tagName === "ASIDE")[0];
+  // the panel fetches the lineage: wait for it (up to 5 s) rather than a fixed delay, which
+  // flaked under load (the panel still read "Loading…")
+  for (let waited = 0; panel && /Loading…/.test(panel.textContent) && waited < 5000; waited += 25) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
   const t = panel ? panel.textContent : "";
   if (!/Verifier gates|No review|Supporting claims/.test(t)) problems.push(`matrix click: panel shows "${t.slice(0, 120)}"`);
   if (BAD.test(t)) problems.push(`matrix panel: shows ${t.match(BAD)[0]}`);
