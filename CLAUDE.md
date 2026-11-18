@@ -96,6 +96,7 @@ make doctor      # checks this machine's setup (container, tools, .env set, fire
 make synth       # generate the default synthetic midterm dataset into data/synthetic/midterms_v1
 make run-static SCENARIO=... AS_OF=...   # one static research run -> runs/<run_id>/report.md (real LLM)
 make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run_id]   # event-loop replay -> runs/<run_id>/
+make score RUN=<run_id>          # score a finished replay vs its synthetic truth (no LLM) -> runs/<run_id>/score.md
 make score-math SEEDS=n [WORKERS=n]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
 make eval        # make score-math SEEDS=20: the phase 4 acceptance run (not part of make check)
 ```

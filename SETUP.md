@@ -347,6 +347,16 @@ combine, and scores the result against the dataset's sealed truth (read only by 
 defaults to one process per core. **You should see** one `PASS`/`FAIL` line per check, `overall: …` and the
 paths; the command exits non-zero when any check fails. It is not part of `make check`.
 
+```
+make score RUN=<run_id>
+```
+
+scores a finished replay (the **full-system tier**) against the sealed truth of the dataset it ran on, at one hour
+before the result is published (or at the run's end, if earlier). No LLM call. It writes `runs/<run_id>/score.md` and
+`score.json`: the four checks, the forecasts against their true values, and diagnostics (the low-signal target,
+misleading documents cited by accepted estimates, LLM calls and tokens per event, gate results, reviews awaiting
+review, escalations). With 2–3 seeds the coverage lines are reported, not judged.
+
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 
 ---

@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static replay score-math eval
+.PHONY: install test lint typecheck check doctor synth run-static replay score score-math eval
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -48,6 +48,12 @@ run-static:
 replay:
 	@test -n "$(SCENARIO)" -a -n "$(START)" -a -n "$(END)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [MAX_LLM_CALLS=n] [MAX_TOKENS=n]"; exit 2; }
 	uv run python scripts/replay.py --scenario $(SCENARIO) --start $(START) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS))
+
+# Score a finished replay against its dataset's synthetic truth (phase 4e, full-system tier).
+# Writes runs/<RUN>/score.md and score.json. No LLM. Exits non-zero when a check fails.
+score:
+	@test -n "$(RUN)" || { echo "usage: make score RUN=<run_id>"; exit 2; }
+	uv run python scripts/score.py --run $(RUN)
 
 # Math-tier evaluation (phase 4e): no LLM. Generates seeds 0..SEEDS-1 of midterms_v1 into
 # data/synthetic/eval/ (git-ignored, reused), scores detector -> attributor -> Bayesian combine

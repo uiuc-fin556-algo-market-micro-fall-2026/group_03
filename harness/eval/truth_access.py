@@ -16,6 +16,8 @@ from typing import Any
 from harness.data.schema import Manifest, read_manifest
 from harness.synthetic.truth import Truth, read_truth
 
+__all__ = ["Truth", "TruthMismatch", "load_truth"]
+
 
 class TruthMismatch(ValueError):
     """The truth, the dataset and the run do not belong together."""

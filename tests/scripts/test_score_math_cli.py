@@ -31,3 +31,12 @@ def test_rejects_no_seeds(cli: ModuleType, tmp_path: Path) -> None:
 def test_rejects_a_missing_scenario(cli: ModuleType, tmp_path: Path) -> None:
     code = cli.main(["--seeds", "1", "--scenario", str(tmp_path / "nope.yaml")])
     assert code == 2
+
+
+def test_score_rejects_a_missing_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(REPO)
+    spec = importlib.util.spec_from_file_location("score_cli", REPO / "scripts" / "score.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main(["--run", "nope", "--runs-dir", str(tmp_path)]) == 2

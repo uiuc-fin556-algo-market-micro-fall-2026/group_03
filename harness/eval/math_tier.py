@@ -43,7 +43,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
 from harness.agents.attributor import attribute_driver
 from harness.agents.probabilities import bayes_inputs
@@ -55,10 +54,8 @@ from harness.core.models import (
     Forecast,
     ImpactEstimate,
     ImpactTarget,
-    MarketEvidence,
 )
 from harness.core.scenario_config import ScenarioConfig, load_scenario
-from harness.core.timeutils import ensure_utc
 from harness.data.filestore import FileStoreAdapter
 from harness.data.schema import read_manifest
 from harness.eval.checks import (
@@ -67,6 +64,7 @@ from harness.eval.checks import (
     ForecastRecord,
     ShockBar,
 )
+from harness.eval.records import cell_records, true_values, version_records
 from harness.eval.truth_access import load_truth
 from harness.llm.client import FakeLLM
 from harness.quant.aggregate import Driver, aggregate
@@ -76,12 +74,9 @@ from harness.runtime.router import Router
 from harness.runtime.sources import DriverRef
 from harness.store import RunStore
 from harness.synthetic.config import SyntheticConfig, with_seed
-from harness.synthetic.configs import VENUE_A as PRICING_VENUE
 from harness.synthetic.generator import generate
 from harness.tools import default_registry
-from harness.tools.analysis import load_pair
 from harness.tools.context import ToolContext
-from harness.tools.registry import ToolRejected
 from harness.verify.accepted import accepted_evidence
 from harness.verify.panel import VerifierPanel
 
@@ -193,21 +188,6 @@ def _prior_estimates(
     return out
 
 
-def _covered_bars(dp_index: pd.DatetimeIndex, starts: Sequence[datetime], n: int) -> list[datetime]:
-    pos = {ts: i for i, ts in enumerate(dp_index)}
-    out: list[datetime] = []
-    for s in starts:
-        i = pos.get(pd.Timestamp(s))
-        if i is None:
-            continue
-        out += [dp_index[j].to_pydatetime() for j in range(i, min(i + n, len(dp_index)))]
-    return out
-
-
-def _parse(value: str) -> datetime:
-    return ensure_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
-
-
 def _sim_estimates(
     *,
     seed: int,
@@ -316,9 +296,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         agent = {
             m.contract_id: f"market_attributor#{i + 1}" for i, m in enumerate(setup.driver_markets)
         }
-        shocks_at = [s.at for s in truth.shock_days]
         moves = {"detected": 0, "handled": 0, "not_handled": 0}
-        shock_hour_versions: set[tuple[str, int]] = set()
         prev = start
         while prev < score_time:
             now = min(prev + settings.step, score_time)
@@ -343,11 +321,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                     clock=clock,
                     analysis=cfg.analysis,
                 )
-                lo, hi = _parse(event.payload["window_start"]), _parse(event.payload["window_end"])
-                in_shock = any(lo <= s <= hi for s in shocks_at)
-                for ev in attribute_driver(ctx, cid):
-                    if in_shock:
-                        shock_hour_versions.add((ev.id, ev.version))
+                attribute_driver(ctx, cid)
                 if cfg.verify.enabled:
                     panel.review(event.created_at, event)
             prev = now
@@ -373,80 +347,12 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         ]
         probs = forecaster.probabilities(markets, score_time)
 
-        # true values (from the truth) at T
-        # ASSUMPTION: the venue of record (first alphabetically) is the venue the generator
-        # prices targets on, so its last at T is the true reference probability.
-        p_ref: dict[str, float] = {}
-        for m in markets:
-            if m.venue != PRICING_VENUE:
-                raise MathTierError(
-                    f"{m.contract_id}: venue of record {m.venue} is not the "
-                    f"generator's pricing venue {PRICING_VENUE}"
-                )
-            snap = data.markets.get_snapshot(m.contract_id, as_of=score_time)
-            last = snap[m.venue].last if m.venue in snap else None
-            if last is None:
-                raise MathTierError(f"seed {seed}: no {m.venue} last for {m.contract_id} at T")
-            p_ref[m.contract_id] = float(last)
+        tv = true_values(truth, data, markets, drivers, targets, score_time)
+        true_cells, true_value = tv.cells, tv.targets
         by_ticker = {t.id: t.ticker or "" for t in targets}
-        true_cells: dict[tuple[str, str], float] = {}
-        true_value: dict[str, float] = {}
-        for t in targets:
-            tt = truth.targets[by_ticker[t.id]]
-            total = 0.0
-            for d in drivers:
-                beta = tt.beta.get(d.contract_id, 0.0)
-                p = p_ref[d.contract_id]
-                true_cells[(d.yes_outcome_id, t.id)] = beta * (1 - p)
-                true_cells[(d.no_outcome_id, t.id)] = -beta * p
-                yes = truth.drivers[d.contract_id].outcome == "yes"
-                total += true_cells[(d.yes_outcome_id if yes else d.no_outcome_id, t.id)]
-            true_value[t.id] = total
 
         # cell records (arm A)
-        cells: list[CellRecord] = []
-        for t in targets:
-            tt = truth.targets[by_ticker[t.id]]
-            for d in drivers:
-                found = view.get(f"mev_{t.id}_{d.contract_id}")
-                c = result.cells[(d.yes_outcome_id, t.id)]
-                accepted = c.market_evidence_ref is not None
-                failed: tuple[str, ...] = ()
-                status, nw = "none", 0
-                raw_beta: float | None = None
-                raw_se: float | None = None
-                if isinstance(found, MarketEvidence):
-                    # a condition that was not evaluated (None) is not a failed one
-                    failed = tuple(
-                        name
-                        for name, ok in (
-                            ("move_past_threshold", found.move_past_threshold),
-                            ("residual_significant", found.residual_significant),
-                            ("placebo_clear", found.placebo_clear),
-                        )
-                        if ok is False
-                    )
-                    if found.status == "insufficient_data":
-                        failed = ("insufficient_data", *failed)
-                    status, nw = found.status, found.n_windows
-                    raw_beta, raw_se = found.beta, found.se
-                cells.append(
-                    CellRecord(
-                        seed=seed,
-                        ticker=by_ticker[t.id],
-                        contract_id=d.contract_id,
-                        role=tt.role,
-                        planted=tt.beta.get(d.contract_id, 0.0),
-                        status=status,
-                        accepted=accepted,
-                        failed=failed if status != "passed" else (),
-                        beta=raw_beta,
-                        se=raw_se,
-                        gap_mean=c.gap_mean if accepted else None,
-                        gap_sd=c.gap_sd if accepted else None,
-                        n_windows=nw,
-                    )
-                )
+        cells = cell_records(seed, view, result.cells, targets, drivers, truth)
 
         # forecasts: arm A from the store, arm B in memory
         forecasts: list[ForecastRecord] = []
@@ -541,65 +447,16 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                         )
 
         # every stored evidence version: window bars, excluded bars (confounding check)
-        versions: list[EvidenceVersionRecord] = []
-        zero = {"n": 0, "passed": 0}
-        for latest in view.query(MarketEvidence):
-            tt = truth.targets[by_ticker[latest.target_id]]
-            planted = tt.beta.get(latest.contract_id, 0.0)
-            for row in view.history(latest.id):
-                if not isinstance(row, MarketEvidence):
-                    continue
-                ev = row
-                if planted == 0.0:
-                    zero["n"] += 1
-                    zero["passed"] += int(ev.status == "passed")
-                bars: list[datetime] = []
-                big: list[datetime] = []
-                ctx = ToolContext(
-                    as_of=ev.as_of,
-                    run_id=run_id,
-                    scenario_id=cfg.scenario.id,
-                    agent_id=agent[ev.contract_id],
-                    data=data,
-                    store=store,
-                    budget=budget,
-                    clock=clock,
-                    analysis=cfg.analysis,
-                )
-                try:
-                    pair = load_pair(
-                        ctx,
-                        ticker=by_ticker[ev.target_id],
-                        contract_id=ev.contract_id,
-                        start=ev.lookback_start,
-                        as_of=ev.as_of,
-                    )
-                except ToolRejected:
-                    pass  # the attributor saw no data either (insufficient_data)
-                else:
-                    index = pd.DatetimeIndex(pair.dp.index)
-                    bars = _covered_bars(index, ev.window_starts, cfg.analysis.event_window_bars)
-                    thr = pair.rules.min_move_pts
-                    big = [
-                        ts.to_pydatetime()
-                        for ts, x in zip(index, pair.dp.to_numpy(), strict=True)
-                        if abs(float(x)) * 100.0 >= thr - 1e-9
-                    ]
-                versions.append(
-                    EvidenceVersionRecord(
-                        seed=seed,
-                        ticker=by_ticker[ev.target_id],
-                        contract_id=ev.contract_id,
-                        version=ev.version,
-                        as_of=ev.as_of,
-                        lookback_start=ev.lookback_start,
-                        status=ev.status,
-                        window_bars=tuple(bars),
-                        excluded_bars=tuple(_parse(x["ts"]) for x in ev.excluded_windows),
-                        triggered_in_shock_hour=(ev.id, ev.version) in shock_hour_versions,
-                        big_move_bars=tuple(big),
-                    )
-                )
+        versions, zero = version_records(
+            seed,
+            view=view,
+            store=store,
+            data=data,
+            cfg=cfg,
+            truth=truth,
+            run_id=run_id,
+            at=score_time,
+        )
         shocks = [ShockBar(seed=seed, bar_ts=s.bar_ts) for s in truth.shock_days]
     finally:
         store.close()
