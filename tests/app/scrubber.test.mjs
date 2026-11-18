@@ -86,3 +86,18 @@ test("confounded windows become ticks too (they have no event id)", () => {
   ] }]);
   assert.deepEqual(ticks.map((k) => [k.kind, k.eventId]), [["market_move", "e1"], ["confounded", undefined]]);
 });
+
+test("one 'result published' label per publish time, kept inside the track at the ends", () => {
+  const sc = s.timeScale("2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z");
+  const ticks = [
+    { at: "2026-11-03T16:00:00Z", kind: "market_move", contract: "HOUSE_D" },
+    { at: "2026-11-04T06:00:00Z", kind: "resolution", contract: "HOUSE_D" },
+    { at: "2026-11-04T06:00:00Z", kind: "resolution", contract: "SENATE_D" },
+    { at: "2026-11-04T20:00:00Z", kind: "resolution", contract: "GOV_XX" },
+  ];
+  const labels = s.resolutionLabels(ticks, sc);
+  assert.deepEqual(labels.map((l) => [l.at, l.contracts, l.edge]), [
+    ["2026-11-04T06:00:00Z", ["HOUSE_D", "SENATE_D"], null],
+    ["2026-11-04T20:00:00Z", ["GOV_XX"], "right"],
+  ]);
+});

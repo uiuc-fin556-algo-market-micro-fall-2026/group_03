@@ -31,6 +31,24 @@ export function stepMsOf(run) {
   return Number.isFinite(s) && s > 0 ? s * 1000 : 3_600_000;
 }
 
+/** One label per publish time of the run's results (the resolution ticks), for the scrubber;
+ * ``edge`` keeps a label near either end inside the track. */
+export function resolutionLabels(ticks, scale = null) {
+  const seen = new Set();
+  const out = [];
+  for (const k of ticks || []) {
+    if (k.kind !== "resolution" || seen.has(ms(k.at))) continue;
+    seen.add(ms(k.at));
+    const f = scale ? scale.toFrac(k.at) : 0.5;
+    out.push({ at: k.at, contracts: [k.contract], edge: f < 0.12 ? "left" : f > 0.88 ? "right" : null });
+  }
+  for (const k of ticks || []) {
+    const r = out.find((x) => ms(x.at) === ms(k.at));
+    if (k.kind === "resolution" && r && !r.contracts.includes(k.contract)) r.contracts.push(k.contract);
+  }
+  return out;
+}
+
 /** The nearest tick within ``toleranceMs`` of ``t``, else ``t`` itself. */
 export function snap(t, ticks, toleranceMs) {
   let best = null;

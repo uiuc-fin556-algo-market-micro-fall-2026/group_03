@@ -15,6 +15,7 @@ import {
   playbackTimes,
   prevTick,
   snap,
+  resolutionLabels,
   stepMsOf,
   ticksFrom,
   timeScale,
@@ -308,7 +309,11 @@ function renderScrubber() {
     h("div", { class: "track" }),
     clockF < 1 ? h("div", { class: "track future", style: { left: `${clockF * 100}%` }, title: "not yet run" }) : null,
     els.fill,
-    ctx.ticks.map((k) => h("div", { class: ["tick", k.kind], style: { left: `${ctx.scale.toFrac(k.at) * 100}%` }, title: `${k.kind.replace("_", " ")} · ${k.contract} · ${dayTime(k.at)}` })),
+    ctx.ticks.map((k) => h("div", { class: ["tick", k.kind], style: { left: `${ctx.scale.toFrac(k.at) * 100}%` }, title: k.kind === "resolution" ? `result published · ${k.contract} · ${dayTime(k.at)}` : `${k.kind.replace("_", " ")} · ${k.contract} · ${dayTime(k.at)}` })),
+    // phase 5e: a result's tick says when it was published (not the scheduled resolve time)
+    resolutionLabels(ctx.ticks, ctx.scale).map((r) => h("span", {
+      class: ["tick-label", r.edge], style: { left: `${ctx.scale.toFrac(r.at) * 100}%` },
+    }, `Result published ${dayTime(r.at)}`)),
     els.range,
     els.thumb,
     h("div", { class: "labels", "aria-hidden": "true" }, labels.at.map((d) =>
