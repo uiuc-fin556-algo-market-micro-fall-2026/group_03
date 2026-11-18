@@ -29,7 +29,7 @@ const VIEWS = {
   evidence: { label: "Evidence", icon: "evidence", load: () => import("./views/evidence.js"), count: "claims" },
   reasoning: { label: "AI reasoning", icon: "reasoning", load: () => import("./views/reasoning.js"), count: "episodes" },
   changelog: { label: "Changelog", icon: "changelog", load: () => import("./views/changelog.js"), count: "changes" },
-  scenario: { label: "Scenario", icon: "scenario", load: () => import("./views/scenario.js") },
+  setup: { label: "Setup", icon: "setup", load: () => import("./views/setup.js") },
   present: { label: "Present", icon: "present", load: () => import("./views/present.js"), hidden: true },
 };
 const FINAL = new Set(["finished", "stopped", "failed", "lost", "not_controlled"]);

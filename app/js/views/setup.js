@@ -1,5 +1,6 @@
-// Scenario (phase 5c, mockup v2-scenario): question, drivers, trigger rules and budget, targets with
-// mechanisms, discovery counts. Status today comes from the forecasts at the scrubber's time.
+// Setup (phase 5c, mockup v2-scenario; renamed from "Scenario" in 5d because it shows the scenario's
+// configuration): question, drivers, trigger rules and budget, targets with mechanisms, discovery
+// counts. Status today comes from the forecasts at the scrubber's time.
 import { add, h } from "../dom.js";
 import { dayTime, effect, statusText, targetLabel } from "../format.js";
 
@@ -27,7 +28,7 @@ export async function render(root, ctx) {
   const budget = s.budget;
   const disc = sc.discovery;
   add(root, 
-    h("div", { class: "view-head" }, h("h1", {}, "Scenario"),
+    h("div", { class: "view-head" }, h("h1", {}, "Setup"),
       h("p", {}, "The only thing a person writes. Everything else, from the data to the research plan, the system works out. A new use case is a new scenario, not new code.")),
     h("section", { class: "card" }, h("div", { class: "caps" }, "Research question"), h("p", { class: "question" }, s.question)),
     h("div", { class: "grid cols-2", style: { marginTop: "16px" } },

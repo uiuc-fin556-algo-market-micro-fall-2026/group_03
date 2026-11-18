@@ -18,6 +18,12 @@ test("hash round-trips and ignores unknown views and keys", () => {
   assert.deepEqual(parseHash(""), { view: "overview", params: {} });
 });
 
+test("the Setup view, and old #scenario links still open it", () => {
+  assert.ok(VIEWS.includes("setup") && !VIEWS.includes("scenario"));
+  assert.deepEqual(parseHash("#scenario?run=r1"), { view: "setup", params: { run: "r1" } });
+  assert.equal(buildHash("setup", { run: "r1" }), "#setup?run=r1");
+});
+
 test("the picks travel in the hash", () => {
   const h = buildHash("picks", { run: "r1", picks: "A:yes,B:no", target: "X" });
   assert.deepEqual(parseHash(h), { view: "picks", params: { run: "r1", target: "X", picks: "A:yes,B:no" } });

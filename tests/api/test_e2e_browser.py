@@ -121,7 +121,8 @@ def test_scrubbing_never_shows_a_later_forecast(browser: Any, app_url: str, stor
         "[data-created-at]", "els => els.map(e => e.dataset.createdAt)"
     )
     assert all(_t(s) <= _t(early) for s in stamps)
-    for view in ("matrix", "evidence", "changelog", "reasoning", "graph", "compare", "scenario"):
+    views = ("matrix", "picks", "evidence", "changelog", "reasoning", "graph", "compare", "setup")
+    for view in views:
         page.goto(f"{app_url}#{view}?run=api_test&as_of={early}")
         page.wait_for_selector(f'[data-view="{view}"]', timeout=30_000)
         page.wait_for_load_state("networkidle")

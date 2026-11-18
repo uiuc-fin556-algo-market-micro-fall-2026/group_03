@@ -9,14 +9,18 @@ export const VIEWS = [
   "evidence",
   "reasoning",
   "changelog",
-  "scenario",
+  "setup",
   "present",
 ];
 const KEYS = ["run", "as_of", "from", "target", "cell", "filter", "claim", "picks"];
 
+// Old names that still open their view (links saved before a rename).
+const ALIASES = { scenario: "setup" };
+
 export function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "");
-  const [name, query = ""] = raw.split("?", 2);
+  const [given, query = ""] = raw.split("?", 2);
+  const name = ALIASES[given] || given;
   const view = VIEWS.includes(name) ? name : "overview";
   const params = {};
   for (const [k, v] of new URLSearchParams(query)) if (KEYS.includes(k) && v) params[k] = v;

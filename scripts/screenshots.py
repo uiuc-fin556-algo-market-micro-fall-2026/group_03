@@ -36,7 +36,7 @@ SCREENS = (
     "evidence",
     "reasoning",
     "changelog",
-    "scenario",
+    "setup",
     "present",
 )
 SIZES = {"desktop": (1440, 1000), "phone": (390, 844)}

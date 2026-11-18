@@ -13,7 +13,7 @@ illustrative examples; the real ones come from the API. Odds and documents in it
 | Evidence | `v2-evidence.png` | Actor stance profiles; claim cards with the quoted span highlighted inside the source text, source URL, published and retrieved times, confidence; rejected claims stay visible in red |
 | AI reasoning | `v2-ai-reasoning.png` | Timeline of events -> the orchestrator's reason in its own words (the directive `reason`) -> role runs, tool calls, gate results, tokens |
 | Changelog | `v2-changelog.png` | Material changes only: before -> after, trigger, explanation, links |
-| Scenario | `v2-scenario.png` | Question, drivers, trigger rules and budget, targets with mechanisms; discovery counts (checked / kept / dropped) |
+| Setup (the mockup's "Scenario"; renamed in 5d) | `v2-scenario.png` | Question, drivers, trigger rules and budget, targets with mechanisms; discovery counts (checked / kept / dropped) |
 | Present | `v2-present.png` | Full-screen guided replay from the start of the season with captions generated **by code** from events and the changelog; an Exit button |
 | Scenario links | `v2-scenario-links.png` | **Phase 6**, not phase 5: network of scenarios, companies, people and sources; link cards; suggested new scenario |
 

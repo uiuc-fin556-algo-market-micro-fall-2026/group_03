@@ -12,7 +12,7 @@ const { get } = await import("../../../app/js/api.js");
 const { createStore } = await import("../../../app/js/state.js");
 const { timeScale } = await import("../../../app/js/scrubber.js");
 const { h } = await import("../../../app/js/dom.js");
-const VIEWS = ["overview", "matrix", "compare", "graph", "evidence", "reasoning", "changelog", "scenario", "present"];
+const VIEWS = ["overview", "matrix", "picks", "compare", "graph", "evidence", "reasoning", "changelog", "setup", "present"];
 
 const problems = [];
 const summary = {};
@@ -31,7 +31,7 @@ function ctxFor(asOf, params = {}) {
   return {
     run, scenarioId: run.scenario_id, start, end, clock, stepMs: 3_600_000, scale: timeScale(start, end),
     scenario, status: null, ticks: [], get, send: async () => ({}), nav: () => {}, asOf, params,
-    signal: new AbortController().signal, setAsOf: () => {}, store: createStore({ view: "x", asOf, params }),
+    signal: new AbortController().signal, setAsOf: () => {}, replaceParams: () => {}, store: createStore({ view: "x", asOf, params }),
     startPlayback: () => {}, stopPlayback: () => {},
   };
 }

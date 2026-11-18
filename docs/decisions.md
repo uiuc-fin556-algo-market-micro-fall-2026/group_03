@@ -2082,3 +2082,10 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   ≈ (1 − p)(yes − no)). Also: no picks equals the stored forecast version, and the store's files are unchanged
   byte for byte.
 - **Reason:** session 5d request (a "Pick the winners" screen); Q1 answered: the literal version.
+
+### 2026-11-18 — The "Scenario" screen is now "Setup" (5d)
+- **Phase:** 5d
+- **Decision:** the screen that shows the scenario's configuration (question, drivers, trigger rules, budget,
+  targets) is called **Setup**, at `#setup` (`app/js/views/setup.js`). Old `#scenario` links still open it
+  (`ALIASES` in `app/js/router.js`). The mockup's file name `v2-scenario.png` is kept.
+- **Reason:** session 5d request. Every screen is about the scenario; this one shows its configuration.
