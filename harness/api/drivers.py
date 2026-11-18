@@ -161,6 +161,7 @@ def _confounded(view: StoreView, contract_id: str, as_of: datetime) -> list[Driv
 
 
 LABEL_CHARS = 18
+RESULT_LABEL_CHARS = 32  # results name their contracts
 
 
 def short_label(title: str, limit: int = LABEL_CHARS) -> str:
@@ -207,7 +208,39 @@ def _event_labels(r: ReadAt, events: list[Event], start: datetime) -> list[Event
                     contract_id=cid,
                 )
             )
-    return sorted(out, key=lambda x: (x.at, x.event_id))
+    return sorted(_merge_results(out), key=lambda x: (x.at, x.event_id))
+
+
+def _merge_results(labels: list[EventLabel]) -> list[EventLabel]:
+    """Results published at the same time get one label naming every contract ("A, B: No"),
+    so none is hidden behind another on the chart."""
+    others = [x for x in labels if x.kind != "resolution"]
+    by_time: dict[datetime, dict[str, str]] = {}
+    first: dict[datetime, EventLabel] = {}
+    for x in sorted((x for x in labels if x.kind == "resolution"), key=lambda x: x.event_id):
+        value = x.label.rsplit(": ", 1)[-1]
+        by_time.setdefault(x.at, {})[x.contract_id or ""] = value
+        first.setdefault(x.at, x)
+    merged = []
+    for at, results in by_time.items():
+        values = set(results.values())
+        cids = sorted(results)
+        text = (
+            f"{', '.join(cids)}: {values.pop()}"
+            if len(values) == 1
+            else ", ".join(f"{c}: {results[c]}" for c in cids)
+        )
+        merged.append(
+            first[at].model_copy(
+                update={
+                    "label": short_label(text, RESULT_LABEL_CHARS),
+                    "title": "; ".join(f"{c} resolved {results[c]}" for c in cids)
+                    + " (results published)",
+                    "contract_id": cids[0] if len(cids) == 1 else None,
+                }
+            )
+        )
+    return others + merged
 
 
 def drivers(r: ReadAt, data: DataSource | None, *, series_from: str | None = None) -> DriversOut:

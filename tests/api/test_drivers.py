@@ -219,11 +219,12 @@ def test_event_labels_are_short_handled_and_known_at_as_of(
     assert events, "the mini run handled news and published results"
     handled = {x.event_id for x in store.logs.routes(run_id="api_test") if x.status == "handled"}
     for e in events:
-        assert len(e["label"]) <= 18 and e["title"]
+        assert e["title"]
         if e["kind"] == "new_source":
-            assert e["event_id"] in handled
-        else:
-            assert e["kind"] == "resolution" and e["label"].startswith(e["contract_id"])
+            assert e["event_id"] in handled and len(e["label"]) <= 18
+        else:  # results name their contracts (merged when published together)
+            assert e["kind"] == "resolution" and len(e["label"]) <= 32
+            assert ": " in e["label"]
     assert any(e["kind"] == "resolution" for e in events)
     early = client.get(
         f"/scenarios/{SCENARIO_ID}/drivers",
@@ -234,3 +235,13 @@ def test_event_labels_are_short_handled_and_known_at_as_of(
     assert short_label("Synthetic Petroleum Corp company update") == "Synthetic…"
     assert short_label("Short title") == "Short title"
     assert short_label("Averyveryverylongwordindeed") == "Averyveryverylong…"
+
+
+def test_results_published_at_one_time_share_one_label(client: TestClient) -> None:
+    """5e review: HOUSE_D and SENATE_D publish at the same hour; one label names both."""
+    events = client.get(URL, params={"series_from": START_ISO}).json()["events"]
+    results = [e for e in events if e["kind"] == "resolution"]
+    assert len({e["at"] for e in results}) == len(results)  # one label per publish time
+    both = next(e for e in results if "," in e["label"])
+    assert both["label"] == "HOUSE_D, SENATE_D: No" and "contract_id" not in both
+    assert "HOUSE_D resolved No" in both["title"] and "SENATE_D resolved No" in both["title"]
