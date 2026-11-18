@@ -1333,3 +1333,126 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   otherwise estimates end "awaiting review" and the four checks score fewer accepted numbers. Measure
   the real `A` there.
 - **Reason:** design §10's gates, with the cheap deterministic checks first and every result kept.
+
+### 2026-11-18 — Evaluation harness: pass rules (deviation from design §15 for recovery)
+- **Phase:** 4e
+- **Decision** (`harness/eval/checks.py`), approved by the user (plan Q1–Q3 as recommended):
+  - **Recovery — deviation from design §15's wording.** The design asks that "the posterior mean is
+    within one standard error" for every non-zero effect. A calibrated se puts only ~68% of
+    estimates within one se, so across 5 effect cells × 20 seeds the literal rule fails even a
+    perfect system. Applied instead, over every (target, driver) cell with a planted beta other
+    than the low-signal target's: **no missed effect** (no combined number: the evidence did not
+    pass, or was not accepted), **no wrong sign**, and a **within-1-se share ≥ 0.60** (~0.68
+    expected).
+  - **Null control:** "every" taken literally: no null target's cell may end with accepted
+    (combined) market evidence. The zero cells of effect targets (all 8 targets per driver) are
+    reported as a false-pass diagnostic, not judged.
+  - **Coverage** (80% interval in 75–85%), two pass/fail lines: the posterior gap of cells whose
+    evidence was combined (arm A), and the combined forecast interval under the honest simulated
+    analyst (arm B, at the scenario's `min_prior_sd`). Reported only: the raw attributor beta
+    (the 4b re-check), arm A's combined interval (prior-dominated, so its coverage is hollow),
+    per-cell and per-target splits.
+  - **Confounding:** no event window of a *passed* evidence version contains a planted shock bar.
+- **Options considered:** the literal recovery rule (reported as failing by construction); a
+  within-1-se band around 0.68.
+- **Reason:** checks a correct system can pass and a wrong one cannot.
+
+### 2026-11-18 — Evaluation harness: math tier
+- **Phase:** 4e
+- **Decision** (`harness/eval/math_tier.py`, `report.py`, `truth_access.py`, `scripts/score_math.py`,
+  `make score-math`, `make eval`), approved in the plan:
+  - **Truth access:** only `harness/eval/truth_access.py` imports the truth module; it checks the
+    truth against the dataset manifest (and a run's recorded manifest). `tests/test_truth_sealed.py`
+    enforces this, and that no harness package outside `harness/eval` imports `harness.eval`.
+  - **Pipeline per seed**, through the runtime's own functions: generate `midterms_v1` with the seed
+    into `data/synthetic/eval/` (git-ignored, reused); `set_up`; the prior; hourly
+    `MarketMoveDetector` → `Router` → `attribute_driver` at `as_of` = each handled move → the
+    verifier panel's code-only evidence review (a `FakeLLM` with no script, so any LLM call
+    fails) → `Forecaster` at `T`.
+  - **Prior (the 4c Q6 point), ASSUMPTION:** arm A, the spec's "fixed, deliberately uninformative
+    prior", is an **analyst null on every cell**, stored as a runtime placeholder (no
+    `created_by`, so no review). The system then does exactly what it does after research that
+    found nothing: a cell whose evidence passed takes the neutral prior `N(0, 0.10^2)`
+    (`market_led`); every other cell stays "no detectable effect". The gap prior sd (~0.14) is
+    far wider than the market se, so the gap posterior is the market's; the cell *levels* stay
+    prior-dominated, so arm A's combined interval is reported as hollow and never judged.
+    **Arm B** (in memory only): simulated analysts built by the scorer from the truth, as in 4c:
+    honest (true cells + seeded `N(0, 0.03^2)`, sd 0.03) and mis-specified (a quarter of the true
+    cells, sd 0.005), combined with the same accepted evidence for `min_prior_sd` in
+    {none, 0.01, 0.02, 0.03}. Arm B is used only for coverage and the `min_prior_sd` judgement.
+  - **Scoring time, ASSUMPTION:** `T` = one hour before the result is published (as in 4c). True
+    cells `beta (1 - p_ref)` / `-beta p_ref` with `p_ref` the venue of record's `last` at `T`
+    (checked to be the generator's pricing venue); a target's true value adds the cells of the
+    published outcomes.
+  - **Seeds:** 0–19 for the math tier. The full-system tier will use fresh seeds (101–103), never
+    the default 20261103, whose truth was read by hand in phase 2.
+  - **Runtime:** ~35 s per seed alone, mostly the hourly detector over five months; about 2 minutes
+    wall for 20 seeds on 20 cores (one BLAS thread per worker). Over the 2-minute line on smaller
+    machines, so `make eval` (= `make score-math SEEDS=20`) is separate from `make check`, which runs
+    a 19-day test world instead (`tests/eval/`).
+- **Results** (`runs/eval_math_20261118T005006Z_midterms_v1/`, code at git `a489ba1`, only this
+  file uncommitted; four runs gave identical numbers; reported as they came out, no setting
+  changed): **overall FAIL.**
+
+  | Check | Result |
+  |---|---|
+  | Recovery | **FAIL**: 100 effect cells; **76 missed**, 12 within 1 se, 12 outside, 0 wrong sign; within-1-se share 0.50 |
+  | Null control | **PASS**: 0 false passes in 180 null-target cells |
+  | Coverage, posterior gap (arm A) | **FAIL**: 51.9% (14/27), cells selected by passing |
+  | Coverage, combined forecast (arm B honest, 0.02) | **FAIL**: 89.4% (143/160), too wide |
+  | Confounding | **PASS**: no passed version had a shock bar in an event window |
+
+  **Low power (the main finding).** Final evidence at `T`, per effect cell over 20 seeds:
+
+  | Target × driver (planted β) | Passed | Not passed: failed condition | Event windows (count: seeds) | Median abs t |
+  |---|---|---|---|---|
+  | SYN_DEFN × HOUSE_D (−0.07) | 3 | placebo 13, insufficient data 4 | 0: 4, 1: 8, 2: 7, 3: 1 | 2.7 |
+  | SYN_ENRG × HOUSE_D (−0.06) | 4 | placebo 10, residual + placebo 2, insufficient data 4 | 0: 4, 1: 8, 2: 7, 3: 1 | 4.0 |
+  | SYN_ENRG × SENATE_D (−0.08) | 4 | placebo 6, insufficient data 10 | 0: 10, 1: 5, 2: 5 | 3.9 |
+  | SYN_HLTH × SENATE_D (+0.09) | 3 | placebo 7, insufficient data 10 | 0: 10, 1: 5, 2: 5 | 3.7 |
+  | SYN_XXUT × GOV_XX (−0.08) | 10 | placebo 9, residual + placebo 1 | 1: 1, 2: 3, 3: 9, 4: 7 | 4.4 |
+  | SYN_WEAK × HOUSE_D (+0.05, low signal) | 0 | residual + placebo 9, placebo 5, residual 2, insufficient data 4 | 0: 4, 1: 8, 2: 7, 3: 1 | 1.1 |
+
+  The regression itself usually finds the effect (median abs t 2.7–4.4). What fails is mostly the
+  **placebo condition**, with only 0–3 non-confounded event windows in the 60-day lookback, and
+  **insufficient data** (no non-confounded bar past 5 points in the lookback): half the Senate
+  seeds. Across all versions (every attribution event), effect cells passed in 6–21 of 47–107.
+  Not investigated further (the power fix is the user's decision): the placebo statistic averages
+  a signed abnormal return over 1–3 windows, which is noisy next to a 10-point move times a beta
+  of ~0.07.
+- **Diagnostics:**
+  - **Zero cells, all 8 targets per driver:** final 3 of 360 passed (0.8%): 0/180 on null
+    targets, 3/180 on effect targets' other drivers (SYN_XXUT × HOUSE_D twice, SYN_HLTH × GOV_XX
+    once). Every stored version: 12 of 1321 (0.9%). Below 5%, like 4b's 0.7%; no correction
+    across targets needed on this evidence.
+  - **Raw beta coverage (4b re-check), 80%:** 77.7% over all 480 cells, 74.2% on effect cells,
+    78.9% on zero cells, so `hac_hc3` stays borderline as in 4b (75.3%). One clear outlier:
+    **SYN_ENRG × HOUSE_D 45% (9/20)**, the one target with effects on two correlated drivers.
+    That fits an omitted-driver bias in the one-driver regression (House and Senate correlate at
+    0.6 and share debate jumps); not verified further.
+  - **Gap coverage by target** (selected by passing, so a winner's curse is expected): SYN_ENRG
+    1/8, SYN_XXUT 7/12, SYN_HLTH 3/4, SYN_DEFN 3/3.
+  - **Combined coverage (arm B honest)** is 89.4% at every floor (the 0.03 prior sd is never
+    floored), over the band. By target 80–95%. Cause not investigated.
+  - **SYN_WEAK:** never passed (0/20); median abs t 1.1; ends "no detectable effect" in every seed.
+  - **Confounding detail:** 80 unique shock bars inside some lookback; 78 had a House move past
+    the threshold, and all 78 were excluded as confounded in every version. 78 moves (624
+    versions) were detected in a shock hour; none passed with a shock window.
+  - Moves: 226 detected, all handled (the router merged none at this step).
+- **`min_prior_sd` judged (arm B; 24 combined cells, few because of the low power):**
+
+  | Floor | Mis-specified pull: median / lowest | Mis-specified combined 80% | Honest combined 80% |
+  |---|---|---|---|
+  | none | 0.16 / 0.04 | 56.9% | 89.4% |
+  | 0.01 | 0.47 / 0.15 | 64.4% | 89.4% |
+  | **0.02** | **0.90 / 0.34** | 67.5% | 89.4% |
+  | 0.03 | 1.04 / 0.44 | 68.8% | 89.4% |
+
+  On `midterms_v1` 0.02 behaves as it did in 4c (median pull 0.90 against 0.86): 0.01 falls short
+  of a median of 0.5, and 0.03 overshoots (a median above 1 means past the planted beta, following
+  a noisy beta). The honest prior is untouched at every floor. **Judgement: keep 0.02**, with the
+  caveat that it rests on 24 cells. No floor makes the mis-specified prior's interval cover
+  (57–69%): a floor fixes the pull, not a prior centred in the wrong place.
+- **Phase 4 checklist:** "Math tier passes all four checks over ≥ 20 seeds" stays **unticked**.
+- **Reason:** the spec's math tier, with the truth reached in one place and the result reported as
+  it is.
