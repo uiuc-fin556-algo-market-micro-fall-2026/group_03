@@ -70,7 +70,8 @@ def test_writes_score_files_with_every_check(
     for heading in ("## The four checks", "## Power", "## `min_prior_sd`", "## Low-signal"):
         assert heading in md
     assert on_disk["seeds"] == [0]
-    assert set(on_disk["min_prior_sd"]) == {"none", "0.01", "0.02", "0.03"}
+    assert set(on_disk["min_prior_sd_judgement"]) == {"none", "0.01", "0.02", "0.03"}
+    assert on_disk["min_prior_sd"] == 0.02
 
 
 def test_runs_the_attributor_for_every_target_of_every_handled_move(

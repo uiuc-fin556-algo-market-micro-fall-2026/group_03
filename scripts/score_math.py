@@ -19,6 +19,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+# One BLAS thread per worker process: the seeds already run in parallel, and numpy's own threads
+# would oversubscribe the cores. Set before numpy is imported; an explicit setting wins.
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_static import git_commit  # noqa: E402

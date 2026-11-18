@@ -187,7 +187,7 @@ def build_math_score(results: Sequence[SeedResult], meta: dict[str, Any]) -> dic
             "zero_cells_final": zc,
             "zero_cells_all_versions": zc_versions,
             "low_snr": {"tickers": sorted(low_snr), "rows": low_rows},
-            "min_prior_sd": prior_sd,
+            "min_prior_sd_judgement": prior_sd,
             "moves": dict(moves),
             "seconds_per_seed": {"median": _median(seconds), "max": max(seconds, default=None)},
             "per_seed": [
@@ -331,7 +331,7 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         " / lowest (n) | Honest pull median |",
         "|---|---|---|---|---|",
     ]
-    for k, v in s["min_prior_sd"].items():
+    for k, v in s["min_prior_sd_judgement"].items():
         lines.append(
             f"| {k} | {_cov_cell(v['honest_combined_coverage'])} | "
             f"{_cov_cell(v['misspecified_combined_coverage'])} | "
@@ -359,13 +359,18 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         "",
         "## Confounding detail",
         "",
-        f"- Shock bars inside a version's lookback: {con['shock_bars_in_lookback']}; excluded "
-        f"(flagged confounded) {con['shock_bars_excluded']}; not flagged "
-        f"{con['shock_bars_not_flagged']}.",
+        f"- Unique shock bars (seed, bar) inside some version's lookback: "
+        f"{con['unique_shock_bars_seen']}; of those, with a driver move past the trigger "
+        f"threshold in that bar (only these can be flagged or become event windows): "
+        f"{con['unique_shock_bars_past_threshold']}; left unflagged in some version although "
+        f"past the threshold: {con['unique_shock_bars_unflagged_past_threshold']}.",
+        f"- Per (version, shock bar) pair: {con['shock_bars_in_lookback']} pairs, "
+        f"{con['shock_bars_excluded']} excluded, {con['shock_bars_not_flagged']} not flagged "
+        "(a bar whose move stays below the threshold is never flagged; that is by design).",
         f"- Versions not passed whose event windows contained a shock bar: "
         f"{con['other_versions_with_shock_window']}.",
-        f"- Versions triggered by a move during a shock hour: "
-        f"{con['versions_triggered_in_shock_hour']}.",
+        f"- Evidence versions written after a move detected in a shock hour: "
+        f"{con['versions_triggered_in_shock_hour']} (one version per target per move).",
         "",
         "## Run",
         "",

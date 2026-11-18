@@ -215,9 +215,21 @@ def version(**kw: object) -> EvidenceVersionRecord:
 
 
 def test_confounding_passes_when_the_shock_bar_is_excluded() -> None:
-    r = confounding([version()], [ShockBar(seed=0, bar_ts=T0)])
+    r = confounding([version(), version(version=2)], [ShockBar(seed=0, bar_ts=T0)])
     assert r.passed
-    assert r.summary["shock_bars_in_lookback"] == 1 and r.summary["shock_bars_excluded"] == 1
+    assert r.summary["shock_bars_in_lookback"] == 2 and r.summary["shock_bars_excluded"] == 2
+    assert r.summary["unique_shock_bars_seen"] == 1
+    assert r.summary["unique_shock_bars_past_threshold"] == 0
+
+
+def test_confounding_reports_an_unflagged_shock_bar_past_the_threshold() -> None:
+    bar = T0 + timedelta(days=1)
+    quiet = version(version=1)
+    big = version(version=2, big_move_bars=(bar,))
+    r = confounding([quiet, big], [ShockBar(seed=0, bar_ts=bar)])
+    assert r.passed  # not in an event window
+    assert r.summary["unique_shock_bars_unflagged_past_threshold"] == 1
+    assert r.summary["unique_shock_bars_past_threshold"] == 1
 
 
 def test_confounding_fails_when_a_passed_window_contains_a_shock_bar() -> None:

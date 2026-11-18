@@ -80,6 +80,7 @@ from harness.synthetic.generator import generate
 from harness.tools import default_registry
 from harness.tools.analysis import load_pair
 from harness.tools.context import ToolContext
+from harness.tools.registry import ToolRejected
 from harness.verify.accepted import accepted_evidence
 from harness.verify.panel import VerifierPanel
 
@@ -403,6 +404,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                 raw_beta: float | None = None
                 raw_se: float | None = None
                 if isinstance(found, MarketEvidence):
+                    # a condition that was not evaluated (None) is not a failed one
                     failed = tuple(
                         name
                         for name, ok in (
@@ -410,8 +412,10 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                             ("residual_significant", found.residual_significant),
                             ("placebo_clear", found.placebo_clear),
                         )
-                        if ok is not True
+                        if ok is False
                     )
+                    if found.status == "insufficient_data":
+                        failed = ("insufficient_data", *failed)
                     status, nw = found.status, found.n_windows
                     raw_beta, raw_se = found.beta, found.se
                 cells.append(
@@ -538,18 +542,19 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                     zero["n"] += 1
                     zero["passed"] += int(ev.status == "passed")
                 bars: list[datetime] = []
-                if ev.window_starts:
-                    ctx = ToolContext(
-                        as_of=ev.as_of,
-                        run_id=run_id,
-                        scenario_id=cfg.scenario.id,
-                        agent_id=agent[ev.contract_id],
-                        data=data,
-                        store=store,
-                        budget=budget,
-                        clock=clock,
-                        analysis=cfg.analysis,
-                    )
+                big: list[datetime] = []
+                ctx = ToolContext(
+                    as_of=ev.as_of,
+                    run_id=run_id,
+                    scenario_id=cfg.scenario.id,
+                    agent_id=agent[ev.contract_id],
+                    data=data,
+                    store=store,
+                    budget=budget,
+                    clock=clock,
+                    analysis=cfg.analysis,
+                )
+                try:
                     pair = load_pair(
                         ctx,
                         ticker=by_ticker[ev.target_id],
@@ -557,11 +562,17 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                         start=ev.lookback_start,
                         as_of=ev.as_of,
                     )
-                    bars = _covered_bars(
-                        pd.DatetimeIndex(pair.dp.index),
-                        ev.window_starts,
-                        cfg.analysis.event_window_bars,
-                    )
+                except ToolRejected:
+                    pass  # the attributor saw no data either (insufficient_data)
+                else:
+                    index = pd.DatetimeIndex(pair.dp.index)
+                    bars = _covered_bars(index, ev.window_starts, cfg.analysis.event_window_bars)
+                    thr = pair.rules.min_move_pts
+                    big = [
+                        ts.to_pydatetime()
+                        for ts, x in zip(index, pair.dp.to_numpy(), strict=True)
+                        if abs(float(x)) * 100.0 >= thr - 1e-9
+                    ]
                 versions.append(
                     EvidenceVersionRecord(
                         seed=seed,
@@ -574,6 +585,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                         window_bars=tuple(bars),
                         excluded_bars=tuple(_parse(x["ts"]) for x in ev.excluded_windows),
                         triggered_in_shock_hour=(ev.id, ev.version) in shock_hour_versions,
+                        big_move_bars=tuple(big),
                     )
                 )
         shocks = [ShockBar(seed=seed, bar_ts=s.bar_ts) for s in truth.shock_days]

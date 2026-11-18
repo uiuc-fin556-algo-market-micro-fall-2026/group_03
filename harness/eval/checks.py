@@ -79,6 +79,8 @@ class EvidenceVersionRecord:
     window_bars: tuple[datetime, ...]
     excluded_bars: tuple[datetime, ...]
     triggered_in_shock_hour: bool = False
+    # bars of the version's history whose |dp| reached the trigger threshold (any factor move)
+    big_move_bars: tuple[datetime, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -236,6 +238,14 @@ def forecast_hits(forecasts: Iterable[ForecastRecord]) -> list[bool]:
 def confounding(
     versions: Iterable[EvidenceVersionRecord], shocks: Iterable[ShockBar]
 ) -> CheckResult:
+    """Pass: no passed version has a shock bar inside an event window.
+
+    Also reported: per (version, shock bar) pair in the version's lookback, whether the bar was
+    excluded as confounded; per **unique** shock bar (seed, bar), whether it was ever in a
+    lookback, whether the driver's move in it reached the trigger threshold in some version
+    (only then can it be flagged or become an event window), and whether it was then left
+    unflagged.
+    """
     by_seed: dict[int, list[datetime]] = {}
     for s in shocks:
         by_seed.setdefault(s.seed, []).append(s.bar_ts)
@@ -243,13 +253,24 @@ def confounding(
     bad_passed: list[dict[str, Any]] = []
     other = 0
     shock_triggered = 0
+    seen: set[tuple[int, datetime]] = set()
+    seen_big: set[tuple[int, datetime]] = set()
+    unflagged_big: set[tuple[int, datetime]] = set()
     for v in versions:
         bars = [b for b in by_seed.get(v.seed, []) if v.lookback_start <= b <= v.as_of]
         windows = set(v.window_bars)
+        excl = set(v.excluded_bars)
+        big = set(v.big_move_bars)
         hit = [b for b in bars if b in windows]
         in_lookback += len(bars)
-        excluded += sum(1 for b in bars if b in set(v.excluded_bars))
-        not_flagged += sum(1 for b in bars if b not in set(v.excluded_bars))
+        excluded += sum(1 for b in bars if b in excl)
+        not_flagged += sum(1 for b in bars if b not in excl)
+        for b in bars:
+            seen.add((v.seed, b))
+            if b in big:
+                seen_big.add((v.seed, b))
+                if b not in excl:
+                    unflagged_big.add((v.seed, b))
         shock_triggered += int(v.triggered_in_shock_hour)
         if hit and v.status == "passed":
             bad_passed.append(
@@ -273,6 +294,9 @@ def confounding(
             "shock_bars_in_lookback": in_lookback,
             "shock_bars_excluded": excluded,
             "shock_bars_not_flagged": not_flagged,
+            "unique_shock_bars_seen": len(seen),
+            "unique_shock_bars_past_threshold": len(seen_big),
+            "unique_shock_bars_unflagged_past_threshold": len(unflagged_big),
             "versions_triggered_in_shock_hour": shock_triggered,
         },
     )
