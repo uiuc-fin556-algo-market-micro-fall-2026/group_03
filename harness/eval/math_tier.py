@@ -76,6 +76,7 @@ from harness.runtime.router import Router
 from harness.runtime.sources import DriverRef
 from harness.store import RunStore
 from harness.synthetic.config import SyntheticConfig, with_seed
+from harness.synthetic.configs import VENUE_A as PRICING_VENUE
 from harness.synthetic.generator import generate
 from harness.tools import default_registry
 from harness.tools.analysis import load_pair
@@ -174,6 +175,9 @@ def _prior_estimates(
         for cid in cfg.driver_contract_ids:
             for yes in (True, False):
                 oid = outcome_id(cid, yes)
+                # ASSUMPTION: the uninformative prior is an analyst null per cell, stored as a
+                # runtime placeholder (no created_by: nothing to verify). docs/decisions.md
+                # "Evaluation harness: math tier".
                 out.append(
                     ImpactEstimate(
                         id=f"est_math_prior_{oid}_{t.id}",
@@ -273,6 +277,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
     truth = load_truth(ds)
     manifest = read_manifest(ds)
     start = manifest.coverage_start + settings.step
+    # ASSUMPTION: scored one hour before the result is published (as in 4c's coverage test).
     score_time = truth.resolution_published_at - settings.score_lead
     cfg = load_scenario(settings.scenario, created_at=start)
     if cfg.analysis.aggregation != "bayesian":
@@ -369,8 +374,15 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         probs = forecaster.probabilities(markets, score_time)
 
         # true values (from the truth) at T
+        # ASSUMPTION: the venue of record (first alphabetically) is the venue the generator
+        # prices targets on, so its last at T is the true reference probability.
         p_ref: dict[str, float] = {}
         for m in markets:
+            if m.venue != PRICING_VENUE:
+                raise MathTierError(
+                    f"{m.contract_id}: venue of record {m.venue} is not the "
+                    f"generator's pricing venue {PRICING_VENUE}"
+                )
             snap = data.markets.get_snapshot(m.contract_id, as_of=score_time)
             last = snap[m.venue].last if m.venue in snap else None
             if last is None:
