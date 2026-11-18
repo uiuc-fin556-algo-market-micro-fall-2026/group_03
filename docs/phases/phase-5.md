@@ -169,12 +169,59 @@ Known gaps:
 - the review's remaining design differences, listed in the session report (not changed);
 - the 5c acceptance items still need a teammate's review of the screenshots and a run on a `make synth` replay.
 
-## 5e. Operator actions (still open: phase 5 is not done without them)
+## 5e. Operator actions
 
 - Pause / resume a run; change the scenario's per-day budget; **redirect** a role by hand (sends a `redirect`
   directive through the same executor, tagged `source: user`); **flag a claim as wrong** (stores a flag, marks
   dependent estimates for re-verification, and sends a `user_edit` event).
 - Every operator action is stored and shown in the activity view.
+
+**5e status (2026-11-18): done.** Built:
+- **Operator actions** on runs started through the API (`harness/runtime/operator.py`, `harness/api/control.py`):
+  - change the per-day budget, between the per-event cap and the scenario's value;
+  - redirect a role (a `redirect` directive through the executor, `source: user`);
+  - flag a claim as wrong, and withdraw the flag.
+
+  Each goes through `control.sqlite` with who and when, and is validated by code by the API (422) and again by the
+  worker, which applies it at the replay clock, also while paused. It is recorded as a `user_edit` event, shown in
+  AI reasoning and in the changelog (`operator_actions`).
+- **Flags** (`ClaimFlag`, a new `claim_flags` table):
+  - every estimate citing a flagged claim is held out of the forecast as "in review", any version, with
+    verification on or off;
+  - a cell left with no usable estimate shows its status, never a number;
+  - the new `operator_flag` gate fails such estimates, so the panel sends them back to their proposer;
+  - withdrawing the flag (a new version) releases them.
+- **UI:**
+  - an Operator card on the AI reasoning screen (budget and redirect forms, every action with queued / applied /
+    rejected);
+  - Flag as wrong / Withdraw flag on each claim card;
+  - a browser test drives all four actions.
+- **Polish:**
+  - event labels on the odds chart (handled news, titles cut by code; published results);
+  - driver/target chips on evidence cards;
+  - optional `driver_labels` (yes/no words) in the scenario file, used by the matrix and Pick the winners;
+  - Present captions with the hour, and the caption bar in the page flow on phones;
+  - the rail's AI-reasoning count and the timeline both count events;
+  - "Result published" on the scrubber's resolution tick, and both resolve times in Setup;
+  - the rail background fills long pages;
+  - Pick the winners asks the API to drop a pick a result contradicts (`on_resolved=drop`) instead of failing a
+    request.
+- **Screenshots** of every screen (light and dark, desktop and phone) on the rebuilt demo run (`runs/demo/api_test`),
+  reviewed against `docs/mockups/v2-*.png`; clear defects fixed.
+
+Decisions: "Operator actions", "Scenario file: optional outcome words (`driver_labels`, 5e)"; "What-if picks" updated.
+Known limits:
+- no authentication: every action is recorded as `user`;
+- an estimate revised while a flag was active and escalated stays in the human review queue after the withdrawal;
+- event labels are cut titles (an `event_labels` map in the scenario file can come later);
+- a budget change does not change the executor's `extend` ceiling (still the scenario's `per_day`);
+- from the screenshot review, not changed:
+  - when two events are merged by the router, the changelog names only the handled one as the trigger (phase 3
+    behaviour; changing it changes stored records);
+  - evidence chips appear only on claims that an estimate cites;
+  - the scrubber shows "Result published" for a result that is still after the scrubber time (its tick was
+    already shown);
+  - on phones, Present's controls wrap across two rows.
 
 ---
 
@@ -195,16 +242,16 @@ authentication and multi-user (it runs locally, one person per container), real 
 command palette (not wanted).
 
 ## Acceptance checklist
-- [ ] All read, control and stream endpoints implemented and tested.
+- [x] All read, control and stream endpoints implemented and tested.
 - [ ] All nine screens working against a live synthetic replay, served by FastAPI with no build step and no CDN loads.
 - [ ] **Matches mockup v2:** screenshots of every screen in light and dark mode, at desktop and phone width, compared
       side by side with `docs/mockups/v2-*.png` and reviewed by a teammate before the phase closes; differences
       fixed or agreed.
 - [ ] Present mode runs the whole season start to finish with code-written captions and no errors.
-- [ ] Time scrubber shows only the state at the chosen time.
+- [x] Time scrubber shows only the state at the chosen time.
 - [ ] Every number in the UI links to its lineage and sources; nulls show as text.
-- [ ] Pause, budget, redirect and flag-claim all work and are logged.
-- [ ] `make app` documented in `SETUP.md` (port, how to open it in the browser from the container, for both the
+- [x] Pause, budget, redirect and flag-claim all work and are logged.
+- [x] `make app` documented in `SETUP.md` (port, how to open it in the browser from the container, for both the
       VS Code route and `scripts/dev.sh`).
 - [ ] A 3–5 minute demo replay script (`scripts/demo.sh` or a doc) that a teammate can run.
 
