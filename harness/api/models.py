@@ -481,4 +481,77 @@ class DriversOut(Out):
     drivers: list[DriverOut]
 
 
+# ------------------------------------------------------------------ evidence graph
+
+NodeKind = Literal["source", "claim", "market_evidence", "outcome_estimate", "forecast"]
+
+
+class GraphNode(Out):
+    """One box. ``column``: 0 sources, 1 claims and market evidence, 2 outcome estimates,
+    3 forecast.
+
+    ``ref`` is the object to open (claim, source, market evidence ``mev_..@vN``, forecast
+    ``fct_..@vN``; an outcome estimate's ids are in ``details``). ``details`` holds what the box
+    shows; a value that does not exist is absent from it (a null estimate has no mean).
+    """
+
+    id: str
+    kind: NodeKind
+    column: int
+    label: str
+    status: str | None = None
+    rejected: bool = False  # drawn in red, its links dashed
+    ref: str | None = None
+    details: dict[str, Any]
+
+
+class GraphEdge(Out):
+    source: str
+    target: str
+    kind: Literal["quotes", "cites", "combined", "not_used", "weighted"]
+    rejected: bool = False
+    weight: float | None = None  # "weighted": the outcome's probability in the forecast
+
+
+class ArithmeticTerm(Out):
+    outcome_id: str
+    probability: float
+    cell_status: str
+    cell_mean: float | None = None  # absent unless estimated
+    product: float | None = None  # probability x cell mean; absent for a null or pending cell
+    note: str | None = None
+
+
+class DriverArithmetic(Out):
+    contract_id: str
+    band_sd: float | None = None
+    terms: list[ArithmeticTerm]
+    contribution: float | None = None  # the sum of the products; absent when none exist
+
+
+class ForecastArithmetic(Out):
+    """Design §9 step 1 for this forecast version: sum over drivers of sum_o p(o) mu(o).
+
+    ``analytic_mean`` is that sum; ``forecast_mean`` is the stored (Monte Carlo) mean, which the
+    probability band can move slightly away from it. Both come from the cells the version used.
+    """
+
+    forecast_id: str
+    version: int
+    status: str
+    method: str
+    drivers: list[DriverArithmetic]
+    analytic_mean: float | None = None
+    forecast_mean: float | None = None
+    note: str
+
+
+class GraphOut(Out):
+    meta: Meta
+    target_id: str
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    arithmetic: ForecastArithmetic | None = None  # absent before the first forecast
+
+
 Json = dict[str, Any]

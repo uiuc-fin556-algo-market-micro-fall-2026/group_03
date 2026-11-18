@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
-from harness.api import activity, drivers, evidence, queries
+from harness.api import activity, drivers, evidence, graph, queries
 from harness.api.models import (
     ActivityOut,
     ChangelogOut,
@@ -25,6 +25,7 @@ from harness.api.models import (
     DriversOut,
     EscalationList,
     ForecastList,
+    GraphOut,
     LineageOut,
     MatrixOut,
     ScenarioDetail,
@@ -190,6 +191,15 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
         """Events, routing, directives (with reasons), reviews and call summaries, and budget."""
         r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
         return activity.activity(r, from_=from_, limit=limit)
+
+    @app.get("/scenarios/{scenario_id}/targets/{target}/graph", response_model=GraphOut, **NO_NONE)
+    def get_graph(
+        scenario_id: str, target: str, run: str | None = None, as_of: str | None = None
+    ) -> GraphOut:
+        """Sources -> claims and market evidence -> outcome estimates -> forecast, with the
+        forecast's arithmetic; rejected claims included."""
+        info = registry.for_scenario(scenario_id, run)
+        return graph.graph(read_at(registry, info, as_of), data_for(info), target)
 
     @app.get("/escalations", response_model=EscalationList, **NO_NONE)
     def get_escalations(

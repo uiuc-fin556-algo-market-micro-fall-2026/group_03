@@ -1425,3 +1425,23 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   run's `market_move` and `resolution` events for the contract, so the chart's ticks are the events the system
   actually reacted to.
 - **Reason:** the Overview and Compare screens need odds per venue without the frontend touching data files.
+
+### 2026-11-18 — API: evidence graph
+- **Phase:** 5a
+- **Decision** (`harness/api/graph.py`, `GET /scenarios/{id}/targets/{target}/graph`): nodes in four columns,
+  and every edge between existing nodes, all computed in code:
+  - **Columns:** sources → claims and market evidence → one "if this outcome happens" node per cell (the
+    aggregator's own cells at `as_of`) → the forecast.
+  - **Edges:** `quotes` (source → claim), `cites` (claim → the cell whose estimate cites it), `combined`
+    (market evidence the cell combined), `not_used` (market evidence that didn't pass or wasn't accepted, still
+    drawn), `weighted` (cell → forecast, weighted by the outcome's probability).
+  - **Rejected claims** are drawn red and dashed, never hidden: claims a failing `source_check` gate names,
+    and (ASSUMPTION) `write_claim` calls the tool refused whose `about` shares an actor with the target's cited
+    claims. A refused claim cites nothing, so the actor is the only link to a target the store records. Its
+    intended source is drawn as "not visible at as_of" when it doesn't exist yet.
+  - **Arithmetic:** design §9 step 1 for the current forecast version: per driver, the outcome probability
+    used × the cell mean, summed to `analytic_mean`. It is computed from the cells at the **version's own
+    time**, so it is exactly what that version used. A null or pending cell gets a note and no product; a
+    driver with no products has no `contribution` (never 0). The stored `forecast_mean` comes alongside:
+    for Monte Carlo forecasts the probability band can move the mean slightly from the analytic sum.
+- **Reason:** mockup v2's evidence graph: click any box for its quote, its checks, or the forecast's arithmetic.
