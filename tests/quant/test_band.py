@@ -56,3 +56,17 @@ def test_draws_stay_inside_zero_one_and_centre_near_p(p: float, sd: float) -> No
 def test_draws_have_about_the_stated_sd_for_a_narrow_band() -> None:
     d = sample_band(ProbabilityBand("C", p=0.5, sd=0.02), 50_000, np.random.default_rng(5))
     assert float(d.std()) == pytest.approx(0.02, rel=0.05)
+
+
+def test_a_fixed_outcome_with_a_band_keeps_the_random_stream_aligned() -> None:
+    """Session 5d: p = 1 or 0 with sd > 0 (a what-if pick) draws and discards its normals, so
+    every later random number is the one the open band would have left; sd = 0 draws none."""
+    n = 50
+    for p in (1.0, 0.0):
+        fixed, open_ = np.random.default_rng(3), np.random.default_rng(3)
+        assert (sample_band(ProbabilityBand("C", p, 0.05), n, fixed) == p).all()
+        sample_band(ProbabilityBand("C", 0.4, 0.05), n, open_)
+        assert fixed.random() == open_.random()
+    untouched, fresh = np.random.default_rng(3), np.random.default_rng(3)
+    sample_band(ProbabilityBand("C", 1.0, 0.0), n, untouched)  # resolved: no band, no draws
+    assert untouched.random() == fresh.random()

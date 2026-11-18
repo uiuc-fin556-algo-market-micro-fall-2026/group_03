@@ -250,7 +250,8 @@ class Forecaster:
         wanted = set(target_ids)
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
         markets, drivers = _drivers(view)
-        probs = self.probabilities(markets, at)
+        market = self.probabilities(markets, at)
+        probs = dict(market)
         for cid, outcome in (fixed or {}).items():
             if cid not in probs:
                 raise KeyError(f"no driver {cid!r}")
@@ -261,7 +262,9 @@ class Forecaster:
             estimates, held = verified_inputs(view, estimates)
         bayes = None
         if self._analysis.aggregation == "bayesian":
-            bayes, _ = bayes_inputs(self._data, view, markets, at, probs, self._analysis)
+            # the bands from the market odds: a fixed driver keeps its band's random numbers
+            bayes, _ = bayes_inputs(self._data, view, markets, at, market, self._analysis)
+            bayes = replace(bayes, fixed=frozenset(fixed or ()))
             if self._verify.enabled:
                 bayes = replace(
                     bayes, market_evidence=accepted_evidence(view, bayes.market_evidence)

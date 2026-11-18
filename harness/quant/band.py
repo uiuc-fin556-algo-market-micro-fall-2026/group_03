@@ -14,6 +14,12 @@ All in probability units (0-1).
 from ``sd`` by the delta method, ``sd / (p (1 - p))``, so draws stay inside (0, 1) and a narrow
 band has about the stated sd. A probability of exactly 0 or 1 (a resolved driver) or ``sd = 0``
 gives no band.
+
+**A fixed outcome keeps its random numbers** (session 5d, what-if picks): a band with ``p`` of
+exactly 0 or 1 and ``sd > 0`` still draws its ``n`` normals and discards them, so a forecast with a
+driver fixed by a pick uses every other random number exactly as the same forecast at market odds
+(common random numbers: the difference is the pick, not Monte Carlo noise). The forecaster never
+builds such a band otherwise (it sets ``sd = 0`` when ``p`` is 0 or 1), so no stored number changes.
 """
 
 from __future__ import annotations
@@ -49,7 +55,11 @@ def band_sd(
 
 def sample_band(band: ProbabilityBand, n: int, rng: np.random.Generator) -> npt.NDArray[np.float64]:
     p = band.p
-    if band.sd <= 0 or p <= 0.0 or p >= 1.0:
+    if p <= 0.0 or p >= 1.0:
+        if band.sd > 0:
+            rng.standard_normal(n)  # a fixed outcome: keep the stream aligned (see above)
+        return np.full(n, p, dtype=float)
+    if band.sd <= 0:
         return np.full(n, p, dtype=float)
     pc = min(max(p, _EDGE), 1 - _EDGE)
     s = band.sd / (pc * (1 - pc))

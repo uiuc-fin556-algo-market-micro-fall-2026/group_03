@@ -52,6 +52,9 @@ class BayesInputs:
     neutral_prior_sd: float = 0.10
     min_prior_sd: float | None = None
     shape: bool = True  # phase 5a: store the binned density; never changes the numbers
+    # session 5d what-if: contract ids whose outcome the caller fixed (p = 1 or 0). Their band
+    # keeps its market sd so its random numbers are still drawn (harness/quant/band.py).
+    fixed: frozenset[str] = frozenset()
 
 
 def latest_passed(evidence: Sequence[MarketEvidence]) -> dict[tuple[str, str], MarketEvidence]:
@@ -177,8 +180,10 @@ def aggregate_bayesian(
                 continue
             used[d.yes_outcome_id], used[d.no_outcome_id] = p, 1 - p
             band = bayes.bands.get(d.contract_id)
-            sd = band.sd if band is not None and 0.0 < p < 1.0 else 0.0
-            band_sd[d.contract_id] = sd
+            open_ = 0.0 < p < 1.0
+            keep = band is not None and (open_ or d.contract_id in bayes.fixed)
+            sd = band.sd if band is not None and keep else 0.0
+            band_sd[d.contract_id] = sd if open_ else 0.0
             if post is not None:
                 mean, cov = post.mean, post.cov
             else:
