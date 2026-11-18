@@ -78,3 +78,17 @@ def test_the_copula_makes_outcomes_move_together() -> None:
     same_ind = IndependentOutcomes().sample(p, rng).all(axis=1).mean()
     assert same_ind == pytest.approx(0.25, abs=0.01)
     assert same_cop > 0.39  # P(both yes) = 1/4 + asin(0.8) / (2 pi) ~ 0.40
+
+
+def test_a_fixed_driver_leaves_the_others_at_their_own_odds() -> None:
+    """Session 5d what-if (ASSUMPTION, docs/decisions.md "What-if picks"): p = 1 or 0 fixes a
+    driver's outcome in every draw; a strongly correlated driver keeps its own probability (it
+    is not conditioned on the fixed one)."""
+    copula = GaussianCopula(np.array([[1.0, 0.9], [0.9, 1.0]]))
+    rng = np.random.default_rng(5)
+    n = 40_000
+    for fixed in (1.0, 0.0):
+        p = np.column_stack([np.full(n, fixed), np.full(n, 0.3)])
+        out = copula.sample(p, rng)
+        assert out[:, 0].all() if fixed else not out[:, 0].any()
+        assert out[:, 1].mean() == pytest.approx(0.3, abs=0.01)

@@ -30,7 +30,7 @@ See docs/decisions.md "Forecast versioning and changelog".
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -225,19 +225,36 @@ class Forecaster:
                 probs[c.contract_id] = 1.0 if c.resolution == "yes" else 0.0
         return probs
 
-    def compute(self, target_ids: Sequence[str], at: datetime) -> AggregateResult:
+    def compute(
+        self,
+        target_ids: Sequence[str],
+        at: datetime,
+        *,
+        fixed: Mapping[str, bool] | None = None,
+    ) -> AggregateResult:
         """The forecasts and cells ``update`` would compute at ``at``, without storing anything
-        (the phase 4e scorer reads a finished run's cells this way)."""
-        return self._compute(target_ids, ensure_utc(at))[0]
+        (the phase 4e scorer reads a finished run's cells this way).
+
+        ``fixed`` (contract id -> outcome, session 5d "what if") sets those drivers' probability to
+        1 or 0 before the bands and the joint model are built, exactly as a resolved driver is
+        treated; every other driver keeps its market odds. ASSUMPTION (docs/decisions.md "What-if
+        picks"): the other drivers are not conditioned on the fixed ones through the copula.
+        Callers validate the contract ids; an unknown id is a ``KeyError`` here.
+        """
+        return self._compute(target_ids, ensure_utc(at), fixed or {})[0]
 
     def _compute(
-        self, target_ids: Sequence[str], at: datetime
+        self, target_ids: Sequence[str], at: datetime, fixed: Mapping[str, bool] | None = None
     ) -> tuple[AggregateResult, dict[str, float | None]]:
         view = self._store.objects.as_of(at)
         wanted = set(target_ids)
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
         markets, drivers = _drivers(view)
         probs = self.probabilities(markets, at)
+        for cid, outcome in (fixed or {}).items():
+            if cid not in probs:
+                raise KeyError(f"no driver {cid!r}")
+            probs[cid] = 1.0 if outcome else 0.0
         estimates = view.query(ImpactEstimate)
         held: list[Held] = []
         if self._verify.enabled:  # phase 4d: only verified versions reach the forecast

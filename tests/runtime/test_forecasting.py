@@ -255,6 +255,23 @@ def test_compute_matches_update_and_stores_nothing(fstore: RunStore) -> None:
     assert out.cells == computed.cells
 
 
+def test_compute_with_a_fixed_outcome_uses_probability_one_or_zero(fstore: RunStore) -> None:
+    """Session 5d what-if: a picked driver counts as certain; nothing is stored."""
+    f = forecaster(fstore)
+    yes = f.compute(["tgt_a", "tgt_b"], hour(10), fixed={"C": True})
+    no = f.compute(["tgt_a", "tgt_b"], hour(10), fixed={"C": False})
+    assert fstore.objects.get("fct_tgt_a") is None
+    a_yes = next(x for x in yes.forecasts if x.target_id == "tgt_a")
+    a_no = next(x for x in no.forecasts if x.target_id == "tgt_a")
+    assert a_yes.probabilities_used == {"out_C_yes": 1.0, "out_C_no": 0.0}
+    assert a_yes.mean == pytest.approx(0.02) and a_no.mean == pytest.approx(-0.01)
+    b = next(x for x in yes.forecasts if x.target_id == "tgt_b")
+    assert b.status == "no_detectable_effect" and b.mean is None  # a null stays null
+    assert f.compute(["tgt_a"], hour(10), fixed={}) == f.compute(["tgt_a"], hour(10))
+    with pytest.raises(KeyError):
+        f.compute(["tgt_a"], hour(10), fixed={"NOPE": True})
+
+
 def test_a_probability_move_writes_the_next_version_of_the_affected_target(
     fstore: RunStore,
 ) -> None:
