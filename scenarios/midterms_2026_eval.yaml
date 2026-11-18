@@ -1,0 +1,99 @@
+# 2026 US midterms, synthetic: the scenario for the phase 4e full-system evaluation tier.
+# The same drivers, targets and settings as midterms_2026_synthetic.yaml except `dataset` and
+# `budget`. The datasets are fresh seeds: `make synth SEED=101` (and 102, 103), passed with
+# `make replay ... DATASET=data/synthetic/midterms_v1_s<seed>`. All names are fictional.
+#
+# BUDGET: the session 4e plan's PROPOSAL, NOT YET APPROVED, and nothing has run with it.
+# Stage 1 (opening pass only, START=2026-09-30T23:00:00Z END=2026-10-01T00:00:00Z) uses the run
+# caps below; stage 2 forks from it (FROM_RUN=..., END=2026-11-04T07:00:00Z) with its own caps
+# (MAX_LLM_CALLS / MAX_TOKENS). per_day must hold the opening pass and its reviews (charged to
+# its day); per_event must hold an analyst rerun plus its review and double estimate.
+
+id: scn_midterms_2026_eval
+question: >-
+  How would control of the House, the Senate and the XX governorship affect these companies?
+dataset: data/synthetic/midterms_v1_s101   # override per seed with DATASET=
+
+# Driver contract ids in the dataset. Each one becomes one DriverMarket (mkt_<id>) covering both venues.
+drivers:
+  - HOUSE_D   # Democrats win the House in 2026
+  - SENATE_D  # Democrats win the Senate in 2026
+  - GOV_XX    # Democrat wins the 2026 XX governor race
+
+# Target tickers in the dataset. Each one becomes one ImpactTarget (tgt_<ticker>).
+targets:
+  - SYN_ENRG  # Synthetic Petroleum Corp
+  - SYN_DEFN  # Synthetic Aerospace & Defense
+  - SYN_HLTH  # Synthetic Health Plans
+  - SYN_XXUT  # XX Power & Light
+  - SYN_WEAK  # Synthetic Building Materials
+  - SYN_NUL1  # Synthetic Consumer Brands
+  - SYN_NUL2  # Synthetic Cloud Software
+  - SYN_NUL3  # Synthetic Water Services
+
+# Defaults written out. Placeholders for open questions 16.2 and 16.3 (docs/decisions.md).
+trigger_rules:
+  min_move_pts: 5.0     # probability points, 0-100
+  window: PT1H          # ISO 8601 duration
+  debounce: PT30M
+  liquidity_floor: 0.0
+  heartbeat: PT24H          # scheduled sweep (phase 3)
+
+budget:
+  per_event: 150000             # tokens (PROPOSAL; the shipped scenario has 50000)
+  per_day: 3500000              # tokens (PROPOSAL; holds the opening pass's day)
+  max_llm_calls_per_event: 30   # (PROPOSAL; default 20)
+  max_llm_calls_per_day: 400    # (PROPOSAL; default 300)
+  max_llm_calls_per_run: 350    # stage 1 (PROPOSAL)
+  max_tokens_per_run: 3500000   # stage 1 (PROPOSAL)
+  max_steps_per_role: 12
+
+# How a research pass runs (placeholders; docs/decisions.md "Scenario config: research settings").
+research:
+  analyst_group_size: 4      # targets per impact analyst
+  min_target_score: 0.5      # target discovery: proposed targets below this are dropped
+  horizon_days: 1            # one horizon for every estimate in the run
+  # venue_of_record: VENUE_A # unset: first venue alphabetically (open question 16.1)
+  keep_recent_results: 3     # tool-result turns sent in full; older ones as short digests
+  role_token_shares:         # share of max_tokens_per_run per role kind, split over its instances
+    planner: 0.05
+    stance_researcher: 0.35
+    impact_analyst: 0.40
+    reporter: 0.05
+    verifier: 0.10           # phase 4d: reasoning reviewer + independent double estimates
+
+domain_tags: [us_politics, midterms_2026, synthetic]
+
+# Analysis tools (phase 4a; placeholders, docs/decisions.md "Analysis tools").
+analysis:
+  factor_ids: [MKT, SECTOR_ENERGY, SECTOR_DEFENSE, SECTOR_UTIL, RATES, VOL]  # factor controls
+  confound_factor_sd: 3.0     # a driver move with a factor return beyond this many robust sds is confounded
+  placebo_windows: 200        # random windows per placebo test
+  bootstrap_draws: 1000       # block-bootstrap draws
+  event_estimation_bars: 70   # bars before an event used to fit the factor model (~10 trading days)
+  event_window_bars: 3        # bars in an event window
+  # hac_lags: 4               # Newey-West lags; unset = the rule floor(4 (n/100)^(2/9))
+  attribution_alpha: 0.05     # market attributor: significance of the regression and the placebo
+  attribution_lookback_days: 60  # history the attributor uses, up to as_of
+  # Aggregation (phase 4c; docs/decisions.md "Bayesian combine" and the entries after it).
+  aggregation: bayesian       # simple = phase 2 evidence-score weighting; bayesian = prior + passed market evidence, Monte Carlo
+  mc_draws: 20000             # Monte Carlo draws per forecast
+  band_fallback_spread: 0.10  # probability: spread assumed when the venue of record's book is empty
+  neutral_prior_sd: 0.10      # return: prior sd of a cell research left without a number, when market evidence passed
+  min_prior_sd: 0.02          # return: floor on a research cell's sd when it is combined with market evidence
+  copula_lookback_days: 60    # history of logit changes for the copula's correlation
+  copula_min_obs: 48          # fewer paired hourly changes: drivers treated as independent
+
+# Verifier panel (phase 4d; placeholders, docs/decisions.md "Verifier panel"). Code gates run on every
+# change; LLM judges only after they pass. Changes are in sds of the last accepted version.
+verify:
+  enabled: true
+  verify_threshold: 0.25            # LLM judges only above this change (first versions and status changes always)
+  double_estimate_min_change: 1.0   # always run the independent double estimate at or above this change
+  double_estimate_sample_rate: 0.2  # ... and on this share of the other reviewed changes (seeded)
+  double_estimate_threshold: 2.0    # disagreement (combined-sd z) above this goes to human review
+  min_independent_sources: 2        # fewer distinct sources is flagged
+  max_revisions: 2                  # rounds back to the proposer before escalation
+  escalate_change: 3.0              # a change this large always goes to human review
+  high_confidence: 0.8              # conflicting claims at or above this confidence escalate
+  same_gate_failures: 3             # the same gate failing or flagging this many reviews in a row escalates
