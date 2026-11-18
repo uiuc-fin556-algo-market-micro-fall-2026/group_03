@@ -21,12 +21,21 @@ import json
 import threading
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from harness.core.scenario_config import ScenarioConfig, load_scenario
+from harness.core.scenario_config import (
+    ScenarioConfig,
+    load_scenario,
+    overridden_hash,
+    with_budget_overrides,
+)
 from harness.core.timeutils import ensure_utc
 from harness.store import RunRecord, RunStore
+
+# The budget caps a run can override (scripts/replay.py --max-llm-calls / --max-tokens, POST /runs).
+OVERRIDABLE_CAPS = ("max_llm_calls_per_run", "max_tokens_per_run")
 
 
 class ApiError(Exception):
@@ -216,4 +225,19 @@ def scenario_config(info: RunInfo) -> ScenarioConfig | None:
     if not path.is_file():
         return None
     cfg = load_scenario(path, created_at=info.created_at)
-    return cfg if cfg.config_hash == info.config_hash else None
+    if cfg.config_hash == info.config_hash:
+        return cfg
+    # A run with budget caps (make replay MAX_LLM_CALLS / MAX_TOKENS, POST /runs) hashes the file
+    # plus the caps it was given, which may equal the file's own values. Those two caps are the
+    # only overrides either can set, so try each combination at the manifest's values.
+    budget = info.manifest.get("budget")
+    if not isinstance(budget, dict):
+        return None
+    file_bytes = path.read_bytes()
+    caps = [k for k in OVERRIDABLE_CAPS if k in budget]
+    for n in range(1, len(caps) + 1):
+        for keys in combinations(caps, n):
+            overrides = {k: budget[k] for k in keys}
+            if overridden_hash(file_bytes, overrides) == info.config_hash:
+                return with_budget_overrides(cfg, overrides)
+    return None

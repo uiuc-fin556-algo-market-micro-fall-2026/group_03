@@ -1445,3 +1445,15 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     driver with no products has no `contribution` (never 0). The stored `forecast_mean` comes alongside:
     for Monte Carlo forecasts the probability band can move the mean slightly from the analytic sum.
 - **Reason:** mockup v2's evidence graph: click any box for its quote, its checks, or the forecast's arithmetic.
+
+### 2026-11-18 — API: the config hash of a capped run (5a fix)
+- **Phase:** 5b (fixes 5a)
+- **Decision:** a run started with budget caps (`make replay MAX_LLM_CALLS=… MAX_TOKENS=…`, and every `POST /runs`)
+  records `config_hash` = sha256(file + the caps given), even when a cap equals the file's own value. 5a compared
+  only the plain file hash, so the matrix and graph of any capped run answered 409. The API now also accepts the
+  hash of the file plus any combination of the two overridable caps (`max_llm_calls_per_run`,
+  `max_tokens_per_run`) at the manifest's values, and loads the scenario with those caps. The helpers
+  (`with_budget_overrides`, `overridden_hash`) live in `harness/core/scenario_config.py`, so the worker can use
+  them. A test checks they agree with `scripts/run_static.py`.
+- **Reason:** found while building the worker. A run's settings must still be known for capped runs, without
+  ever guessing: any other change to the file still gives 409.

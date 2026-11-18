@@ -303,3 +303,23 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )
+
+
+def with_budget_overrides(cfg: ScenarioConfig, overrides: dict[str, Any]) -> ScenarioConfig:
+    """``cfg`` with some ``budget`` caps replaced (re-validated). The same as the replay
+    script's ``--max-llm-calls`` / ``--max-tokens`` (scripts/run_static.py ``with_overrides``)."""
+    if not overrides:
+        return cfg
+    budget = cfg.scenario.budget.model_validate({**cfg.scenario.budget.model_dump(), **overrides})
+    return ScenarioConfig(
+        **{**cfg.__dict__, "scenario": cfg.scenario.model_copy(update={"budget": budget})}
+    )
+
+
+def overridden_hash(raw: bytes, overrides: dict[str, Any]) -> str:
+    """The run's config hash: sha256 of the file bytes, plus the overrides when there are any.
+    The same as scripts/run_static.py ``config_hash``."""
+    digest = sha256(raw)
+    if overrides:
+        digest.update(json.dumps(dict(overrides), sort_keys=True).encode())
+    return digest.hexdigest()
