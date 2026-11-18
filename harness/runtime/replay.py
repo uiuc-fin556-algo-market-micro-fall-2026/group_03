@@ -33,7 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from harness.agents.research_pass import analyst_groups, run_research_pass
 from harness.agents.setup import SetupResult, scenario_block, set_up
@@ -93,6 +93,24 @@ OrchestratorKind = Literal["rule", "llm"]
 
 class ReplayError(RuntimeError):
     """A replay that cannot start or resume (bad settings, no checkpoint, mismatch)."""
+
+
+class ReplayStopped(RuntimeError):
+    """The step control asked the replay to stop (phase 5b: an operator's stop). Final."""
+
+
+class StepControl(Protocol):
+    """Hook between clock steps (phase-5.md §5b): pacing, pause, single step, stop.
+
+    ``before_step(prev, now)`` runs before the events of ``(prev, now]`` are collected; it may wait
+    (pause, pacing) and returns False to stop the replay (:class:`ReplayStopped`). ``after_step``
+    runs once the step is handled. A control must never write to the run store, so a run that was
+    paused and resumed ends in the same store as one that was not.
+    """
+
+    async def before_step(self, prev: datetime, now: datetime) -> bool: ...
+
+    def after_step(self, now: datetime) -> None: ...
 
 
 class ReplayInterrupted(RuntimeError):
@@ -197,6 +215,7 @@ class ReplayRunner:
         git_commit: str | None = None,
         config_hash: str | None = None,
         stop_after: datetime | None = None,
+        control: StepControl | None = None,
     ) -> None:
         self.cfg = cfg
         self.data = data
@@ -207,6 +226,7 @@ class ReplayRunner:
         self.git_commit = git_commit
         self.config_hash = config_hash or cfg.config_hash
         self.stop_after = stop_after
+        self.control = control
 
     # ================================================================== public
 
@@ -482,6 +502,8 @@ class ReplayRunner:
         steps = clock.iter_steps(s.step)
         prev = next(steps)
         for now in steps:
+            if self.control is not None and not await self.control.before_step(prev, now):
+                raise ReplayStopped(f"stopped before {iso(now)}")
             events = collect_events(sources, prev, now)
             day.seen += len(events)
             bus.publish(events)
@@ -494,6 +516,8 @@ class ReplayRunner:
                     tokens_at_start=_tokens(meter),
                 )
                 meter.start_day(now.date())
+            if self.control is not None:
+                self.control.after_step(now)
             if self.stop_after is not None and now >= self.stop_after:
                 raise ReplayInterrupted(f"stopped at {iso(now)} (test hook)")
             prev = now
@@ -675,6 +699,8 @@ def _tokens(meter: LayeredBudgetMeter) -> int:
 __all__ = [
     "ReplayError",
     "ReplayInterrupted",
+    "ReplayStopped",
+    "StepControl",
     "ReplayResult",
     "ReplayRunner",
     "ReplaySettings",

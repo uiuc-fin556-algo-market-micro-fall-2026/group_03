@@ -25,7 +25,12 @@ from scripted import ScriptedLLM  # noqa: E402
 from harness.core.scenario_config import ScenarioConfig, load_scenario  # noqa: E402
 from harness.data.filestore import FileStoreAdapter  # noqa: E402
 from harness.llm.client import FakeLLM, LLMRequest, LLMResponse, ToolCall, Usage  # noqa: E402
-from harness.runtime.replay import ReplayResult, ReplayRunner, ReplaySettings  # noqa: E402
+from harness.runtime.replay import (  # noqa: E402
+    ReplayResult,
+    ReplayRunner,
+    ReplaySettings,
+    StepControl,
+)
 
 SCENARIO = ROOT / "tests" / "fixtures" / "scenarios" / "mini_api.yaml"
 SCENARIO_ID = "scn_mini_api"
@@ -72,7 +77,11 @@ def llm() -> FakeLLM:
 
 
 def api_replay(
-    run_dir: Path, *, cfg: ScenarioConfig | None = None, end: datetime = END
+    run_dir: Path,
+    *,
+    cfg: ScenarioConfig | None = None,
+    end: datetime = END,
+    control: StepControl | None = None,
 ) -> ReplayResult:
     """Replay into ``run_dir`` (``<runs root>/<run id>``); returns the runner's result."""
     cfg = cfg or config()
@@ -87,5 +96,6 @@ def api_replay(
         run_id=run_dir.name,
         settings=ReplaySettings(start=START, end=end, orchestrator="rule", edits=edits),
         git_commit="0" * 40,
+        control=control,
     )
     return runner.run()
