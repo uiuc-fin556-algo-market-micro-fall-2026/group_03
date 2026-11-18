@@ -45,7 +45,9 @@ def live_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     while not srv.started:
         time.sleep(0.05)
     url = f"http://localhost:{port}/"
-    api = httpx.Client(base_url=f"{url}api", headers={"content-type": "application/json"})
+    api = httpx.Client(
+        base_url=f"{url}api", headers={"content-type": "application/json"}, timeout=60
+    )
     r = api.post("/runs", json=body(run_id=RUN, start_paused=True))
     assert r.status_code == 201, r.text
     deadline = time.monotonic() + 120
