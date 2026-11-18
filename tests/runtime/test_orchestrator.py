@@ -539,3 +539,56 @@ def test_the_llm_orchestrator_cannot_grant_the_sibling_trail_to_the_independent_
     assert "never grantable" in recs[0].errors[0]
     inst = ex.registry.get("independent_analyst#1")
     assert inst is not None and "read_sibling_trail" not in inst.tools
+
+
+# ------------------------------------------------------------------ session 4f: trimmed state
+
+
+def _instances() -> list[Any]:
+    from harness.runtime.instances import RoleInstance
+    from harness.tools.permissions import ROLE_PERMISSIONS
+
+    out = []
+    for k in range(19):  # phase 3's real run had 19 instances
+        role = ("stance_researcher", "impact_analyst", "market_attributor")[k % 3]
+        out.append(
+            RoleInstance(
+                instance_id=f"{role}#{k}",
+                role=role,
+                tools=ROLE_PERMISSIONS[role],
+                token_cap=50_000,
+                target_ids=("tgt_SYN_ENRG", "tgt_SYN_DEFN", "tgt_SYN_HLTH", "tgt_SYN_XXUT"),
+                runs=2,
+                last_status="done",
+                last_summary="x" * 1200,
+            )
+        )
+    return out
+
+
+def test_instance_view_lists_only_tool_changes_and_cuts_the_summary() -> None:
+    from harness.runtime.orchestrator import SUMMARY_CHARS, instance_view
+    from harness.tools.permissions import ROLE_PERMISSIONS
+
+    base = _instances()[0]
+    view = instance_view(base)
+    assert "tools" not in view and "tools_added" not in view and "tools_removed" not in view
+    assert len(view["last_summary"]) == SUMMARY_CHARS and view["last_summary"].endswith("…")
+    assert "actor_id" not in view and "contract_id" not in view  # null fields left out
+    assert view["runs"] == 2 and view["target_ids"] == list(base.target_ids)
+    some = sorted(ROLE_PERMISSIONS[base.role])[0]
+    changed = instance_view(
+        type(base)(**{**base.__dict__, "tools": (base.tools - {some}) | {"read_sibling_trail_x"}})
+    )
+    assert changed["tools_added"] == ["read_sibling_trail_x"] and changed["tools_removed"] == [some]
+    short = instance_view(type(base)(**{**base.__dict__, "last_summary": "done."}))
+    assert short["last_summary"] == "done."
+
+
+def test_the_trimmed_state_of_19_instances_is_small() -> None:
+    from harness.runtime.orchestrator import _escape, instance_view
+
+    insts = _instances()
+    before = len(json.dumps([i.summary() for i in insts], ensure_ascii=False, indent=1))
+    after = len(_escape([instance_view(i) for i in insts]))
+    assert after < 9_000 and after < before / 3, (before, after)  # measured: 34119 -> 7992

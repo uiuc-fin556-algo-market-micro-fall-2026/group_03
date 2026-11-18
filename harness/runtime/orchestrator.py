@@ -44,11 +44,12 @@ from harness.runtime.directives import (
     Spawn,
     directive_list_schema,
 )
-from harness.runtime.instances import RoleRegistry
+from harness.runtime.instances import RoleInstance, RoleRegistry
 from harness.runtime.router import RoutedEvent, estimates_citing
 from harness.runtime.sources import iso
 from harness.store import LLMCallRecord, RunStore
 from harness.store.logs import DirectiveSource
+from harness.tools.permissions import ROLE_PERMISSIONS
 
 log = logging.getLogger(__name__)
 
@@ -220,7 +221,36 @@ class RuleOrchestrator:
 
 
 def _escape(payload: Any) -> str:
-    return json.dumps(payload, ensure_ascii=False, indent=1).replace("<", "\\u003c")
+    # compact JSON (session 4f: the state summary was ~13k tokens per call)
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+SUMMARY_CHARS = 200  # an instance's last summary in the state (session 4f)
+
+
+def instance_view(inst: RoleInstance) -> dict[str, Any]:
+    """An instance for the orchestrator's state, trimmed (session 4f, docs/decisions.md):
+    ``tools`` only as additions / removals against the role's default grant, the last summary cut
+    to :data:`SUMMARY_CHARS`, null and empty fields left out. Which instances appear is unchanged.
+    """
+    full = inst.summary()
+    view = {
+        k: v
+        for k, v in full.items()
+        if k not in ("tools", "last_summary") and v is not None and v != [] and v != ""
+    }
+    default = ROLE_PERMISSIONS.get(inst.role, frozenset())
+    added, removed = sorted(inst.tools - default), sorted(default - inst.tools)
+    if added:
+        view["tools_added"] = added
+    if removed:
+        view["tools_removed"] = removed
+    if inst.last_summary:
+        text = inst.last_summary
+        view["last_summary"] = (
+            text if len(text) <= SUMMARY_CHARS else text[: SUMMARY_CHARS - 1] + "…"
+        )
+    return view
 
 
 def _validation_errors(exc: ValidationError) -> list[str]:
@@ -388,7 +418,7 @@ class LLMOrchestrator:
             },
             "tags": list(state.routed.tags),
             "router_context": state.routed.context,
-            "instances": [i.summary() for i in state.registry.instances()],
+            "instances": [instance_view(i) for i in state.registry.instances()],
             "budget": {
                 "llm_calls": budget.llm_calls,
                 "calls_remaining": budget.calls_remaining,
