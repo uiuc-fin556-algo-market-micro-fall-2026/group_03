@@ -17,7 +17,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from harness.api import queries
-from harness.api.models import ScenarioDetail, ScenarioList, ScenarioSummary
+from harness.api.models import (
+    ForecastList,
+    MatrixOut,
+    ScenarioDetail,
+    ScenarioList,
+    ScenarioSummary,
+)
 from harness.api.runs import ApiError, RunRegistry, read_at
 from harness.data.interfaces import DataSource
 
@@ -54,5 +60,22 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
     ) -> ScenarioDetail:
         r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
         return queries.scenario_detail(r)
+
+    @app.get("/scenarios/{scenario_id}/forecasts", response_model=ForecastList, **NO_NONE)
+    def get_forecasts(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        target: str | None = None,
+    ) -> ForecastList:
+        """The current version of every target's forecast at ``as_of`` (with its shape)."""
+        r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
+        return queries.forecasts(r, target)
+
+    @app.get("/scenarios/{scenario_id}/matrix", response_model=MatrixOut, **NO_NONE)
+    def get_matrix(scenario_id: str, run: str | None = None, as_of: str | None = None) -> MatrixOut:
+        """Outcome x target cells at ``as_of``; a null cell has a status and no mean."""
+        r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
+        return queries.matrix(r)
 
     return app

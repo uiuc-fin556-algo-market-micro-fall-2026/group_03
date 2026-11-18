@@ -8,6 +8,7 @@ adapter). ``store`` opens the full run's store for the tests' own expectations.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,12 +25,38 @@ from harness.store import RunStore
 SHORT_END = datetime(2026, 11, 3, 12, tzinfo=UTC)
 
 
-@pytest.fixture(scope="session")
-def runs_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = tmp_path_factory.mktemp("runs")
+def _build(root: Path) -> None:
     api_replay(root / "api_test")
     api_replay(root / "api_short", end=SHORT_END)
-    return root
+
+
+@pytest.fixture(scope="session")
+def runs_root(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Path:
+    """Built once per test session; xdist workers share it (atomic mkdir as the lock)."""
+    if worker_id == "master":
+        root = tmp_path_factory.mktemp("runs")
+        _build(root)
+        return root
+    shared = tmp_path_factory.getbasetemp().parent / "api_runs"
+    done = shared / ".done"
+    try:
+        shared.mkdir()
+    except FileExistsError:
+        deadline = time.monotonic() + 600
+        while not done.exists():
+            if (shared / ".failed").exists():
+                raise RuntimeError("the worker building the API runs failed") from None
+            if time.monotonic() > deadline:
+                raise TimeoutError("another worker did not finish building the API runs") from None
+            time.sleep(0.2)
+        return shared
+    try:
+        _build(shared)
+    except BaseException:
+        (shared / ".failed").touch()
+        raise
+    done.touch()
+    return shared
 
 
 def open_data(dataset: Path) -> DataSource:

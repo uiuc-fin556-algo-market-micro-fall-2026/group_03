@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from harness.core.models import VersionedModel
+from harness.core.timeutils import ensure_utc
 from harness.store.schema import SPEC_BY_MODEL, SPEC_BY_PREFIX, Database, TableSpec, ts
 
 M = TypeVar("M", bound=VersionedModel)
@@ -52,6 +53,7 @@ class StoreView:
     def __init__(self, db: Database, cutoff: datetime | None = None) -> None:
         self._db = db
         self._cutoff = ts(cutoff) if cutoff is not None else None
+        self.cutoff = ensure_utc(cutoff) if cutoff is not None else None  # None: no cutoff
 
     # The cutoff condition for a table alias, and its parameters.
     def _visible(self, alias: str) -> tuple[str, tuple[Any, ...]]:
