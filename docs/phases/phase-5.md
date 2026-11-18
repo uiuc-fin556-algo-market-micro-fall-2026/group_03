@@ -15,7 +15,8 @@ JavaScript (ES modules), **no build step and no Node tooling**. This replaces St
 `app/styles/tokens.css`) and `README.md` (what each screen must do). The finished UI must look and behave like it.
 Its numbers are illustrative; the real ones come from the API.
 
-Sessions: **5a** API → **5b** live feed + replay control → **5c** web views → **5d** operator actions + polish.
+Sessions: **5a** API → **5b** live feed + replay control → **5c** web views → **5d** Pick the winners + polish →
+**5e** operator actions.
 
 ---
 
@@ -139,7 +140,36 @@ The UI is part of what we present, so it has to look finished, not like a defaul
 - **Works everywhere:** desktop and phone width (the rail becomes a tab strip), keyboard focus visible, no
   horizontal page scroll.
 
-## 5d. Operator actions
+## 5d. Pick the winners and polish
+
+**5d status (2026-11-18): done.** Built:
+- **"Pick the winners" screen** (`#picks`; `app/js/views/picks.js`, logic in `app/js/whatif.js`) on a new endpoint,
+  `GET /scenarios/{id}/what-if?picks=A:yes,B:no&as_of=` (`harness/api/whatif.py`).
+  - It runs the replay's forecaster at `as_of` with the picked outcomes fixed (probability 1 or 0) and the others at
+    their market odds, next to the market-odds forecast. Nothing is stored.
+  - ASSUMPTION: the drivers that aren't picked are not conditioned on the picks through the copula (§16.5); the
+    screen says so.
+  - A picked driver keeps its band's random numbers (common random numbers), so the change is the picks' effect,
+    not Monte Carlo noise.
+  - It takes about 0.12 s per call on the full 8-target scenario (`scripts/time_what_if.py`).
+- **"Scenario" screen renamed "Setup"** (`#setup`; `#scenario` links still work).
+- **Polish:**
+  - the "Odds so far" legend sits under its title;
+  - a resolved contract's headline reads "Resolved: Yes/No", not "0%";
+  - hourly time-axis labels for runs shorter than 3 days;
+  - old runs answer 409 `old_run` with a clear message (the UI shows it), never 500;
+  - the run summary exposes `step_seconds`, which the frontend uses.
+- **Side-by-side review** against `docs/mockups/v2-*.png` (`runs/screens/api_test/`, the demo run). Clear defects
+  were fixed: horizontal page scroll at phone width, belief curves spilling out of their plot, the phone tab strip,
+  hours on compare's date pills, the quote highlight in dark mode, a doubled title in AI reasoning, and others (see
+  the commit log). New browser tests: Pick the winners, and Present playing the whole run with captions.
+
+Decisions: "API: runs made by an older version", "What-if picks", "The Scenario screen is now Setup".
+Known gaps:
+- the review's remaining design differences, listed in the session report (not changed);
+- the 5c acceptance items still need a teammate's review of the screenshots and a run on a `make synth` replay.
+
+## 5e. Operator actions (still open: phase 5 is not done without them)
 
 - Pause / resume a run; change the scenario's per-day budget; **redirect** a role by hand (sends a `redirect`
   directive through the same executor, tagged `source: user`); **flag a claim as wrong** (stores a flag, marks

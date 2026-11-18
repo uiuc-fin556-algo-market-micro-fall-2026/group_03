@@ -393,7 +393,8 @@ Playwright with Chromium, which is installed in the dev container image (`.devco
 `playwright` Python package is a pinned dev dependency, and the two versions must match). Until your container is
 rebuilt with that image, the browser test is skipped. To capture every screen for a visual review:
 `uv run python scripts/screenshots.py --run-id <run_id>` saves light and dark, desktop and phone screenshots to
-`runs/screens/<run_id>/` (git-ignored). It needs no LLM calls.
+`runs/screens/<run_id>/` (git-ignored). It needs no LLM calls. `--picks HOUSE_D:yes,GOV_XX:no` (and
+`--picks-target SYN_ENRG`) sets what the "Pick the winners" screen shows; by default nothing is picked.
 
 **What-if timing check (session 5d).** The "Pick the winners" screen calls the what-if endpoint on every click. To
 check it stays well under a second on the full scenario, run `make score-math SEEDS=1 FIRST_SEED=40` once (it writes
