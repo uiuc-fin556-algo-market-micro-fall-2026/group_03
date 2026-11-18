@@ -139,6 +139,32 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .caption-bar p { flex: 1; font-size: 14.5px; line-height: 1.45; }
 .caption-bar .btn { background: transparent; color: var(--page); border-color: color-mix(in srgb, var(--page) 40%, transparent); }
 
+/* Operator actions (5e) */
+.operator-card h3 { font: 600 11px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  margin: 14px 0 8px; }
+.op-form { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.op-form h3 { margin: 0; }
+.op-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field input, .field select, .field textarea, .flag-form input {
+  font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2);
+  border-radius: 8px; padding: 7px 9px; min-width: 0; }
+.field textarea { resize: vertical; }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible, .flag-form input:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: 1px; }
+.op-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.form-msg { font-size: 12.5px; }
+.form-error { color: var(--bad); }
+.op-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.op-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; font-size: 13px; }
+.op-list li .pill { justify-content: center; }
+.op-list li > .small { grid-column: 2; }
+.flag-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.flag-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; }
+.flag-form input { flex: 1; min-width: 140px; }
+.small-btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+@media (max-width: 600px) { .op-row { grid-template-columns: minmax(0, 1fr); } }
+
 /* Pick the winners (session 5d) */
 .pick-card { display: flex; flex-direction: column; gap: 10px; }
 .pick-odds { display: flex; align-items: baseline; gap: 6px; min-height: 28px; font-size: 13px; }

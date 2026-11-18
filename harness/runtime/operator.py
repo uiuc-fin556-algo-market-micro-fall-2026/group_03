@@ -309,7 +309,13 @@ class OperatorApplier:
         for est in citing(view, a.claim_id):
             last = latest_review(view, est.id, est.version)
             why = f"cites {a.claim_id}, flagged as wrong by the operator: {a.reason}"
-            gate = GateResult(gate="operator_flag", kind="code", status="fail", reasons=[why])
+            gate = GateResult(
+                gate="operator_flag",
+                kind="code",
+                status="fail",
+                reasons=[why],
+                details={"operator_marker": True},  # not a review: the panel's streaks skip it
+            )
             if isinstance(last, Verification):
                 v = last.next_version(
                     created_at=at,

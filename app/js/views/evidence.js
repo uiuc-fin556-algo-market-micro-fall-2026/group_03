@@ -3,6 +3,8 @@
 // Rejected claims (failed source check) and refused ones (never stored) stay visible, in red.
 import { add, h, highlighted } from "../dom.js";
 import { day, dayTime, initials } from "../format.js";
+import { canAct, flagOf } from "../operator.js";
+import { flagControl } from "../panels/operator.js";
 
 const AVATAR_COLORS = ["var(--d1)", "var(--d2)", "var(--d3)", "var(--brand)", "var(--warn)", "var(--ink-2)"];
 
@@ -30,6 +32,9 @@ export async function render(root, ctx) {
   const sources = Object.fromEntries((await Promise.all(sourceIds.map((id) =>
     ctx.get(`/sources/${encodeURIComponent(id)}`, q, { signal: ctx.signal }).then((s) => [id, s]).catch(() => [id, null])))));
   const actorName = Object.fromEntries(body.actors.map((a) => [a.id, a.name]));
+  const live = canAct(ctx.status);
+  const op = live ? await ctx.get(`/runs/${ctx.run.run_id}/operator`, {}, { signal: ctx.signal }).catch(() => null) : null;
+  const flagging = op && op.accepting ? (cl) => flagControl(ctx, cl.id, flagOf(op.flags, cl.id)) : null;
   const filter = ctx.params.filter || "all";
   const chips = [["all", "All"], ...body.actors.map((a) => [a.id, a.name]), ["rejected", "Rejected"]];
   const keep = (c) => filter === "all" || (filter === "rejected" ? c.status === "rejected" : c.claim.about.includes(filter));
@@ -55,13 +60,13 @@ export async function render(root, ctx) {
         onclick: () => ctx.nav("evidence", { filter: key === "all" ? "" : key }) }, label))),
     claims.length || refused.length
       ? h("div", { class: "grid cols-3" },
-        claims.map((c) => claimCard(c, sources[c.claim.source_id], actorName)),
+        claims.map((c) => claimCard(c, sources[c.claim.source_id], actorName, flagging)),
         refused.map((x) => refusedCard(x, actorName)))
       : h("p", { class: "card empty" }, "No claims yet at this time."),
   );
 }
 
-function claimCard(c, src, actorName) {
+function claimCard(c, src, actorName, flagging = null) {
   const cl = c.claim;
   const rejected = c.status === "rejected";
   const ex = src ? excerpt(src.text, (src.claims.find((x) => x.claim_id === cl.id) || {}).span) : null;
@@ -79,6 +84,7 @@ function claimCard(c, src, actorName) {
       h("span", {}, `retrieved ${dayTime(cl.retrieved_at, false)}`),
       h("span", {}, `cited by ${c.cited_by.length} estimate${c.cited_by.length === 1 ? "" : "s"}`)),
     h("div", { class: "claim-url" }, cl.source_url),
+    flagging ? flagging(cl) : null,
   );
 }
 

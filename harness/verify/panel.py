@@ -125,8 +125,10 @@ def classify(
 def same_gate_streak(
     history: Sequence[Verification], current: Sequence[GateResult]
 ) -> dict[str, int]:
-    """For each gate, how many reviews in a row (ending with ``current``) it failed or flagged."""
-    seq = [[x for x in v.gates] for v in history] + [list(current)]
+    """For each gate, how many reviews in a row (ending with ``current``) it failed or flagged.
+    The re-review marker an operator's flag writes (phase 5e) is not a review: it doesn't count."""
+    reviewed = [v for v in history if not any(g.details.get("operator_marker") for g in v.gates)]
+    seq = [[x for x in v.gates] for v in reviewed] + [list(current)]
     out: dict[str, int] = {}
     for gate in {r.gate for r in current if r.status in ("fail", "flag")}:
         n = 0

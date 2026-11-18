@@ -15,6 +15,7 @@ function eventText(e) {
   }
   if (e.kind === "resolution") return `${p.contract_id} resolved ${p.value}.`;
   if (e.kind === "new_source") return `New document: ${p.title || p.doc_id}.`;
+  if (e.kind === "user_edit" && p.operator) return `${p.description}.`;
   if (e.kind === "user_edit") return `Scenario edited: ${p.description || "a user edit"}.`;
   if (e.kind === "heartbeat") return "Scheduled sweep: forecasts re-checked.";
   return `${e.kind}.`;

@@ -359,6 +359,7 @@ async function renderView() {
     const container = h("div", { class: "view-inner", dataset: { view: s.view, asOf: s.asOf } });
     await mod.render(container, {
       ...ctx, asOf: s.asOf, params: s.params, signal: abort.signal, setAsOf, replaceParams, store, startPlayback, stopPlayback,
+      refresh: async () => { await loadStatus(); renderControls(); renderView(); refreshRail(); },
     });
     if (seq !== renderSeq) return;
     mount(els.view, container);

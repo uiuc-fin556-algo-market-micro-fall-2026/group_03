@@ -167,3 +167,29 @@ def test_a_store_from_before_flags_has_none(tmp_path: Path) -> None:
         db.execute("DROP TABLE claim_flags")
     with RunStore.open(path, scenario_id=SCENARIO_ID, readonly=True) as s:
         assert claim_flags(s.objects.as_of(AS_OF)) == {}
+
+
+def test_the_flag_marker_does_not_count_as_a_review_in_a_gate_streak() -> None:
+    from harness.core.models import GateResult
+    from harness.verify.panel import same_gate_streak
+
+    def review(*gates: GateResult) -> Verification:
+        return Verification(
+            id="ver_x",
+            created_at=AS_OF,
+            subject_id="est_x",
+            subject_version=1,
+            subject_kind="estimate",
+            target_id=TARGET,
+            as_of=AS_OF,
+            change="first",
+            gates=list(gates),
+            outcome="revise",
+        )
+
+    fail = GateResult(gate="operator_flag", kind="code", status="fail")
+    marker = GateResult(
+        gate="operator_flag", kind="code", status="fail", details={"operator_marker": True}
+    )
+    assert same_gate_streak([review(marker), review(fail)], [fail]) == {"operator_flag": 2}
+    assert same_gate_streak([review(fail), review(fail)], [fail]) == {"operator_flag": 3}
