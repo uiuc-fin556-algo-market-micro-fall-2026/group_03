@@ -15,10 +15,16 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from harness.api import activity, drivers, evidence, graph, queries
-from harness.api.control import Controller, Launcher, SubprocessLauncher, add_control_routes
+from harness.api.control import (
+    Controller,
+    Launcher,
+    RunId,
+    SubprocessLauncher,
+    add_control_routes,
+)
 from harness.api.models import (
     ActivityOut,
     ChangelogOut,
@@ -37,6 +43,7 @@ from harness.api.models import (
 )
 from harness.api.runs import ApiError, RunInfo, RunRegistry, read_at, scenario_config
 from harness.api.security import RequestGuard, allowed_hosts
+from harness.api.stream import Cursor, stream
 from harness.core.models import Claim
 from harness.data.interfaces import DataSource
 
@@ -54,6 +61,7 @@ def create_app(
     scenario_roots: Iterable[Path] = (Path("scenarios"),),
     hosts: Iterable[str] | None = None,
     env: Mapping[str, str] | None = None,
+    stream_poll: float = 0.5,
 ) -> FastAPI:
     """The API over ``runs_root``. ``hosts``: the ``host:port`` values requests may name
     (default localhost and 127.0.0.1 on port 8000); see :mod:`harness.api.security`."""
@@ -70,6 +78,21 @@ def create_app(
     )
     app.state.controller = controller
     add_control_routes(app, controller)
+
+    @app.get("/runs/{run_id}/stream")
+    async def run_stream(
+        run_id: RunId, request: Request, cursor: str | None = None
+    ) -> StreamingResponse:
+        """Server-Sent Events: forecasts, changelog, events, directives, reviews, call summaries
+        and status of one run, in replay-clock order; resumable with Last-Event-ID."""
+        cur = Cursor.decode(cursor or request.headers.get("last-event-id"))
+        controller.status(run_id)  # 404 now rather than inside the stream
+        return StreamingResponse(
+            stream(controller, run_id, cur, poll=stream_poll),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     datasets: dict[str, DataSource | None] = {}
 
     def data_for(info: RunInfo) -> DataSource | None:

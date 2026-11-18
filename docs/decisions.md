@@ -1507,3 +1507,20 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Out of scope:** processes inside the container, and other local users of the host (one person per
   container); TLS (loopback only).
 - **Reason:** a local, unauthenticated API that can start paid work must not be drivable from a web page.
+
+### 2026-11-18 — Live feed: SSE instead of WebSocket
+- **Phase:** 5b
+- **Decision** (`harness/api/stream.py`, `GET /runs/{id}/stream`): Server-Sent Events, not the WebSocket of design
+  §6.
+  - **Why it's enough:** the feed only goes server → browser, and commands are ordinary POSTs. The browser's
+    `EventSource` reconnects by itself and sends `Last-Event-ID`.
+  - **Mechanics:** the stream polls the run store (default every 0.5 s) and sends forecast versions, changelog
+    entries, events, directives (with their reason), verifier reviews and call summaries, using 5a's response
+    models (same null and privacy rules). Each table's rows stay in order; tables are merged by replay-clock
+    time. Worker `status` messages follow each poll's replay messages (they're on the wall clock). `end` comes
+    once the run is over and everything has been sent. A comment line every 15 s keeps the connection open.
+  - **Cursor:** the message `id` is the last `rowid` sent from each table (SQLite dialect). Reconnecting with
+    it gives exactly the messages after it (test).
+  - **The API never creates `store.sqlite`:** until the worker has, the stream only reports status.
+  - **Limit:** a run started with `make replay` (no command table) is streamed as it stands, then ends.
+- **Reason:** phase-5.md §5b; simpler than WebSocket and enough for a one-way feed.

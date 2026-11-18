@@ -44,7 +44,9 @@ def bodies(client: TestClient, store: RunStore) -> list[tuple[str, str]]:
 
 
 def test_every_route_was_called(bodies: list[tuple[str, str]]) -> None:
-    assert len({u for u, _ in bodies}) >= 2
+    called = {u for u, _ in bodies}
+    assert len(called) >= 2
+    assert {"/runs", "/runs/api_test", "/runs/api_test/stream"} <= called  # 5b routes too
 
 
 def test_no_response_contains_a_secret_or_an_environment_value(

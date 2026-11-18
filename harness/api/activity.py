@@ -64,7 +64,7 @@ def _change(c: TargetChange) -> ChangeOut:
     )
 
 
-def _entry(rec: ChangelogRecord) -> ChangelogEntry:
+def changelog_entry(rec: ChangelogRecord) -> ChangelogEntry:
     return ChangelogEntry(
         id=rec.id,
         event_id=rec.event_id,
@@ -86,7 +86,7 @@ def changelog(r: ReadAt, *, from_: str | None, to: str | None, include_minor: bo
     if start is not None and start > upper:
         raise ApiError(422, "from must not be after to (or as_of)")
     entries = [
-        _entry(rec)
+        changelog_entry(rec)
         for rec in r.store.logs.changelog(run_id=r.info.run_id)
         if rec.created_at <= upper
         and (start is None or rec.created_at > start)
@@ -104,7 +104,7 @@ def changelog(r: ReadAt, *, from_: str | None, to: str | None, include_minor: bo
 # ------------------------------------------------------------------ activity
 
 
-def _review(v: Verification) -> ReviewOut:
+def review_out(v: Verification) -> ReviewOut:
     return ReviewOut(
         verification_id=v.id,
         version=v.version,
@@ -200,7 +200,7 @@ def activity(r: ReadAt, *, from_: str | None = None, limit: int | None = None) -
                     if x.event_id == e.id
                 ],
                 directives=[directive_out(d) for d in directives if d.event_id == e.id],
-                reviews=[_review(v) for v in reviews if v.event_id == e.id],
+                reviews=[review_out(v) for v in reviews if v.event_id == e.id],
             )
             for e in events.values()
             if e.created_at == at
