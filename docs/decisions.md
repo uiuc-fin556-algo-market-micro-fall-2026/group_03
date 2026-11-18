@@ -1586,3 +1586,31 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   error), which shrinks spurious gaps but needs a correlation from somewhere; (C) a prior on the
   gap that favours 0 (a null-leaning shrinkage); (D) judge the combined interval on effect
   targets only and report nulls separately.
+
+### 2026-11-18 — Session 4f implementation notes (before the evaluation run)
+- **Phase:** 4f. As in "Session 4f methods", with these details found while building:
+  - **Null rejection at alpha 0.05** (300 simulated nulls each, jump regressor plus a correlated
+    second driver, `tests/quant/test_shift_placebo.py` designs): shift placebo 2.7% (independent
+    noise), 2.0% (AR(1) 0.5 residuals), 2.3% (t3 noise): slightly conservative; the normal-p HAC
+    t of condition 2: 6.3%, 5.7%, 2.0%.
+  - **4b coverage test, rerun** (150 seeds, one driver): beta coverage unchanged (75.3% effect,
+    83.3% zero beta: the placebo does not touch beta or se); power 95.3% -> **100%**; zero-beta
+    false passes 0.7% -> **4.7%** (below the 5% line, but close: the old window placebo was very
+    conservative, the new one rejects near its nominal rate). 4c combined coverage 83.3% / 82.7%.
+  - **One shared jump cannot separate drivers:** with every driver in one regression, a jump
+    that moves all drivers in the same bar identifies only their sum. The 19-day test world (one
+    debate moving all three) then passed nothing, so it gained a single-driver scandal day (test
+    data only). On `midterms_v1` the scandal days (Senate in August, governor in October) and the
+    drivers' own noise give the separate variation.
+  - **Retired tests** (they tested the window placebo): "a significant beta without a reaction at
+    the moves fails the placebo" (the shift placebo tests the whole-sample alignment) and "no
+    non-confounded window is insufficient" (now: too few eligible shifts). "A reaction a bar
+    later" now asserts the residual condition fails (the placebo may fail too). New: controls on
+    correlated drivers, union exclusion, a second driver market becomes a control.
+  - **Scorer:** `lookback_start` of a version is the first bar it used.
+  - **Orchestrator trim, measured** on the stored phase 3 LLM run (40 handled events): payload
+    median 15.6k -> 7.6k characters (max 17.7k -> 8.7k), about 2.3k of the 12.8k tokens per call
+    (~18%): the rest is fixed cost outside our payload (prompt template ~0.8k tokens,
+    `submit_directives` schema ~1.5k, and ~5–6k of CLI overhead).
+  - A `RuntimeWarning` (exp overflow in `band.py`'s logit back-transform on an extreme draw)
+    shows up only in the full parallel test run, from `test_band`; neither file was changed.
