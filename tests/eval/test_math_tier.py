@@ -163,3 +163,16 @@ def test_reuses_a_matching_dataset_and_regenerates_another(
     assert (path / "manifest.json").stat().st_mtime_ns == stamp
     other = replace(s, config=WORLD.model_copy(update={"name": WORLD.name}))
     assert seed_dataset(other.config, 0, s.data_root) == path
+
+
+def test_calibration_diagnostics_rebuild_the_forecast_exactly(
+    world: tuple[MathTierSettings, Path],
+    score: dict,  # type: ignore[type-arg]
+) -> None:
+    s, run = world
+    r = run_seed(replace(s, calibration=True), 0, run.parent / "calib")
+    assert r.calibration and all(c["rebuilt_matches"] for c in r.calibration)
+    for c in r.calibration:
+        assert 0.0 <= c["sbc_band"] <= 1.0 and 0.0 <= c["sbc_face_value"] <= 1.0
+        assert c["width_band_off"] <= 1.02 * c["width"]  # the band does not narrow (MC noise aside)
+    assert r.forecasts == run_seed(s, 0, run.parent / "plain").forecasts  # diagnostics only

@@ -63,11 +63,12 @@ score:
 # data/synthetic/eval/ (git-ignored, reused), scores detector -> attributor -> Bayesian combine
 # against the sealed truth, writes runs/eval_math_<time>_midterms_v1/score.md and score.json.
 # Exits non-zero when a check fails. Not part of `make check` (about 30 s of CPU per seed).
-# Optional: WORKERS=n (default: one per core, at most SEEDS).
+# Optional: WORKERS=n (default: one per core, at most SEEDS), FIRST_SEED=n (default 0),
+# CALIBRATION=1 (session 4f interval diagnostics).
 score-math:
-	@test -n "$(SEEDS)" || { echo "usage: make score-math SEEDS=n [WORKERS=n]"; exit 2; }
-	uv run python scripts/score_math.py --seeds $(SEEDS) $(if $(WORKERS),--workers $(WORKERS))
+	@test -n "$(SEEDS)" || { echo "usage: make score-math SEEDS=n [FIRST_SEED=n] [WORKERS=n] [CALIBRATION=1]"; exit 2; }
+	uv run python scripts/score_math.py --seeds $(SEEDS) $(if $(FIRST_SEED),--first-seed $(FIRST_SEED)) $(if $(WORKERS),--workers $(WORKERS)) $(if $(CALIBRATION),--calibration)
 
 # The phase 4 acceptance run: the math tier on 20 seeds. Must pass before phase 4 closes.
 eval:
-	$(MAKE) score-math SEEDS=20 $(if $(WORKERS),WORKERS=$(WORKERS))
+	$(MAKE) score-math SEEDS=20 $(if $(FIRST_SEED),FIRST_SEED=$(FIRST_SEED)) $(if $(WORKERS),WORKERS=$(WORKERS))

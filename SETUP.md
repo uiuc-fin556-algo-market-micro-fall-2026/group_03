@@ -353,7 +353,8 @@ runs the **math tier** of the evaluation: no LLM, no `.env` needed. For each see
 the market-move detector, the market attributor's code step, the code-only evidence review and the Bayesian
 combine, and scores the result against the dataset's sealed truth (read only by `harness/eval`). It writes
 `runs/eval_math_<time>_midterms_v1/score.md` and `score.json`. Expect about 30 s of CPU per seed; `WORKERS`
-defaults to one process per core. **You should see** one `PASS`/`FAIL` line per check, `overall: …` and the
+defaults to one process per core; `FIRST_SEED=n` scores seeds n..n+SEEDS-1 instead (also for `make eval`), and
+`CALIBRATION=1` adds the session 4f interval diagnostics to the score. **You should see** one `PASS`/`FAIL` line per check, `overall: …` and the
 paths; the command exits non-zero when any check fails. It is not part of `make check`.
 
 ```

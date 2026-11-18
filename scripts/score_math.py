@@ -44,6 +44,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-root", type=Path, default=Path("data/synthetic/eval"))
     parser.add_argument("--workers", type=int, default=None, help="default: cores, at most seeds")
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    parser.add_argument(
+        "--calibration", action="store_true", help="add the session 4f interval diagnostics"
+    )
     args = parser.parse_args(argv)
     if args.seeds < 1 or args.first_seed < 0:
         print("error: --seeds must be >= 1 and --first-seed >= 0", file=sys.stderr)
@@ -61,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         seeds=seeds,
         data_root=args.data_root,
         workers=workers,
+        calibration=args.calibration,
     )
     score = score_math_tier(settings, run_dir, git_commit=git_commit(Path.cwd()))
     for name, c in score["checks"].items():

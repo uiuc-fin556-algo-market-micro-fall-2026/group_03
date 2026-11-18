@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.core.scenario_config import load_scenario
+from harness.eval.calibration import cluster_bootstrap
 from harness.eval.checks import (
     CellRecord,
     ForecastRecord,
@@ -176,6 +177,44 @@ def build_math_score(results: Sequence[SeedResult], meta: dict[str, Any]) -> dic
     for r in results:
         moves.update(r.moves)
     seconds = [r.seconds for r in results]
+    rows = [c for r in results for c in r.calibration]
+    calib: dict[str, Any] | None = None
+    if rows:
+
+        def by_seed(key: str) -> dict[int, list[bool]]:
+            out: dict[int, list[bool]] = {}
+            for c in rows:
+                if c.get(key) is not None:
+                    out.setdefault(c["seed"], []).append(bool(c[key]))
+            return out
+
+        def mean(key: str, subset: list[dict[str, Any]]) -> float | None:
+            xs = [float(c[key]) for c in subset if c.get(key) is not None]
+            return sum(xs) / len(xs) if xs else None
+
+        roles = sorted({c["role"] for c in rows})
+        calib = {
+            "n": len(rows),
+            "rebuilt_matches": sum(bool(c["rebuilt_matches"]) for c in rows),
+            "coverage": {
+                k: cluster_bootstrap(by_seed(k)) for k in ("hit", "hit_band_off", "hit_independent")
+            },
+            "sbc": {
+                "band": mean("sbc_band", rows),
+                "face_value": mean("sbc_face_value", rows),
+                "by_role": {
+                    r: {
+                        "band": mean("sbc_band", [c for c in rows if c["role"] == r]),
+                        "face_value": mean("sbc_face_value", [c for c in rows if c["role"] == r]),
+                    }
+                    for r in roles
+                },
+            },
+            "median_width": {
+                k: _median([float(c[k]) for c in rows if c.get(k) is not None])
+                for k in ("width", "width_band_off", "width_independent")
+            },
+        }
     score: dict[str, Any] = to_jsonable(
         {
             "tier": "math",
@@ -189,6 +228,7 @@ def build_math_score(results: Sequence[SeedResult], meta: dict[str, Any]) -> dic
             "low_snr": {"tickers": sorted(low_snr), "rows": low_rows},
             "min_prior_sd_judgement": prior_sd,
             "moves": dict(moves),
+            "calibration": calib,
             "seconds_per_seed": {"median": _median(seconds), "max": max(seconds, default=None)},
             "per_seed": [
                 {
@@ -372,6 +412,7 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         f"- Evidence versions written after a move detected in a shock hour: "
         f"{con['versions_triggered_in_shock_hour']} (one version per target per move).",
         "",
+        *_calibration_md(s.get("calibration")),
         "## Run",
         "",
         f"- Moves: {s['moves']}.",
@@ -381,6 +422,44 @@ def render_math_markdown(s: dict[str, Any]) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _calibration_md(c: dict[str, Any] | None) -> list[str]:
+    if not c:
+        return []
+    cov = c["coverage"]
+
+    def ci(k: str) -> str:
+        x = cov[k]
+        if x["coverage"] is None:
+            return "–"
+        lo, hi = x["ci90"]
+        return f"{_pct(x['coverage'])} (90% seed-cluster CI {_pct(lo)}–{_pct(hi)})"
+
+    lines = [
+        "## Calibration diagnostics (session 4f item 3: honest analyst, scenario floor)",
+        "",
+        f"- Monte Carlo inputs rebuilt from the cells reproduce the forecast's interval in "
+        f"{c['rebuilt_matches']} of {c['n']} forecasts.",
+        f"- (a) Coverage against the truth: {ci('hit')}; binomial sd alone "
+        f"{_pct(cov['hit']['binomial_sd'])}.",
+        f"- (b) SBC, synthetic truths from the system's inputs: with the band "
+        f"{_pct(c['sbc']['band'])} (machinery check, ~80% by construction); probabilities at face "
+        f"value {_pct(c['sbc']['face_value'])}.",
+        "  By role: "
+        + ", ".join(
+            f"{r} {_pct(v['band'])} / {_pct(v['face_value'])}"
+            for r, v in c["sbc"]["by_role"].items()
+        )
+        + ".",
+        f"- (c) Ablations against the truth: band off {ci('hit_band_off')}; independent outcomes "
+        f"{ci('hit_independent')}.",
+        f"- Median 80% width: as forecast {c['median_width']['width']:.4f}, band off "
+        f"{c['median_width']['width_band_off']:.4f}, independent "
+        f"{c['median_width']['width_independent']:.4f}.",
+        "",
+    ]
+    return lines
 
 
 def write_score(out_dir: Path, score: dict[str, Any], markdown: str) -> None:

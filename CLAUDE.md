@@ -98,7 +98,7 @@ make run-static SCENARIO=... AS_OF=...   # one static research run -> runs/<run_
 make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run_id]   # event-loop replay -> runs/<run_id>/
              # [DATASET=path] another dataset folder; [FROM_RUN=run_id] fork from that run's checkpoint
 make score RUN=<run_id>          # score a finished replay vs its synthetic truth (no LLM) -> runs/<run_id>/score.md
-make score-math SEEDS=n [WORKERS=n]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
+make score-math SEEDS=n [FIRST_SEED=n] [WORKERS=n] [CALIBRATION=1]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
 make eval        # make score-math SEEDS=20: the phase 4 acceptance run (not part of make check)
 ```
 

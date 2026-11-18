@@ -58,6 +58,7 @@ from harness.core.models import (
 from harness.core.scenario_config import ScenarioConfig, load_scenario
 from harness.data.filestore import FileStoreAdapter
 from harness.data.schema import read_manifest
+from harness.eval.calibration import draws_from_cells, sbc_coverage
 from harness.eval.checks import (
     CellRecord,
     EvidenceVersionRecord,
@@ -68,6 +69,8 @@ from harness.eval.records import cell_records, true_values, version_records
 from harness.eval.truth_access import load_truth
 from harness.llm.client import FakeLLM
 from harness.quant.aggregate import Driver, aggregate
+from harness.quant.joint import IndependentOutcomes
+from harness.quant.montecarlo import mc_seed, simulate
 from harness.runtime.detector import MarketMoveDetector
 from harness.runtime.forecasting import Forecaster
 from harness.runtime.router import Router
@@ -103,6 +106,7 @@ class MathTierSettings:
     score_lead: timedelta = timedelta(hours=1)  # T = resolution published - score_lead
     floors: tuple[float | None, ...] = FLOORS
     workers: int = 1
+    calibration: bool = False  # session 4f item 3 diagnostics (harness/eval/calibration.py)
 
 
 @dataclass(frozen=True)
@@ -138,6 +142,7 @@ class SeedResult:
     moves: dict[str, int]  # detected, handled, merged/dropped
     seconds: float
     notes: list[str] = field(default_factory=list)
+    calibration: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------ dataset
@@ -249,6 +254,80 @@ def _forecast_record(
         true_value=truth,
         method=f.method,
     )
+
+
+def _interval80(f: Forecast) -> tuple[float, float] | None:
+    for iv in f.intervals:
+        if abs(iv.level - 0.8) < 1e-9:
+            return iv.low, iv.high
+    return None
+
+
+def _calibration_rows(
+    seed: int,
+    scenario_id: str,
+    bayes: Any,
+    agg: Any,
+    *,
+    targets: Sequence[ImpactTarget],
+    drivers: Sequence[Driver],
+    probs: Any,
+    sims: Sequence[ImpactEstimate],
+    claim: Claim,
+    truth_values: dict[str, float],
+    roles: dict[str, str],
+    tickers: dict[str, str],
+    score_time: datetime,
+) -> list[dict[str, Any]]:
+    """Session 4f item 3: SBC and ablations for the honest analyst at the scenario's floor."""
+    variants = {
+        "band_off": replace(bayes, bands={c: replace(b, sd=0.0) for c, b in bayes.bands.items()}),
+        "independent": replace(bayes, joint=IndependentOutcomes()),
+    }
+    other = {
+        name: {
+            f.target_id: f
+            for f in aggregate(
+                scenario_id=scenario_id,
+                as_of=score_time,
+                targets=targets,
+                drivers=drivers,
+                probabilities=probs,
+                estimates=sims,
+                claims={claim.id: claim},
+                aggregation="bayesian",
+                bayes=b,
+            ).forecasts
+        }
+        for name, b in variants.items()
+    }
+    rows = []
+    for f in agg.forecasts:
+        iv = _interval80(f)
+        draws = draws_from_cells(f.target_id, drivers, agg.cells, probs, bayes.bands)
+        if iv is None or draws is None:
+            continue
+        lo, hi = iv
+        truth = truth_values[f.target_id]
+        mc = simulate(draws, bayes.joint, n=bayes.mc_draws, seed=mc_seed(scenario_id, f.target_id))
+        rebuilt = mc.interval(0.8)
+        row: dict[str, Any] = {
+            "seed": seed,
+            "ticker": tickers[f.target_id],
+            "role": roles[f.target_id],
+            "hit": lo <= truth <= hi,
+            "width": hi - lo,
+            "rebuilt_matches": abs(rebuilt.low - lo) < 1e-9 and abs(rebuilt.high - hi) < 1e-9,
+            **sbc_coverage(
+                draws, bayes.joint, lo, hi, seed=mc_seed(scenario_id, f.target_id, "sbc")
+            ),
+        }
+        for name, fs in other.items():
+            o = _interval80(fs[f.target_id])
+            row[f"hit_{name}"] = None if o is None else o[0] <= truth <= o[1]
+            row[f"width_{name}"] = None if o is None else o[1] - o[0]
+        rows.append(row)
+    return rows
 
 
 def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult:
@@ -389,6 +468,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         )
         horizon = timedelta(days=cfg.research.horizon_days)
         pulls: list[PullRecord] = []
+        calibration: list[dict[str, Any]] = []
         for arm in (ARM_B_HONEST, ARM_B_BIASED):
             sims = _sim_estimates(
                 seed=seed,
@@ -412,6 +492,26 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
                     aggregation="bayesian",
                     bayes=replace(bayes, market_evidence=evidence, min_prior_sd=floor),
                 )
+                if (
+                    settings.calibration
+                    and arm == ARM_B_HONEST
+                    and floor == cfg.analysis.min_prior_sd
+                ):
+                    calibration = _calibration_rows(
+                        seed,
+                        cfg.scenario.id,
+                        replace(bayes, market_evidence=evidence, min_prior_sd=floor),
+                        agg,
+                        targets=targets,
+                        drivers=drivers,
+                        probs=probs,
+                        sims=sims,
+                        claim=claim,
+                        truth_values=true_value,
+                        roles={t.id: truth.targets[by_ticker[t.id]].role for t in targets},
+                        tickers=by_ticker,
+                        score_time=score_time,
+                    )
                 for f in agg.forecasts:
                     role = truth.targets[by_ticker[f.target_id]].role
                     forecasts.append(
@@ -471,6 +571,7 @@ def run_seed(settings: MathTierSettings, seed: int, run_dir: Path) -> SeedResult
         versions=versions,
         shocks=shocks,
         pulls=pulls,
+        calibration=calibration,
         zero_cell_versions=zero,
         moves=moves,
         seconds=time.perf_counter() - started,
