@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from harness.api import activity, drivers, evidence, graph, queries
+from harness.api import activity, drivers, evidence, graph, queries, whatif
 from harness.api.control import (
     Controller,
     Launcher,
@@ -42,6 +42,7 @@ from harness.api.models import (
     ScenarioList,
     ScenarioSummary,
     SourceOut,
+    WhatIfOut,
 )
 from harness.api.runs import (
     ApiError,
@@ -269,6 +270,19 @@ def create_app(
         forecast's arithmetic; rejected claims included."""
         info = registry.for_scenario(scenario_id, run)
         return graph.graph(read_at(registry, info, as_of), data_for(info), target)
+
+    @app.get("/scenarios/{scenario_id}/what-if", response_model=WhatIfOut, **NO_NONE)
+    def get_what_if(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        picks: str | None = None,
+    ) -> WhatIfOut:
+        """Every target's forecast with the picked outcomes fixed (``picks=A:yes,B:no``) and the
+        other drivers at their market odds, next to the forecast at market odds. Computed by the
+        replay's forecaster at as_of; nothing is stored."""
+        info = registry.for_scenario(scenario_id, run)
+        return whatif.what_if(read_at(registry, info, as_of), data_for(info), picks)
 
     @app.get("/escalations", response_model=EscalationList, **NO_NONE)
     def get_escalations(

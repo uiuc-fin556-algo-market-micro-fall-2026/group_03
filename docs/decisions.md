@@ -2040,3 +2040,35 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Frontend:** `errorText()` in `app/js/api.js` gives an `old_run` error its own title; the view shows it in
     an amber-edged card with the server's words.
 - **Reason:** session 5d polish: the first visual pass on older runs under `runs/` showed bare HTTP 500s.
+
+### 2026-11-18 — What-if picks (5d, "Pick the winners")
+- **Phase:** 5d
+- **Decision** (`harness/api/whatif.py`, `GET /scenarios/{id}/what-if?picks=A:yes,B:no&as_of=`): for every target,
+  the forecast with the picked drivers' outcomes fixed next to the forecast at market odds, both from
+  `Forecaster.compute` at `as_of`: the replay's own cells, bands, copula and Monte Carlo seed, with **nothing written
+  to the store**. A pick sets that driver's probability to 1 or 0, exactly as a resolved driver.
+  - **ASSUMPTION (open question §16.5):** the drivers that aren't picked **keep their market odds**. They are not
+    conditioned on the picks through the Gaussian copula, even when the drivers are correlated. Conditioning
+    (e.g. a House pick raising the Senate odds) is a later option tied to §16.5. The screen says so in words.
+  - **Common random numbers:** a picked driver's band still draws its random numbers and discards them
+    (`harness/quant/band.py`; `BayesInputs.fixed`). The picked and market forecasts then share every other random
+    number, so the change is the picks' effect, not Monte Carlo noise. Without this, a pick with no detectable
+    effect moved the mean by Monte Carlo noise (seen on the mini run: +0.001). The forecaster never builds a
+    band with p of 0 or 1 and sd > 0 otherwise, so no stored or replayed number changes.
+  - **Null is a status:** each pick's cell for each target is reported with its status (a null cell has no mean),
+    and `rests_on` counts the picks with a number, the null ones and the pending ones. `change` (picked mean −
+    market mean) is **absent**, not 0, when no pick has a defined share. A pick's `shift` is its exact share of the
+    change in the mean under the additive model: picked cell − (p × yes cell + (1 − p) × no cell). In that
+    arithmetic a null cell counts as no effect, as in the Monte Carlo.
+  - **Validation (422):** a malformed pick, an unknown contract id, a contract picked twice, more than 64 picks, or
+    a pick that contradicts a result the venue of record has published by `as_of`. A pick that agrees with the
+    result is accepted.
+  - **GET, not POST:** it is a read at `as_of` like every other view, so the request guard and the CSP don't
+    change.
+  - **Timing:** about 0.12 s per call on the full `midterms_2026_synthetic` scenario (8 targets, 20,000 draws,
+    math-tier seed 40), against a target of about 1 s (`scripts/time_what_if.py`).
+- **Tests:** `tests/api/test_what_if.py`. They include two hand checks against `/matrix` cells and `/drivers` odds:
+  every driver picked (the sum of the picked cells; the 80% interval as a sum of normals), and one pick (change
+  ≈ (1 − p)(yes − no)). Also: no picks equals the stored forecast version, and the store's files are unchanged
+  byte for byte.
+- **Reason:** session 5d request (a "Pick the winners" screen); Q1 answered: the literal version.

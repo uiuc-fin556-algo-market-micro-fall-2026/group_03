@@ -395,6 +395,13 @@ rebuilt with that image, the browser test is skipped. To capture every screen fo
 `uv run python scripts/screenshots.py --run-id <run_id>` saves light and dark, desktop and phone screenshots to
 `runs/screens/<run_id>/` (git-ignored). It needs no LLM calls.
 
+**What-if timing check (session 5d).** The "Pick the winners" screen calls the what-if endpoint on every click. To
+check it stays well under a second on the full scenario, run `make score-math SEEDS=1 FIRST_SEED=40` once (it writes
+a store with all 8 targets and no LLM call), then
+`uv run python scripts/time_what_if.py --store runs/eval_math_<time>_midterms_v1/seeds/s40.sqlite --dataset data/synthetic/eval/midterms_v1_s40`.
+**You should see** one line per set of picks with its median time and `slowest median: … (OK)`; add `--profile`
+to see where the time goes. It writes nothing.
+
 **The API only answers requests addressed to `localhost:8000` or `127.0.0.1:8000`** (with `PORT=n`, that port).
 This protects it from other web pages open in your browser. Any other host name gets `400`; from scripts, use
 `http://localhost:8000/api/...`. Requests that change something (`POST`, `DELETE`) must send

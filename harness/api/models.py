@@ -559,3 +559,79 @@ class GraphOut(Out):
 
 
 Json = dict[str, Any]
+
+
+# ------------------------------------------------------------------ what-if picks (session 5d)
+
+
+class WhatIfDriver(Out):
+    """One driver as the what-if screen offers it: its market odds at ``as_of`` and, once its
+    venue of record has published a result, that result (a pick may not contradict it)."""
+
+    contract_id: str
+    title: str
+    yes_outcome_id: str
+    no_outcome_id: str
+    p: float | None = None  # the venue of record's probability; absent with no quote yet
+    resolved: Literal["yes", "no"] | None = None
+    picked: Literal["yes", "no"] | None = None  # absent: at market odds
+
+
+class WhatIfForecast(Out):
+    """A forecast computed for the request and never stored (no id, no version)."""
+
+    status: Literal["estimated", "no_detectable_effect", "pending"]
+    mean: float | None = None
+    sd: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    ci_level: float | None = None
+    intervals: list[ForecastInterval] | None = None
+    shape: ForecastShape | None = None
+    probabilities_used: dict[str, float]
+
+
+class PickEffect(Out):
+    """One pick's part in one target. ``cell_*`` describe the picked outcome's cell (a null
+    cell has its status and no mean). ``shift`` is the pick's exact share of the change in the
+    mean under the additive model: picked cell - (p x yes cell + (1 - p) x no cell), a null cell
+    counting as no effect in that arithmetic; absent when it is undefined (both cells null, a
+    pending cell, or no market probability)."""
+
+    contract_id: str
+    picked: Literal["yes", "no"]
+    outcome_id: str
+    cell_status: Literal["estimated", "no_detectable_effect", "pending"]
+    cell_mean: float | None = None
+    cell_sd: float | None = None
+    p_market: float | None = None
+    shift: float | None = None
+
+
+class RestsOn(Out):
+    """How many of the picks the result rests on: the picked cells with a number, and those
+    that are "no detectable effect" or still pending."""
+
+    picks: int
+    estimated: int
+    no_detectable_effect: int
+    pending: int
+
+
+class WhatIfTarget(Out):
+    target_id: str
+    picked: WhatIfForecast  # with the picks fixed
+    market: WhatIfForecast  # every driver at its market odds (same seed: a clean difference)
+    # picked.mean - market.mean, when both are estimated and some pick has a defined shift;
+    # absent (never 0) when the picks have no detectable effect on this target
+    change: float | None = None
+    rests_on: RestsOn
+    picks: list[PickEffect]
+
+
+class WhatIfOut(Out):
+    meta: Meta
+    horizon_days: float
+    joint_model: str | None = None
+    drivers: list[WhatIfDriver]
+    targets: list[WhatIfTarget]
