@@ -1,0 +1,127 @@
+// "Pick the winners" (session 5d): the screen's logic. Pure functions, no DOM, no math beyond
+// formatting: every number comes from GET /scenarios/{id}/what-if (computed by the forecaster).
+// A pick is "yes" or "no" per contract; no entry means "at market odds".
+import { effect, statusText, NO_EFFECT } from "./format.js";
+
+const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+export const MARKET = "market";
+const VALUES = new Set(["yes", "no"]);
+
+/** "A:yes,B:no" -> {A: "yes", B: "no"}; malformed parts are ignored (the API validates). */
+export function parsePicks(raw) {
+  const out = {};
+  for (const part of String(raw || "").split(",")) {
+    const i = part.lastIndexOf(":");
+    if (i <= 0) continue;
+    const cid = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (cid && VALUES.has(v)) out[cid] = v;
+  }
+  return out;
+}
+
+/** {A: "yes"} -> "A:yes", in the drivers' order (else alphabetical), so the URL is stable. */
+export function serializePicks(picks, order = []) {
+  const ids = Object.keys(picks || {}).filter((k) => VALUES.has(picks[k]));
+  const rank = (id) => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length : i;
+  };
+  ids.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return ids.map((id) => `${id}:${picks[id]}`).join(",");
+}
+
+/** A new picks object with one contract set to "yes", "no" or back to market odds. */
+export function setPick(picks, contractId, value) {
+  const out = { ...(picks || {}) };
+  if (value === MARKET || !VALUES.has(value)) delete out[contractId];
+  else out[contractId] = value;
+  return out;
+}
+
+/** The picks a time's published results allow: a pick against a result is dropped.
+ * Returns {picks, dropped: [{contractId, resolved}]}. */
+export function dropConflicts(picks, drivers) {
+  const out = { ...(picks || {}) };
+  const dropped = [];
+  for (const d of drivers || []) {
+    const p = out[d.contract_id];
+    if (p && d.resolved && p !== d.resolved) {
+      delete out[d.contract_id];
+      dropped.push({ contractId: d.contract_id, resolved: d.resolved });
+    }
+  }
+  return { picks: out, dropped };
+}
+
+/** "Resolved: Yes" for a published result, else "". */
+export function resolvedLabel(resolution) {
+  if (resolution === "yes") return "Resolved: Yes";
+  if (resolution === "no") return "Resolved: No";
+  return "";
+}
+
+/** What a driver's three-way control shows: the selected value and whether it is locked. */
+export function choice(driver) {
+  if (driver.resolved) return { value: driver.resolved, locked: true, note: resolvedLabel(driver.resolved) };
+  return { value: driver.picked || MARKET, locked: false, note: "" };
+}
+
+/** The forecast horizon in words: 1 day -> "by the day after the result". */
+export function horizonText(days) {
+  if (!isNum(days) || days === 1) return "by the day after the result";
+  const n = Number.isInteger(days) ? String(days) : days.toFixed(1);
+  return `by ${n} days after the result`;
+}
+
+/** How many picks a target's result rests on, in words. Null picks are counted, never hidden. */
+export function restsOnText(r) {
+  if (!r || !r.picks) return "At market odds";
+  const n = r.picks;
+  const of = `${r.estimated} of ${n} pick${n === 1 ? "" : "s"}`;
+  const extra = [];
+  if (r.no_detectable_effect) extra.push(`${r.no_detectable_effect} with no detectable effect`);
+  if (r.pending) extra.push(`${r.pending} pending`);
+  if (!r.estimated) return `No pick has a detectable effect here${extra.length ? ` (${extra.join(", ")})` : ""}`;
+  return `Rests on ${of}${extra.length ? ` · ${extra.join(", ")}` : ""}`;
+}
+
+/** The change against market odds as {text, kind}: kind "none" (no picks), "null" (the picks
+ * have no detectable effect: words, never 0), "status" (one side has no number), or "up"/"down". */
+export function changeView(t) {
+  const picks = (t && t.rests_on && t.rests_on.picks) || 0;
+  if (!picks) return { text: "", kind: "none" };
+  if (isNum(t.change)) {
+    const kind = Math.abs(t.change) < 5e-5 ? "same" : t.change > 0 ? "up" : "down";
+    return { text: effect(t.change), kind };
+  }
+  const a = t.picked && t.picked.status;
+  const b = t.market && t.market.status;
+  if (a === "estimated" && b === "estimated") return { text: NO_EFFECT, kind: "null" };
+  if (a !== b) return { text: `${statusText(b) || "—"} → ${statusText(a) || effect(t.picked.mean)}`, kind: "status" };
+  return { text: NO_EFFECT, kind: "null" };
+}
+
+/** The detail rows for one target: each pick with its cell and its share of the change. */
+export function pickRows(t, drivers) {
+  const byId = Object.fromEntries((drivers || []).map((d, i) => [d.contract_id, { ...d, index: i }]));
+  return ((t && t.picks) || []).map((e) => {
+    const d = byId[e.contract_id] || { title: e.contract_id, index: 0 };
+    const est = e.cell_status === "estimated" && isNum(e.cell_mean);
+    return {
+      contractId: e.contract_id,
+      title: d.title,
+      index: d.index,
+      picked: e.picked === "yes" ? "Yes" : "No",
+      cell: est ? effect(e.cell_mean) : statusText(e.cell_status),
+      cellNull: !est,
+      shift: isNum(e.shift) ? effect(e.shift) : "",
+      shiftSign: isNum(e.shift) ? (e.shift < 0 ? "neg" : "pos") : "",
+    };
+  });
+}
+
+/** The drivers left at market odds, for the "others at their market odds" line. */
+export function unpicked(drivers) {
+  return (drivers || []).filter((d) => !d.picked && !d.resolved);
+}
