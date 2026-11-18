@@ -124,7 +124,7 @@ Frontend, real data, lead-lag and sentiment work, cross-scenario links, using ca
 - [x] Attributor applies the three-condition rule and excludes confounded windows.
 - [x] Bayesian combine + probability band + Monte Carlo, behind the `aggregation` flag.
 - [x] Joint outcomes via the copula ASSUMPTION, logged in `docs/decisions.md`.
-- [ ] All verifier gates implemented and stored; revision loop and escalation work.
+- [x] All verifier gates implemented and stored; revision loop and escalation work.
 - [ ] Math tier passes all four checks over ≥ 20 seeds.
 - [ ] Full-system tier run on ≥ 2 seeds and written up in the summary (pass or fail, honestly).
 - [ ] `make check` green.

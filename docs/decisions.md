@@ -1246,3 +1246,90 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   or a weakly informative prior.
 - **Runtime:** the module takes ~47 s on one worker (the 150 attributions dominate) and runs in
   parallel with 4b's coverage test under `make test`.
+
+### 2026-11-17 — Verifier panel
+- **Phase:** 4d
+- **Decision** (`harness/verify/` (`gates.py`, `judges.py`, `panel.py`, `accepted.py`,
+  `summary.py`), `Verification` in `harness/core/models.py`, `VerifySettings` (`verify:`),
+  `independent_analyst` and `reasoning_reviewer` in `harness/tools/permissions.py`, `submit_verdict`
+  in `harness/tools/verify.py`, two prompts), approved by the user (plan Q1–Q6; Q4 extended and a
+  budget rule added by the user, below):
+  - **What reaches the forecast:** with `verify.enabled`, only an estimate version with an
+    `accepted` review. A newer version under review, awaiting review or escalated leaves the cell on
+    its last accepted version; without one the estimate is left out. Runtime placeholders pass (no
+    number); the independent instances' estimates never reach it. Passed market evidence needs an
+    accepted (code-only) review before 4c combines it; if its latest passed version has none, the
+    id is left out entirely (never an older version).
+  - **`Verification`** (`ver_<subject id>`, a new version per review, every gate stored, new table
+    `verifications`): outcome `accepted | revise | escalated | awaiting_review`, the change kind and
+    size, the revision round, the double-estimate id, the judges' and the revision's LLM calls. A
+    new core object with a new table: `schema_version` unchanged (as for `MarketEvidence`).
+  - **Change** (in sds of the previous accepted version): `first`, `status`, `mean` above
+    `verify_threshold` (0.25), else `below_threshold` (code gates only).
+  - **Code gates, always first:** point in time; source check (the claim source rule re-run,
+    market claims' evidence exists); **ids in the rationale** (user request after phase 2's real run:
+    every `clm_`, `mev_[@vN]`, `est_`, `doc_` id written in the rationale exists and was visible at
+    `as_of`; Q2: an existing claim, document or evidence the estimate does not cite fails too);
+    overconfidence (Q1: **flags, never blocks**: sd below `analysis.min_prior_sd` (0.02, one setting
+    for 4c and 4d), fewer than `min_independent_sources` (2) distinct sources (claim sources plus price
+    windows, as the aggregator counts them), an interval that narrowed without new claims or price
+    windows); placebo (market evidence used, cited or combined, still has a clear placebo with p below
+    `attribution_alpha`); honest null (passes with no number, needs its reason). A `fail` sends the
+    change back with no LLM call.
+  - **LLM judges, only after the code gates pass:** the reasoning reviewer (one `submit_verdict`
+    call; the role runner now ends a run on a role's finishing tool, so a review costs 1 call; no
+    verdict is retried once, then fails the gate) and, when sampled, the independent double estimate.
+    Disagreement `|m1 - m2| / sqrt(sd1^2 + sd2^2)` above 2.0, or a number against a null, escalates.
+    An independent analyst that gives no estimate is **inconclusive and escalates** (conservative).
+  - **Sampling** (Q3): always for a mean change of at least `double_estimate_min_change` (1.0 sd);
+    otherwise, including first versions and status changes (ASSUMPTION: they have no size), with
+    probability 0.2, seeded by scenario, estimate id and version.
+  - **Escalation** (to the `escalations` log, the human review queue): a mean change of at least 3.0
+    sd; two or more cited claims the reviewer named as conflicting with confidence at least 0.8; the
+    same gate failing **or flagging** (Q1) 3 reviews in a row; still failing after `max_revisions`
+    (2); a proposer that writes no new version.
+  - **Revision loop:** the proposer is rerun with the reasons as notes: in a replay through the
+    executor as a `rerun` directive with the new source `verifier` (round 10 + n, after the
+    orchestration rounds); in a static run by rerunning that analyst on the one cell.
+  - **Independence (Q4, extended by the user):** `independent_analyst` holds the impact analyst's
+    tools without `read_sibling_trail` and `report_to_orchestrator`; `read_sibling_trail` is in a new
+    per-role `ROLE_NEVER_GRANTABLE` for it (the 3c "phase 4 must" item), and the executor accepts only
+    `fire` for verifier instances (registered as `spawn` records with source `verifier`, never in
+    `SPAWNABLE`). Its `query_claims` hides claims written by analysts (it sees researchers' and the
+    attributor's claims and the documents); its context is the analyst's code-built context only
+    (outcome, target, actor profiles): **no estimates, forecasts, changelog or report**, and no tool
+    of it reads them. Its estimates and claims are hidden from other analysts' `read_sibling_trail`.
+    Tests check the prompt and everything it was sent, its offered tools, the tool layer's refusal,
+    and that rule and LLM orchestrators cannot grant the tool.
+  - **Budget (Q6, and the user's rule):** the two roles share `role_token_shares.verifier` 0.10
+    (impact analysts 0.50 -> 0.40; each judge run's cap is the whole share, ASSUMPTION; the run and
+    per-event meters still cap them). A judge the meter stops, or LLM roles disabled for the day,
+    leaves the change **`awaiting_review`**: never accepted, counted (`verification.awaiting_review`
+    in the replay's `run_manifest.json` and `ReplayResult`, `run_info.verification` and a note in the
+    static report), shown as "awaiting review" on its cells and forecasts (`Forecast.held_estimates`),
+    never as plain pending, and reviewed again at the next event with budget. On degraded days the
+    code gates still run.
+  - **Default** (Q5): `verify.enabled` false in code; the midterms scenarios set it true.
+  - **Calibration:** per proposing role, gate pass/fail/flag/skipped counts are in the run summary
+    (`gates_by_role`), for phase 8.
+- **Cost, measured** (mini fixture replay, rule orchestrator, scripted roles; the reviewer passes):
+
+  | run | LLM calls | of which the reviewer | reviews | estimates accepted / awaiting |
+  |---|---|---|---|---|
+  | verification off | 64 | – | – | – |
+  | on, double estimate off (sample 0) | 86 (+34%) | 22 | 30 (8 below threshold, 0 calls) | 22 / 0 |
+  | on, budget = setup pass (25) + 2 calls | 27 | 2 | – | 2 / **20 awaiting review** |
+
+  Expected LLM calls per event: for each change above `verify_threshold` whose code gates pass,
+  `(R + q·A) × (1 + revisions)`, with `R` = 1 (2 on a retry), `q` = 1 above
+  `double_estimate_min_change` else 0.2, `A` = one independent-analyst run (at most
+  `max_steps_per_role`; the real `A` is not measured yet: the scripted analyst gives no estimate, so
+  every sampled double estimate escalates as inconclusive). Changes failing a code gate or below the
+  threshold cost 0. The scripted replay matches `R` exactly per event (test). With `A` ≈ 5 that is
+  about 2 calls per small change and 6 per large one; the setup pass reviews every cell at once (22
+  calls here).
+- **For 4e:** size the full-system tier's budget so verification fits: research plus about one
+  reviewer call per estimate, plus `0.2 × A` per estimate for double estimates, plus revisions;
+  otherwise estimates end "awaiting review" and the four checks score fewer accepted numbers. Measure
+  the real `A` there.
+- **Reason:** design §10's gates, with the cheap deterministic checks first and every result kept.
