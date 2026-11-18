@@ -51,7 +51,23 @@ NO_PROSE = {
     "summary": "_The reporter wrote no summary._",
     "reading": "_The reporter wrote no reading of the evidence._",
 }
-STATUS_TEXT = {"no_detectable_effect": "no detectable effect", "pending": "pending"}
+STATUS_TEXT = {
+    "no_detectable_effect": "no detectable effect",
+    "pending": "pending",
+    # phase 4d: a cell or forecast held back by the verifier panel, never shown as plain pending
+    "awaiting_review": "awaiting review",
+    "escalated": "escalated for human review",
+    "in_review": "in review",
+}
+HELD_ORDER = ("escalated", "awaiting_review", "in_review")
+
+
+def shown_status(status: str, held: Mapping[str, str]) -> str:
+    """The status a reader sees: a pending result held back by the verifier says why."""
+    if status != "pending" or not held:
+        return status
+    states = set(held.values())
+    return next(s for s in HELD_ORDER if s in states)
 
 
 class _M(BaseModel):
@@ -249,7 +265,7 @@ def build_report_data(
                     outcome_id=o.id,
                     outcome_label=o.label,
                     target_id=t,
-                    status=cell.status,
+                    status=shown_status(cell.status, cell.held),
                     mean=cell.mean if cell.status == "estimated" else None,
                     sd=cell.sd if cell.status == "estimated" else None,
                     footnote=fid,
@@ -289,6 +305,15 @@ def build_report_data(
             )
         elif fct.status == "no_detectable_effect":
             text = f"{fct.id}: every cell shows no detectable effect. Cells {refs}."
+        elif fct.held_estimates:
+            text = (
+                f"{fct.id}: {STATUS_TEXT[shown_status(fct.status, fct.held_estimates)]}: the "
+                "verifier panel holds back "
+                + ", ".join(
+                    f"{k} ({STATUS_TEXT[v]})" for k, v in sorted(fct.held_estimates.items())
+                )
+                + f". Cells {refs}."
+            )
         else:
             text = f"{fct.id}: pending: at least one cell or probability is missing. Cells {refs}."
         footnotes.append(
@@ -302,7 +327,7 @@ def build_report_data(
                 name=str(target.metadata.get("name"))
                 if isinstance(target, ImpactTarget) and target.metadata.get("name")
                 else None,
-                status=fct.status,
+                status=shown_status(fct.status, fct.held_estimates),
                 mean=fct.mean,
                 ci_low=fct.ci_low,
                 ci_high=fct.ci_high,
@@ -379,7 +404,14 @@ def _cell_footnote(fid: str, cell: Cell, view: StoreView, claims: Mapping[str, C
             e = estimates[eid]
             parts.append(f"{eid} (by {e.created_by}): {_clip(e.rationale or 'no reason given')}.")
     else:
-        parts.append(f"{head}: pending" + (f" ({cell.note})" if cell.note else "") + ".")
+        shown = STATUS_TEXT[shown_status(cell.status, cell.held)]
+        parts.append(
+            f"{head}: {shown}"
+            + (f" ({cell.note})" if cell.note and cell.note != shown else "")
+            + "."
+        )
+        for eid, state in sorted(cell.held.items()):
+            parts.append(f"{eid}: {STATUS_TEXT[state]} by the verifier panel.")
         for eid in cell.pending_ids:
             e = estimates[eid]
             parts.append(f"{eid}: {_clip(e.rationale or '')}.")

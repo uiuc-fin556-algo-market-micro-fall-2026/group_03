@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,20 +29,24 @@ from harness.agents.report import (
 from harness.agents.report_check import CheckResult, check_report
 from harness.agents.reporter import footnote_ids, run_reporter
 from harness.agents.research_pass import PassResult, role_token_cap, run_research_pass
+from harness.agents.roles import run_impact_analyst
 from harness.agents.runner import RoleResult
 from harness.agents.setup import scenario_block
 from harness.core.budget import BudgetMeter, BudgetUsage
 from harness.core.clock import ReplayClock
-from harness.core.models import Claim, ImpactEstimate
+from harness.core.models import Claim, Event, ImpactEstimate, ImpactTarget, Outcome
 from harness.core.scenario_config import ScenarioConfig
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
-from harness.quant.aggregate import AggregateResult, Driver, aggregate
+from harness.quant.aggregate import AggregateResult, Driver, Held, aggregate
 from harness.store import RunRecord, RunStore
 from harness.tools import default_registry
 from harness.tools.context import ToolContext
 from harness.tools.reporting import submit_report_tool
+from harness.verify.accepted import accepted_evidence, verified_inputs
+from harness.verify.panel import SETUP_EVENT_ID, RerunOutcome, VerifierPanel
+from harness.verify.summary import verification_summary
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +118,90 @@ def _notes(
     return [*notes, *(BAYESIAN_NOTES if aggregation == "bayesian" else ASSUMPTION_NOTES)]
 
 
+def verification_notes(summary: Mapping[str, Any]) -> list[str]:
+    """Report notes on the verifier panel (phase 4d). Held-back estimates are named as such."""
+    if not summary:
+        return []
+    est = summary.get("estimates", {})
+    notes = [
+        "Verifier panel: "
+        + ", ".join(f"{n} estimate(s) {k.replace('_', ' ')}" for k, n in sorted(est.items()))
+        + ". Only accepted estimates reach the forecast."
+    ]
+    if summary.get("awaiting_review"):
+        notes.append(
+            f"{summary['awaiting_review']} estimate(s) are awaiting review: the LLM budget ran out "
+            "before they could be verified, so they are left out of the forecast (not pending: "
+            "the research exists but is unverified)."
+        )
+    if summary.get("escalated"):
+        notes.append(f"{summary['escalated']} estimate(s) were escalated for human review.")
+    return notes
+
+
+def _verify(
+    cfg: ScenarioConfig,
+    pr: PassResult,
+    *,
+    data: DataSource,
+    store: RunStore,
+    llm: LLMClient,
+    budget: BudgetMeter,
+    run_id: str,
+    at: datetime,
+) -> None:
+    """Run the verifier panel on the research pass; a revision reruns the proposing analyst."""
+    registry = default_registry()
+    n_analysts = max(len(pr.analysts), 1)
+
+    def rerun(
+        est: ImpactEstimate, notes: list[str], when: datetime, event: Event, n: int
+    ) -> RerunOutcome:
+        view = store.objects.as_of(when)
+        outcome, target = view.get(est.outcome_id), view.get(est.target_id)
+        if not isinstance(outcome, Outcome) or not isinstance(target, ImpactTarget):
+            return RerunOutcome("rejected", 0, "the cell is not visible")
+        ctx = ToolContext(
+            as_of=when,
+            run_id=run_id,
+            scenario_id=cfg.scenario.id,
+            agent_id=est.created_by or "impact_analyst#0",
+            data=data,
+            store=store,
+            budget=budget,
+            clock=ReplayClock(start=when, end=when),
+            analysis=cfg.analysis,
+        )
+        r = run_impact_analyst(
+            cfg,
+            pr.setup,
+            outcome,
+            [target],
+            llm=llm,
+            registry=registry,
+            ctx=ctx,
+            max_role_tokens=role_token_cap(
+                cfg.research, cfg.scenario.budget.max_tokens_per_run, "impact_analyst", n_analysts
+            ),
+            keep_recent_results=cfg.research.keep_recent_results,
+            notes=notes,
+        )
+        return RerunOutcome(r.status, r.steps)
+
+    panel = VerifierPanel(
+        cfg,
+        setup=lambda: pr.setup,
+        data=data,
+        store=store,
+        llm=llm,
+        budget=budget,
+        registry=registry,
+        run_id=run_id,
+        rerun=rerun,
+    )
+    panel.review(at, Event(id=SETUP_EVENT_ID, created_at=at, kind="heartbeat", occurred_at=at))
+
+
 def _discovery(pr: PassResult, agg: AggregateResult) -> DiscoverySummary | None:
     d = pr.plan.discovery
     if d is None:
@@ -171,6 +259,12 @@ def run_static(
             clock=clock,
         )
 
+        verification: dict[str, Any] = {}
+        if cfg.verify.enabled:  # phase 4d: verify before anything reaches the forecast
+            _verify(
+                cfg, pr, data=data, store=store, llm=llm, budget=budget, run_id=run_id, at=as_of
+            )
+            verification = verification_summary(store.objects.as_of(as_of))
         probabilities = driver_probabilities(data, pr.setup.driver_markets, as_of)
         view = store.objects.as_of(as_of)
         drivers = [
@@ -178,19 +272,28 @@ def run_static(
             for m in pr.setup.driver_markets
         ]
         probs = {k: v.p for k, v in probabilities.items()}
+        estimates = view.query(ImpactEstimate)
+        held: list[Held] = []
+        if cfg.verify.enabled:
+            estimates, held = verified_inputs(view, estimates)
         bayes = None
         if cfg.analysis.aggregation == "bayesian":
             bayes, _ = bayes_inputs(data, view, pr.setup.driver_markets, as_of, probs, cfg.analysis)
+            if cfg.verify.enabled:
+                bayes = replace(
+                    bayes, market_evidence=accepted_evidence(view, bayes.market_evidence)
+                )
         agg = aggregate(
             scenario_id=scenario_id,
             as_of=as_of,
             targets=pr.plan.targets,
             drivers=drivers,
             probabilities=probs,
-            estimates=view.query(ImpactEstimate),
+            estimates=estimates,
             claims={c.id: c for c in view.query(Claim)},
             aggregation=cfg.analysis.aggregation,
             bayes=bayes,
+            held=held,
         )
         for f in agg.forecasts:
             store.objects.put(f)
@@ -238,10 +341,10 @@ def run_static(
         data_final: ReportData = draft.model_copy(
             update={
                 "prose": dict(prose or {}),
-                "notes": _notes(
-                    pr, probabilities, usage, reporter, prose, cfg.analysis.aggregation
-                ),
+                "notes": _notes(pr, probabilities, usage, reporter, prose, cfg.analysis.aggregation)
+                + verification_notes(verification),
                 "run_info": {
+                    "verification": verification,
                     "budget": {
                         "llm_calls": usage.llm_calls,
                         "tokens_in": usage.tokens_in,

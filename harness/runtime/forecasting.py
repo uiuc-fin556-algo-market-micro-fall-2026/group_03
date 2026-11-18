@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import NormalDist
@@ -47,19 +47,22 @@ from harness.core.models import (
     Forecast,
     ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     Outcome,
     TriggerRules,
 )
-from harness.core.scenario_config import AnalysisSettings
+from harness.core.scenario_config import AnalysisSettings, VerifySettings
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
-from harness.quant.aggregate import DEFAULT_CI_LEVEL, Cell, Driver, aggregate
+from harness.quant.aggregate import DEFAULT_CI_LEVEL, Cell, Driver, Held, aggregate
 from harness.runtime.orchestrator import EventResult, OrchestratedHandler
 from harness.runtime.router import RoutedEvent
 from harness.runtime.sources import iso
 from harness.store import ChangelogRecord, RunStore, StoreView, TargetChange
 from harness.tools.context import ToolContext
+from harness.verify.accepted import accepted_evidence, verified_inputs
+from harness.verify.panel import VerifierPanel
 
 _CONTENT = (
     "status",
@@ -79,6 +82,7 @@ _CONTENT = (
     "joint_model",
     "market_evidence_refs",
     "probability_band_sd",
+    "held_estimates",  # phase 4d
 )
 
 _EPS = 1e-12
@@ -181,6 +185,7 @@ class Forecaster:
         rules: TriggerRules,
         ci_level: float = DEFAULT_CI_LEVEL,
         analysis: AnalysisSettings | None = None,
+        verify: VerifySettings | None = None,
     ) -> None:
         self._store = store
         self._data = data
@@ -188,6 +193,7 @@ class Forecaster:
         self._rules = rules
         self._ci_level = ci_level
         self._analysis = analysis or AnalysisSettings()
+        self._verify = verify or VerifySettings()
 
     def affected(self, routed: RoutedEvent, written: Iterable[str]) -> list[str]:
         """Target ids to re-aggregate after ``routed``, given the ids written while handling it."""
@@ -196,10 +202,10 @@ class Forecaster:
         if routed.event.kind == "heartbeat":
             out |= {t.id for t in view.query(ImpactTarget)}
         for oid in written:
-            if oid.startswith("est_"):
-                est = view.get(oid)
-                if isinstance(est, ImpactEstimate):
-                    out.add(est.target_id)
+            if oid.startswith(("est_", "mev_")):
+                obj = view.get(oid)
+                if isinstance(obj, ImpactEstimate | MarketEvidence):
+                    out.add(obj.target_id)
         return sorted(out)
 
     def probabilities(
@@ -222,20 +228,29 @@ class Forecaster:
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
         markets, drivers = _drivers(view)
         probs = self.probabilities(markets, at)
+        estimates = view.query(ImpactEstimate)
+        held: list[Held] = []
+        if self._verify.enabled:  # phase 4d: only verified versions reach the forecast
+            estimates, held = verified_inputs(view, estimates)
         bayes = None
         if self._analysis.aggregation == "bayesian":
             bayes, _ = bayes_inputs(self._data, view, markets, at, probs, self._analysis)
+            if self._verify.enabled:
+                bayes = replace(
+                    bayes, market_evidence=accepted_evidence(view, bayes.market_evidence)
+                )
         agg = aggregate(
             scenario_id=self._scenario_id,
             as_of=at,
             targets=targets,
             drivers=drivers,
             probabilities=probs,
-            estimates=view.query(ImpactEstimate),
+            estimates=estimates,
             claims={c.id: c for c in view.query(Claim)},
             ci_level=self._ci_level,
             aggregation=self._analysis.aggregation,
             bayes=bayes,
+            held=held,
         )
         updates: list[ForecastUpdate] = []
         unchanged: list[str] = []
@@ -522,21 +537,31 @@ class Changelog:
 
 
 class ForecastingHandler:
-    """The bus handler of the loop: orchestrate (3c), then re-weight and log the change (3d)."""
+    """The bus handler of the loop: orchestrate (3c), verify (4d), then re-weight and log the
+    change (3d)."""
 
     def __init__(
-        self, orchestrated: OrchestratedHandler, forecaster: Forecaster, changelog: Changelog
+        self,
+        orchestrated: OrchestratedHandler,
+        forecaster: Forecaster,
+        changelog: Changelog,
+        panel: VerifierPanel | None = None,
     ) -> None:
         self._orchestrated = orchestrated
         self._forecaster = forecaster
         self._changelog = changelog
+        self._panel = panel  # phase 4d: verification between the research and the forecast
 
     async def __call__(self, routed: RoutedEvent) -> None:
         await asyncio.to_thread(self.handle, routed)
 
     def handle(self, routed: RoutedEvent) -> ChangelogRecord | None:
         result = self._orchestrated.handle(routed)
-        targets = self._forecaster.affected(routed, result.written())
+        reviewed: list[str] = []
+        if self._panel is not None and self._panel.enabled:
+            panel = self._panel.review(routed.event.created_at, routed.event)
+            reviewed = [v.subject_id for v in panel.reviews]
+        targets = self._forecaster.affected(routed, [*result.written(), *reviewed])
         if not targets:
             return None
         rw = self._forecaster.update(targets, routed.event.created_at)

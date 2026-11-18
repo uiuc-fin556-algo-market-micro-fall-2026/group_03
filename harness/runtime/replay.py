@@ -40,6 +40,7 @@ from harness.agents.setup import SetupResult, scenario_block, set_up
 from harness.core.clock import ReplayClock
 from harness.core.models import (
     DriverMarket,
+    Event,
     ImpactTarget,
     Outcome,
     Scenario,
@@ -51,7 +52,7 @@ from harness.llm.client import LLMClient
 from harness.runtime.budget import LayeredBudgetMeter
 from harness.runtime.bus import EventBus
 from harness.runtime.detector import MarketMoveDetector
-from harness.runtime.directives import DirectiveExecutor, Spawn
+from harness.runtime.directives import SETUP_EVENT_ID, DirectiveExecutor, Rerun, Spawn
 from harness.runtime.forecasting import (
     Changelog,
     ChangelogReporter,
@@ -79,6 +80,8 @@ from harness.runtime.sources import (
 from harness.store import ReplayDayRecord, RunRecord, RunStore
 from harness.store.digest import store_digest
 from harness.tools import default_registry
+from harness.verify.panel import RerunOutcome, VerifierPanel
+from harness.verify.summary import verification_summary
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +139,7 @@ class ReplayResult:
     llm_calls: int
     tokens: int
     manifest: dict[str, Any] = field(default_factory=dict)
+    verification: dict[str, Any] = field(default_factory=dict)  # phase 4d run summary
 
 
 @dataclass
@@ -352,8 +356,9 @@ class ReplayRunner:
             budget=budget,
             max_concurrency=s.max_concurrency,
         )
+        panel = self._panel(store, meter, registry, launcher, executor)
         if not resume:
-            setup = self._start(store, meter, executor)
+            setup = self._start(store, meter, executor, panel, launcher)
             launcher.setup = setup
 
         def scenario_at(t: datetime) -> str:
@@ -376,6 +381,7 @@ class ReplayRunner:
             scenario_id=cfg.scenario.id,
             rules=cfg.scenario.trigger_rules,
             analysis=cfg.analysis,
+            verify=cfg.verify,
         )
         reporter = ChangelogReporter(
             store=store,
@@ -397,10 +403,10 @@ class ReplayRunner:
         if resume:
             changelog.rewrite()
         normal = ForecastingHandler(
-            OrchestratedHandler(orch, executor, budget=meter.usage), forecaster, changelog
+            OrchestratedHandler(orch, executor, budget=meter.usage), forecaster, changelog, panel
         )
-        degraded = ForecastingHandler(
-            OrchestratedHandler(rule, executor, budget=meter.usage), forecaster, changelog
+        degraded = ForecastingHandler(  # the panel's code gates still run; LLM judges wait
+            OrchestratedHandler(rule, executor, budget=meter.usage), forecaster, changelog, panel
         )
         # A fresh run's first day includes the initial pass (approved Q1); a resumed day starts
         # at the checkpoint's totals.
@@ -495,7 +501,10 @@ class ReplayRunner:
 
         digest = store_digest(store)
         days = store.logs.replay_days(run_id=self.run_id)
-        manifest.update(days=len(days), finished=True, digest=digest)
+        verification = (
+            verification_summary(store.objects.as_of(s.end)) if cfg.verify.enabled else {}
+        )
+        manifest.update(days=len(days), finished=True, digest=digest, verification=verification)
         self._write_manifest(manifest)
         u = meter.usage()
         return ReplayResult(
@@ -507,12 +516,75 @@ class ReplayRunner:
             llm_calls=u.llm_calls,
             tokens=u.tokens_in + u.tokens_out,
             manifest=manifest,
+            verification=verification,
         )
 
     # ================================================================== pieces
 
+    def _panel(
+        self,
+        store: RunStore,
+        meter: LayeredBudgetMeter,
+        registry: Any,
+        launcher: RoleLauncher,
+        executor: DirectiveExecutor,
+    ) -> VerifierPanel | None:
+        """The verifier panel (phase 4d): revisions and instances go through the executor."""
+        cfg = self.cfg
+        if not cfg.verify.enabled:
+            return None
+
+        def rerun(est: Any, notes: list[str], at: datetime, event: Event, n: int) -> RerunOutcome:
+            iid = est.created_by or ""
+            [o] = executor.execute(
+                [Rerun(instance_id=iid, reason="verifier: revise", notes="\n".join(notes))],
+                event=event,
+                round=10 + n,  # after the orchestration rounds (at most 3)
+                source="verifier",
+            )
+            if o.status != "executed":
+                return RerunOutcome("rejected", 0, "; ".join(o.errors))
+            run = o.result.get("run", {})
+            return RerunOutcome(str(run.get("status", "done")), int(run.get("steps", 0)))
+
+        def register(iid: str, role: str, est: Any, at: datetime, event: Event) -> None:
+            executor.register_verifier(
+                iid,
+                role,
+                outcome_id=est.outcome_id,
+                target_id=est.target_id,
+                at=at,
+                event_id=event.id,
+                reason=f"independent double estimate of {est.id} v{est.version}",
+            )
+
+        def setup() -> SetupResult:
+            if launcher.setup is None:
+                raise RuntimeError("the verifier panel ran before the setup")
+            return launcher.setup
+
+        return VerifierPanel(
+            cfg,
+            setup=setup,
+            data=self.data,
+            store=store,
+            llm=self.llm,
+            budget=meter,
+            registry=registry,
+            run_id=self.run_id,
+            rerun=rerun,
+            register=register,
+            new_instance_id=lambda role: executor.registry.next_id(role),
+            llm_disabled=lambda: executor.roles_disabled,
+        )
+
     def _start(
-        self, store: RunStore, meter: LayeredBudgetMeter, executor: DirectiveExecutor
+        self,
+        store: RunStore,
+        meter: LayeredBudgetMeter,
+        executor: DirectiveExecutor,
+        panel: VerifierPanel | None = None,
+        launcher: RoleLauncher | None = None,
     ) -> SetupResult:
         """Setup, the initial research pass, adoption of its instances, first forecasts."""
         s, cfg = self.settings, self.cfg
@@ -564,12 +636,20 @@ class ReplayRunner:
         else:
             setup = set_up(cfg, data=self.data, store=store.objects, as_of=s.start)
             targets = setup.targets
+        if panel is not None:  # phase 4d: the setup pass is verified before its first forecast
+            if launcher is not None:
+                launcher.setup = setup
+            start = Event(
+                id=SETUP_EVENT_ID, created_at=s.start, kind="heartbeat", occurred_at=s.start
+            )
+            panel.review(s.start, start)
         forecaster = Forecaster(
             store,
             self.data,
             scenario_id=cfg.scenario.id,
             rules=cfg.scenario.trigger_rules,
             analysis=cfg.analysis,
+            verify=cfg.verify,
         )
         forecaster.update([t.id for t in targets], s.start)
         return setup

@@ -209,3 +209,66 @@ def test_scripted_run_with_bayesian_aggregation(tmp_path: Path) -> None:
     finally:
         s.close()
     assert "Gaussian copula" in md and "Monte Carlo" in md
+
+
+# ------------------------------------------------------------------ verification (phase 4d)
+
+
+def verified(cfg: ScenarioConfig) -> ScenarioConfig:
+    from harness.core.scenario_config import VerifySettings
+
+    return ScenarioConfig(
+        **{**cfg.__dict__, "verify": VerifySettings(enabled=True, double_estimate_sample_rate=0.0)}
+    )
+
+
+class PassingJudges(ScriptedLLM):
+    def __call__(self, req: Any) -> Any:
+        if req.metadata.get("role") == "reasoning_reviewer":
+            from agents_samples import reply
+
+            return reply(("submit_verdict", {"verdict": "pass"}))
+        return super().__call__(req)
+
+
+def run_judged(tmp_path: Path, cfg: ScenarioConfig) -> StaticRunResult:
+    return run_static(
+        cfg,
+        data=DATA,
+        run_dir=tmp_path / "run_test",
+        run_id="run_test",
+        llm=FakeLLM(PassingJudges("mini_synthetic.yaml")),
+        as_of=AS_OF,
+        max_concurrency=2,
+        git_commit="0" * 40,
+        config_hash=cfg.config_hash,
+    )
+
+
+def test_a_verified_static_run_reports_what_the_panel_did(tmp_path: Path) -> None:
+    res = run_judged(tmp_path, verified(config()))
+    assert res.check.ok, res.check.problems
+    md, js = report(res)
+    v = js["run_info"]["verification"]
+    assert v["estimates"] and set(v["estimates"]) == {"accepted"} and v["awaiting_review"] == 0
+    by_target = {f["target_id"]: f for f in js["forecasts"]}
+    assert by_target["tgt_SYN_ENRG"]["status"] == "estimated"
+    assert "Verifier panel:" in md and "Only accepted estimates reach the forecast" in md
+
+
+def test_estimates_left_unverified_by_the_budget_read_awaiting_review_never_pending(
+    tmp_path: Path,
+) -> None:
+    probe = run(tmp_path / "probe", config())  # the same research without verification
+    with store_of(probe) as s:
+        research_calls = len([c for c in s.logs.llm_calls() if c.role != "reporter"])
+    res = run_judged(tmp_path, verified(config(max_llm_calls_per_run=research_calls)))
+    md, js = report(res)
+    v = js["run_info"]["verification"]
+    assert v["awaiting_review"] > 0 and v["estimates"].get("accepted", 0) == 0
+    statuses = {f["target_id"]: f["status"] for f in js["forecasts"]}
+    assert statuses["tgt_SYN_ENRG"] == "awaiting_review"
+    assert "pending" not in statuses.values()
+    assert all(c["status"] != "pending" for c in js["matrix"])
+    assert "awaiting review" in md
+    assert f"{v['awaiting_review']} estimate(s) are awaiting review" in md
