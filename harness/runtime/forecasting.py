@@ -55,7 +55,7 @@ from harness.core.scenario_config import AnalysisSettings, VerifySettings
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.llm.client import LLMClient
-from harness.quant.aggregate import DEFAULT_CI_LEVEL, Cell, Driver, Held, aggregate
+from harness.quant.aggregate import DEFAULT_CI_LEVEL, AggregateResult, Cell, Driver, Held, aggregate
 from harness.runtime.orchestrator import EventResult, OrchestratedHandler
 from harness.runtime.router import RoutedEvent
 from harness.runtime.sources import iso
@@ -220,9 +220,14 @@ class Forecaster:
                 probs[c.contract_id] = 1.0 if c.resolution == "yes" else 0.0
         return probs
 
-    def update(self, target_ids: Sequence[str], at: datetime) -> ReweightResult:
-        """Re-aggregate ``target_ids`` at ``at`` and store the forecasts that changed."""
-        at = ensure_utc(at)
+    def compute(self, target_ids: Sequence[str], at: datetime) -> AggregateResult:
+        """The forecasts and cells ``update`` would compute at ``at``, without storing anything
+        (the phase 4e scorer reads a finished run's cells this way)."""
+        return self._compute(target_ids, ensure_utc(at))[0]
+
+    def _compute(
+        self, target_ids: Sequence[str], at: datetime
+    ) -> tuple[AggregateResult, dict[str, float | None]]:
         view = self._store.objects.as_of(at)
         wanted = set(target_ids)
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
@@ -252,6 +257,13 @@ class Forecaster:
             bayes=bayes,
             held=held,
         )
+        return agg, probs
+
+    def update(self, target_ids: Sequence[str], at: datetime) -> ReweightResult:
+        """Re-aggregate ``target_ids`` at ``at`` and store the forecasts that changed."""
+        at = ensure_utc(at)
+        agg, probs = self._compute(target_ids, at)
+        view = self._store.objects.as_of(at)
         updates: list[ForecastUpdate] = []
         unchanged: list[str] = []
         for fresh in sorted(agg.forecasts, key=lambda f: f.target_id):

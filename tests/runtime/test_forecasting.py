@@ -246,6 +246,15 @@ def test_first_update_writes_version_one(fstore: RunStore) -> None:
     assert isinstance(b, Forecast) and b.status == "no_detectable_effect" and b.mean is None
 
 
+def test_compute_matches_update_and_stores_nothing(fstore: RunStore) -> None:
+    f = forecaster(fstore)
+    computed = f.compute(["tgt_a", "tgt_b"], hour(10))
+    assert fstore.objects.get("fct_tgt_a") is None  # nothing written
+    out = f.update(["tgt_a", "tgt_b"], hour(10))
+    assert [u.new for u in out.updates] == sorted(computed.forecasts, key=lambda x: x.target_id)
+    assert out.cells == computed.cells
+
+
 def test_a_probability_move_writes_the_next_version_of_the_affected_target(
     fstore: RunStore,
 ) -> None:
