@@ -3,7 +3,7 @@ import { effectDomain } from "../charts.js";
 import { add, h } from "../dom.js";
 import { effect, interval, points, probDigits, prob, resolvedLabel, statusText, targetLabel } from "../format.js";
 import { axisLabels } from "../scrubber.js";
-import { beliefSvg, curveAxis, driverClass, oddsSvg, sparkSvg } from "../svg.js";
+import { beliefSvg, curveAxis, driverClass, oddsSvg, oddsWidth, sparkSvg } from "../svg.js";
 
 export async function render(root, ctx) {
   const q = { run: ctx.run.run_id, as_of: ctx.asOf };
@@ -51,7 +51,7 @@ export function effectCard(list, ctx) {
   const domain = effectDomain(list);
   const rows = list.map((f) => effectRow(f, ctx, domain));
   return h("section", { class: "card" },
-    h("div", { class: "card-head" }, h("h2", {}, "Expected effect by the day after the result"),
+    h("div", { class: "card-head stacked" }, h("h2", {}, "Expected effect by the day after the result"),
       h("span", { class: "small muted" }, `${Math.round(((list.find((f) => f.ci_level) || {}).ci_level || 0.8) * 100)}% interval`)),
     h("div", { class: "effect-rows" },
       h("span", {}), curveAxis(domain), h("span", {}),
@@ -81,7 +81,8 @@ export function oddsCard(drivers, ctx, events = []) {
         h("span", {}, h("i", { class: "move" }), "market move"),
         h("span", {}, h("i", { class: "dashed" }), "confounded window (excluded)"),
         events.length ? h("span", {}, h("i", { class: "dotted" }), "news the run handled") : null)),
-    oddsSvg(drivers, { start: ctx.start, end: ctx.end, asOf: ctx.asOf, labels: axisLabels(ctx.start, ctx.end), events }),
+    oddsSvg(drivers, { start: ctx.start, end: ctx.end, asOf: ctx.asOf, labels: axisLabels(ctx.start, ctx.end), events,
+      width: oddsWidth(typeof window !== "undefined" ? window.innerWidth : undefined) }),
   );
 }
 

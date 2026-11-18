@@ -1,6 +1,6 @@
 // Changelog (phase 5c, mockup v2-changelog): material changes only: before -> after, trigger, why.
 import { add, h } from "../dom.js";
-import { day, effect, interval, statusText, targetLabel } from "../format.js";
+import { arrows, day, effect, interval, statusText, targetLabel } from "../format.js";
 
 function nums(n) {
   if (!n) return h("span", { class: "muted" }, "new");
@@ -19,7 +19,7 @@ export async function render(root, ctx) {
           h("div", { class: "chg-title" }, h("span", { class: "mono" }, targetLabel(c.target_id)), ` · ${(e.trigger && e.trigger.kind || "").replace(/_/g, " ")}`),
           h("div", { class: "chg-nums" }, nums(c.old), " → ", nums(c.new),
             c.new.status === "estimated" ? h("span", { class: "muted" }, `  ${Math.round(c.new.ci_level * 100)}% ${interval(c.new.ci_low, c.new.ci_high)}`) : null),
-          h("p", { class: "chg-why" }, e.why),
+          h("p", { class: "chg-why" }, arrows(e.why)),
           h("p", { class: "small muted", style: { marginTop: "6px" } },
             `${(e.trigger && e.trigger.summary) || ""} · written by ${e.written_by} · `,
             h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); ctx.nav("graph", { target: targetLabel(c.target_id) }); } }, "evidence graph")))));

@@ -85,8 +85,8 @@ mark.hl { background: color-mix(in srgb, var(--brand) 24%, transparent); color: 
 .curve-mean { stroke-width: 2; } .curve-mean.neg { stroke: var(--neg); } .curve-mean.pos { stroke: var(--pos); }
 .curve-mean-dot.neg { fill: var(--neg); } .curve-mean-dot.pos { fill: var(--pos); }
 .curve-then { fill: none; stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 3 3; }
-.curve-labels { width: 100%; height: 14px; display: block; }
-.curve-labels text, .odds .tick { fill: var(--muted); font: 10px var(--mono); }
+.curve-labels { display: flex; justify-content: space-between; font: 10px var(--mono); color: var(--muted); }
+.odds .tick { fill: var(--muted); font: 10px var(--mono); }
 .odds { width: 100%; height: auto; display: block; }
 .odds .grid { stroke: var(--line); }
 .odds-line { fill: none; stroke-width: 1.6; }

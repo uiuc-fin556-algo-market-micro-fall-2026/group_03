@@ -90,3 +90,11 @@ test("event labels: overlapping ones are dropped, edge ones anchored inward", ()
   ]);
   assert.deepEqual(c.placeLabels([], { left: 0, right: 10 }), []);
 });
+
+test("the odds chart is drawn at the phone's width, so its text keeps its size", async () => {
+  const { oddsWidth } = await import("../../app/js/svg.js");
+  assert.equal(oddsWidth(390), 326);
+  assert.equal(oddsWidth(320), 260);
+  assert.equal(oddsWidth(1440), 460);
+  assert.equal(oddsWidth(undefined), 460);
+});

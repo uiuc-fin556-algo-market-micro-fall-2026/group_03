@@ -8,7 +8,7 @@ import {
   seriesPath,
   sparkline,
 } from "./charts.js";
-import { s } from "./dom.js";
+import { h, s } from "./dom.js";
 import { effect } from "./format.js";
 import { labelText } from "./scrubber.js";
 
@@ -63,15 +63,18 @@ export function beliefSvg(forecast, { width = 300, height = 40, domain, yMax, th
   );
 }
 
-/** The axis labels above belief rows: "−8%   0   +8%". */
-export function curveAxis(domain, width = 300) {
-  return s(
-    "svg",
-    { class: "curve-labels", viewBox: `0 0 ${width} 14`, preserveAspectRatio: "none", "aria-hidden": "true" },
-    s("text", { x: 2, y: 11 }, effect(domain[0], 0)),
-    s("text", { x: width / 2, y: 11, "text-anchor": "middle" }, "0"),
-    s("text", { x: width - 2, y: 11, "text-anchor": "end" }, effect(domain[1], 0)),
-  );
+/** The axis labels above belief rows: "−8%   0   +8%". HTML text, so it keeps its size when the
+ * curve column is narrow (an SVG stretched with the column shrank it to a few pixels on phones). */
+export function curveAxis(domain) {
+  return h("div", { class: "curve-labels", "aria-hidden": "true" },
+    h("span", {}, effect(domain[0], 0)), h("span", {}, "0"), h("span", {}, effect(domain[1], 0)));
+}
+
+/** The odds chart's drawing width: the card's width on a phone (its text then stays 10 px), the
+ * mockup's 460 elsewhere. */
+export function oddsWidth(viewport) {
+  const v = Number(viewport);
+  return Number.isFinite(v) && v > 0 && v < 600 ? Math.max(260, Math.round(v - 64)) : 460;
 }
 
 export { effectDomain };

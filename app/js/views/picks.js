@@ -14,6 +14,7 @@ import {
   changeView,
   choice,
   dropConflicts,
+  droppedText,
   horizonText,
   outcomeWords,
   parsePicks,
@@ -116,7 +117,7 @@ export async function render(root, ctx) {
           "Contracts you don't pick keep their market odds; they are not adjusted for any correlation with your picks.")),
       state.dropped.length
         ? h("span", { class: "pill warn", role: "status" },
-          `Dropped ${state.dropped.map((x) => x.contractId).join(", ")}: already resolved at this time`)
+          droppedText(state.dropped))
         : null,
       h("button", { class: "btn", type: "button", disabled: !n, onclick: () => {
         state = { ...state, picks: {}, dropped: [] };

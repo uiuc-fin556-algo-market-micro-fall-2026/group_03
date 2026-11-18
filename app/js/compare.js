@@ -22,7 +22,8 @@ export function compareRows(thenList, nowList) {
 
 /** Why a target changed between the dates: from the material changelog entries in the window. */
 export function whyChanged(entries, targetId, day) {
-  const mine = (entries || []).filter((e) => (e.changes || []).some((c) => c.target_id === targetId));
+  // only a material change of this target: an entry also lists the minor updates it made
+  const mine = (entries || []).filter((e) => (e.changes || []).some((c) => c.target_id === targetId && c.kind === "material"));
   if (!mine.length) return "No material change in this period";
   const latest = mine[mine.length - 1];
   const trigger = (latest.trigger && latest.trigger.summary) || latest.what_changed;

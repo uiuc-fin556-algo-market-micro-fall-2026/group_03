@@ -153,6 +153,11 @@ export function eventCount(steps) {
   return (steps || []).reduce((n, s) => n + ((s && s.events) || []).length, 0);
 }
 
+/** Code-written text with "a -> b": a real arrow that never breaks from its numbers. */
+export function arrows(text) {
+  return String(text ?? "").replace(/ -> /g, "\u00a0→\u00a0");
+}
+
 /** Initials of a name for an avatar: "Sen. Maya Okonkwo-Lind" -> "MO". */
 export function initials(name) {
   const words = String(name || "")

@@ -48,13 +48,22 @@ export function dropConflicts(picks, drivers) {
     const p = out[d.contract_id];
     if (p && d.resolved && p !== d.resolved) {
       delete out[d.contract_id];
-      dropped.push({ contractId: d.contract_id, resolved: d.resolved });
+      dropped.push({ contractId: d.contract_id, picked: p, resolved: d.resolved });
     }
   }
   return { picks: out, dropped };
 }
 
 export { resolvedLabel };
+
+/** The notice for picks a published result contradicted: "Dropped HOUSE_D: Yes contradicts its
+ * result (No)". */
+export function droppedText(dropped) {
+  const cap = (v) => (v === "yes" ? "Yes" : v === "no" ? "No" : String(v));
+  return (dropped || []).length
+    ? `Dropped ${dropped.map((x) => `${x.contractId}: ${cap(x.picked)} contradicts its result (${cap(x.resolved)})`).join("; ")}`
+    : "";
+}
 
 /** What a driver's three-way control shows: the selected value and whether it is locked. */
 export function choice(driver) {

@@ -26,10 +26,11 @@ test("compare: a change only when both sides have a number", () => {
 
 test("why it changed comes from the changelog between the dates", () => {
   const entries = [
-    { created_at: "2026-10-08T01:00:00Z", trigger: { summary: "debate moved the odds" }, changes: [{ target_id: "tgt_A" }] },
-    { created_at: "2026-10-14T14:00:00Z", trigger: { summary: "macro-shock day" }, changes: [{ target_id: "tgt_A" }] },
+    { created_at: "2026-10-08T01:00:00Z", trigger: { summary: "debate moved the odds" }, changes: [{ target_id: "tgt_A", kind: "material" }] },
+    { created_at: "2026-10-14T14:00:00Z", trigger: { summary: "macro-shock day" }, changes: [{ target_id: "tgt_A", kind: "material" }, { target_id: "tgt_B", kind: "minor" }] },
   ];
   assert.equal(whyChanged(entries, "tgt_A", day), "2 changes; latest Oct 14: macro-shock day");
+  // a minor update listed in a material entry is not a change of that target (5e review)
   assert.equal(whyChanged(entries, "tgt_B", day), "No material change in this period");
 });
 

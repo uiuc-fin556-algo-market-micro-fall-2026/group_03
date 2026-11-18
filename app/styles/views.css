@@ -63,7 +63,20 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
   .effect-value .range { white-space: normal; }
   .compare-bar { flex-wrap: wrap; }
   .compare-bar input[type="range"] { flex-basis: 100%; order: 3; }
-  .compare-table { min-width: 560px; }
+  /* compare on phones: each target is a stacked block (curve, then | now, why), nothing off-screen */
+  .table-scroll > table.table.compare-table { min-width: 0; }
+  .compare-table thead { display: none; }
+  .compare-table, .compare-table tbody { display: block; }
+  .compare-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px;
+    padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .compare-table tr:last-child { border-bottom: 0; }
+  .compare-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .compare-table .belief { width: 100%; }
+  .compare-table .null-text { display: inline; white-space: normal; }
+  .compare-table td:nth-child(1), .compare-table td:nth-child(2), .compare-table td:nth-child(5) { grid-column: 1 / -1; }
+  .compare-table td.curve { width: auto; }
+  .compare-table td:nth-child(3)::before { content: "Then "; color: var(--muted); font-size: 11px; }
+  .compare-table td:nth-child(4)::before { content: "Now "; color: var(--muted); font-size: 11px; }
   .steps li { flex-wrap: wrap; }
   .table-scroll > table.table { min-width: 520px; }
 }

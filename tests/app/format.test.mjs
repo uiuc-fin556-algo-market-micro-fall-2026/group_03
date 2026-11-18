@@ -83,3 +83,8 @@ test("the rail's AI-reasoning count is the timeline's number of events", () => {
   assert.equal(f.eventCount(steps), 3);
   assert.equal(f.eventCount(undefined), 0);
 });
+
+test("arrows in code-written text never break from their numbers", () => {
+  assert.equal(f.arrows("out_A_no 0.564 -> 1.000"), "out_A_no 0.564 → 1.000");
+  assert.equal(f.arrows(undefined), "");
+});

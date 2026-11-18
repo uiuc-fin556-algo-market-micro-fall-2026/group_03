@@ -31,7 +31,9 @@ test("a pick against a published result is dropped and reported", () => {
   const drivers = [{ contract_id: "A", resolved: "no" }, { contract_id: "B" }, { contract_id: "C", resolved: "yes" }];
   const out = w.dropConflicts({ A: "yes", B: "no", C: "yes" }, drivers);
   assert.deepEqual(out.picks, { B: "no", C: "yes" });
-  assert.deepEqual(out.dropped, [{ contractId: "A", resolved: "no" }]);
+  assert.deepEqual(out.dropped, [{ contractId: "A", picked: "yes", resolved: "no" }]);
+  assert.equal(w.droppedText(out.dropped), "Dropped A: Yes contradicts its result (No)");
+  assert.equal(w.droppedText([]), "");
 });
 
 test("a resolved contract is locked and says its result, never 0%", () => {
