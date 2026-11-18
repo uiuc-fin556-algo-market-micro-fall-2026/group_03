@@ -16,15 +16,20 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from harness.api import queries
+from harness.api import evidence, queries
 from harness.api.models import (
+    ClaimDetail,
+    ClaimList,
     ForecastList,
+    LineageOut,
     MatrixOut,
     ScenarioDetail,
     ScenarioList,
     ScenarioSummary,
+    SourceOut,
 )
-from harness.api.runs import ApiError, RunRegistry, read_at
+from harness.api.runs import ApiError, RunInfo, RunRegistry, read_at, scenario_config
+from harness.core.models import Claim
 from harness.data.interfaces import DataSource
 
 OpenData = Callable[[Path], DataSource]
@@ -38,6 +43,28 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
     app = FastAPI(title="Research harness API", version="0.5a", docs_url="/docs")
     app.state.registry = registry
     app.state.open_data = open_data
+    datasets: dict[str, DataSource | None] = {}
+
+    def data_for(info: RunInfo) -> DataSource | None:
+        """The run's dataset through the data interfaces, if it is the one the run recorded."""
+        if info.run_id not in datasets:
+            ds = None
+            cfg = scenario_config(info)
+            if open_data is not None and cfg is not None and cfg.dataset.is_dir():
+                ds = open_data(cfg.dataset)
+                if ds.manifest.model_dump(mode="json") != info.dataset_manifest:
+                    ds = None  # the dataset changed since the run: never serve it as the run's
+            datasets[info.run_id] = ds
+        return datasets[info.run_id]
+
+    def holding(object_id: str, run: str | None) -> RunInfo:
+        """The named run, else the newest run whose store holds ``object_id``."""
+        if run is not None:
+            return registry.run(run)
+        for info in registry.newest_first():
+            if registry.store(info).objects.get(object_id) is not None:
+                return info
+        raise ApiError(404, f"no run holds {object_id!r}")
 
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
@@ -77,5 +104,50 @@ def create_app(runs_root: Path, open_data: OpenData | None = None) -> FastAPI:
         """Outcome x target cells at ``as_of``; a null cell has a status and no mean."""
         r = read_at(registry, registry.for_scenario(scenario_id, run), as_of)
         return queries.matrix(r)
+
+    @app.get("/scenarios/{scenario_id}/claims", response_model=ClaimList, **NO_NONE)
+    def get_claims(
+        scenario_id: str,
+        run: str | None = None,
+        as_of: str | None = None,
+        actor: str | None = None,
+        target: str | None = None,
+        source_type: str | None = None,
+    ) -> ClaimList:
+        """Claims at ``as_of`` (rejected ones included), refused claims, actor stance profiles."""
+        info = registry.for_scenario(scenario_id, run)
+        r = read_at(registry, info, as_of)
+        return evidence.claims(
+            r, data_for(info), actor=actor, target=target, source_type=source_type
+        )
+
+    @app.get("/claims/{claim_id}", response_model=ClaimDetail, **NO_NONE)
+    def get_claim(claim_id: str, run: str | None = None, as_of: str | None = None) -> ClaimDetail:
+        """One claim with its source URL, quoted span and where the span sits in the source."""
+        info = holding(claim_id, run)
+        return evidence.claim_detail(read_at(registry, info, as_of), data_for(info), claim_id)
+
+    @app.get("/sources/{source_id}", response_model=SourceOut, **NO_NONE)
+    def get_source(source_id: str, run: str | None = None, as_of: str | None = None) -> SourceOut:
+        """A source document's text at ``as_of``, with the spans its claims quote."""
+        info = registry.run(run) if run is not None else _newest(source_id)
+        return evidence.source(read_at(registry, info, as_of), data_for(info), source_id)
+
+    def _newest(source_id: str) -> RunInfo:
+        for info in registry.newest_first():
+            if registry.store(info).objects.query(Claim, source_id=source_id):
+                return info
+        runs = registry.newest_first()
+        if not runs:
+            raise ApiError(404, "no runs")
+        return runs[0]
+
+    @app.get("/estimates/{estimate_id}/lineage", response_model=LineageOut, **NO_NONE)
+    def get_lineage(
+        estimate_id: str, run: str | None = None, as_of: str | None = None
+    ) -> LineageOut:
+        """Claims, market evidence, reviews and gates, directives and calls behind an estimate."""
+        info = holding(estimate_id, run)
+        return evidence.lineage(read_at(registry, info, as_of), data_for(info), estimate_id)
 
     return app

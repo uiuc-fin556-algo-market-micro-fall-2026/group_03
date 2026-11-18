@@ -18,12 +18,17 @@ from pydantic import BaseModel, ConfigDict
 
 from harness.core.models import (
     ActorProfile,
+    Claim,
     DriverMarket,
+    Event,
     ForecastInterval,
     ForecastShape,
+    ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     Outcome,
     Scenario,
+    Verification,
 )
 
 
@@ -144,6 +149,145 @@ class MatrixOut(Out):
     outcomes: list[Outcome]
     targets: list[str]
     cells: list[CellOut]
+
+
+# ------------------------------------------------------------------ evidence
+
+
+class Span(Out):
+    """Where a quoted span sits in its source text (character offsets, end exclusive)."""
+
+    start: int
+    end: int
+    exact: bool  # False: found after normalising case and whitespace
+
+
+class SourceRef(Out):
+    source_id: str
+    source_url: str
+    title: str | None = None
+    source_type: str | None = None
+    published_at: datetime | None = None
+    span: Span | None = None  # absent: the span is not in the text, or the text is not available
+
+
+class ClaimOut(Out):
+    """A stored claim and what became of it. ``rejected`` claims stay visible, with the reason."""
+
+    claim: Claim
+    status: Literal["accepted", "rejected"]
+    rejected_because: list[str] | None = None  # the failing gate's reasons
+    cited_by: list[str]  # estimate ids citing it at as_of
+    source: SourceRef | None = None
+
+
+class RefusedClaim(Out):
+    """A claim a role tried to write and the tool refused, so it was never stored (rejected)."""
+
+    status: Literal["rejected"] = "rejected"
+    agent_id: str | None = None
+    attempted_at: datetime
+    source_id: str | None = None
+    quoted_span: str | None = None
+    text: str | None = None
+    about: list[str] | None = None
+    reason: str
+
+
+class ClaimList(Out):
+    meta: Meta
+    claims: list[ClaimOut]
+    refused: list[RefusedClaim]
+    actors: list[ActorProfile]  # stance profiles at as_of
+
+
+class ClaimDetail(Out):
+    meta: Meta
+    claim: ClaimOut
+    versions: list[int]
+
+
+class SourceSpan(Out):
+    claim_id: str
+    quoted_span: str
+    status: Literal["accepted", "rejected"]
+    span: Span | None = None
+
+
+class SourceOut(Out):
+    meta: Meta
+    source_id: str
+    source_url: str
+    title: str
+    source_type: str
+    published_at: datetime
+    actor_ids: list[str]
+    text: str
+    claims: list[SourceSpan]  # the claims quoting it, with their spans
+
+
+# ------------------------------------------------------------------ lineage
+
+
+class DirectiveOut(Out):
+    """One orchestrator directive, summarised: the reason is the orchestrator's own words."""
+
+    event_id: str
+    round: int
+    index: int
+    kind: str
+    status: str
+    source: str
+    instance_id: str | None = None
+    role: str | None = None
+    reason: str | None = None
+    errors: list[str] | None = None
+    created_at: datetime
+
+
+class ToolCallOut(Out):
+    """A tool call, summarised: no arguments, no result."""
+
+    created_at: datetime
+    role: str
+    agent_id: str | None = None
+    tool: str
+    ok: bool
+    error: str | None = None
+    latency_ms: float
+    as_of: datetime
+
+
+class LLMCallOut(Out):
+    """An LLM call, summarised: no prompt, no reply."""
+
+    created_at: datetime
+    role: str
+    agent_id: str | None = None
+    backend: str
+    model: str | None = None
+    ok: bool
+    error: str | None = None
+    latency_ms: float
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+
+
+class LineageOut(Out):
+    """Everything behind one estimate version at ``as_of``."""
+
+    meta: Meta
+    estimate: ImpactEstimate
+    versions: list[int]
+    claims: list[ClaimOut]
+    missing_claim_ids: list[str] | None = None
+    market_evidence: list[MarketEvidence]  # latest per driver of the outcome, any status
+    verifications: list[Verification]  # every review of this estimate, oldest first
+    directives: list[DirectiveOut]  # those that started or steered the proposing instance
+    events: list[Event]  # the events of those directives
+    tool_calls: list[ToolCallOut]  # the proposing instance's estimate calls
+    llm_calls: list[LLMCallOut]  # the proposing instance's LLM calls
+    forecasts: list[str]  # "fct_<id>@v<n>" versions using it at as_of
 
 
 Json = dict[str, Any]

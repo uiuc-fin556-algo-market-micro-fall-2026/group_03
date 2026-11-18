@@ -137,13 +137,13 @@ def current_forecasts(view: StoreView, target_id: str | None = None) -> list[For
 
 def forecasts(r: ReadAt, target: str | None = None) -> ForecastList:
     view = r.store.objects.as_of(r.as_of)
-    tid = _target_id(view, target) if target else None
+    tid = target_id(view, target) if target else None
     return ForecastList(
         meta=meta(r), forecasts=[forecast_out(f) for f in current_forecasts(view, tid)]
     )
 
 
-def _target_id(view: StoreView, target: str) -> str:
+def target_id(view: StoreView, target: str) -> str:
     """A target given as its object id (``tgt_X``) or its own id (``X``)."""
     for t in view.query(ImpactTarget):
         if target in (t.id, t.target_id):

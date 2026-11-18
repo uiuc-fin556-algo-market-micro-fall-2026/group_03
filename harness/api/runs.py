@@ -58,6 +58,7 @@ class RunInfo:
     created_at: datetime
     kind: str  # "replay" or "static"
     config_hash: str
+    dataset_manifest: dict[str, Any]  # the dataset the run read (its runs row)
     store_path: Path
     manifest: dict[str, Any]  # run_manifest.json, {} when there is none (static runs)
 
@@ -127,6 +128,7 @@ class RunRegistry:
             created_at=rec.created_at,
             kind=str(manifest.get("kind", "static")),
             config_hash=rec.config_hash,
+            dataset_manifest=dict(rec.dataset_manifest),
             store_path=path,
             manifest=manifest,
         )
@@ -155,6 +157,9 @@ class RunRegistry:
                     return r
             raise ApiError(404, f"scenario {scenario_id!r} has no run {run_id!r}")
         return max(mine, key=lambda r: (r.created_at, r.run_id))
+
+    def newest_first(self) -> list[RunInfo]:
+        return sorted(self.runs(), key=lambda r: (r.created_at, r.run_id), reverse=True)
 
     def store(self, info: RunInfo) -> RunStore:
         return self._open(info.store_path.parent.name, info.store_path)
