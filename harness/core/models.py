@@ -337,6 +337,30 @@ class ForecastInterval(_Frozen):
         return self
 
 
+class ForecastShape(_Frozen):
+    """The binned Monte Carlo density of a forecast, for drawing its belief curve (phase 5a).
+
+    ``density[i]`` (per unit of the effect) holds over ``[bin_edges[i], bin_edges[i+1])`` and the
+    bins integrate to ``mass_in_range``. ``band_widening`` is the ``widening_level`` interval width
+    with the probability bands over the width without them (None when that width is 0). Computed
+    from the same draws as the forecast's numbers; see docs/decisions.md "Forecast shape".
+    """
+
+    bin_edges: list[float] = Field(min_length=2)
+    density: list[Annotated[float, Field(ge=0.0)]] = Field(min_length=1)
+    mass_in_range: Unit
+    band_widening: float | None = Field(default=None, gt=0.0)
+    widening_level: float = Field(gt=0.0, lt=1.0)
+
+    @model_validator(mode="after")
+    def _bins(self) -> Self:
+        if len(self.density) != len(self.bin_edges) - 1:
+            raise ValueError("density needs one value per bin (len(bin_edges) - 1)")
+        if any(b <= a for a, b in zip(self.bin_edges, self.bin_edges[1:], strict=False)):
+            raise ValueError("bin_edges must increase")
+        return self
+
+
 class Forecast(VersionedModel):
     """The probability-weighted effect on one target at ``as_of``, with its interval.
 
@@ -347,7 +371,8 @@ class Forecast(VersionedModel):
     research left without a number (a wide neutral prior). For the Monte Carlo methods
     ``ci_low``/``ci_high`` are the ``ci_level`` interval and ``intervals`` holds all of them; the
     mean of a bimodal mixture may lie outside a central interval. New fields have defaults, so
-    older stored forecasts read as ``simple`` (``schema_version`` unchanged).
+    older stored forecasts read as ``simple`` (``schema_version`` unchanged). ``shape`` (phase 5a)
+    is the binned density of a Monte Carlo forecast; None for other forecasts and older stores.
     """
 
     ID_PREFIX: ClassVar[str] = "fct_"
@@ -376,9 +401,12 @@ class Forecast(VersionedModel):
     held_estimates: dict[str, Literal["awaiting_review", "escalated", "in_review"]] = Field(
         default_factory=dict
     )
+    shape: ForecastShape | None = None  # phase 5a
 
     @model_validator(mode="after")
     def _numbers_match_status(self) -> Self:
+        if self.shape is not None and (self.status != "estimated" or self.method == "simple"):
+            raise ValueError("shape is only for an estimated Monte Carlo forecast")
         _check_numbers(
             self.status,
             {

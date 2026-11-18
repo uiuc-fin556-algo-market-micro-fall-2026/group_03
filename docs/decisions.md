@@ -1333,3 +1333,33 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   otherwise estimates end "awaiting review" and the four checks score fewer accepted numbers. Measure
   the real `A` there.
 - **Reason:** design §10's gates, with the cheap deterministic checks first and every result kept.
+
+### 2026-11-18 — Forecast shape
+- **Phase:** 5a
+- **Decision** (`harness/quant/montecarlo.py`, `harness/quant/bayesian.py`, `Forecast.shape`), approved
+  (5a Q1, option A, with the user's safeguard). phase-5.md asks for "a small binned density from the
+  stored draws", but the draws are not stored (only `mc_draws` and `mc_seed`), and they can't be rebuilt
+  later: the copula correlation comes from market history at `as_of` and is not stored either. So the
+  shape is computed **when the forecast is written** and stored on it:
+  - `ForecastShape`: 40 bins over the central 99.8% of the draws (ASSUMPTION), `density` per unit of
+    the effect, integrating to `mass_in_range`; `band_widening` = the `ci_level` interval width with
+    the probability bands ÷ the width with every band off; `widening_level` = `ci_level`.
+  - **Safeguard: no forecast number changes.** The bins come from the same draws, which consume no
+    randomness. The band-off run uses a **separate generator** (same seed, its own stream) that still
+    draws the band's normals and throws them away. The two runs then share every other random number,
+    so the factor isolates the band (common random numbers) without more draws. The main stream's
+    code path is unchanged. `shape` is carried into new forecast versions but is **not** one of the
+    fields compared to decide whether a version is written, so turning shape on or off never changes
+    which versions exist. Tests: same mean, sd and intervals with shape on/off (independent and copula);
+    the whole mini replay gives an identical store digest on/off once the forecasts' `shape` key is
+    removed.
+  - The factor is **not** ≥ 1 by construction: in a bimodal mixture a small band can narrow a central
+    interval slightly (measured 0.9997). It is reported as it is.
+  - Flag `analysis.forecast_shape` (default true) and `BayesInputs.shape`. `simple` forecasts, nulls,
+    pending forecasts and stores written before 5a have `shape: null`. The API returns that as "no
+    shape stored", never a curve fitted to mean and sd. The field has a default, so `schema_version`
+    is unchanged (as in 4c).
+- **Options considered:** (A) store at write time; (B) rebuild the draws in the API from the stored
+  inputs plus the data layer (duplicates the aggregator, re-estimates the copula, fragile).
+- **Reason:** the UI must draw the real (possibly bimodal) distribution without computing anything,
+  and the numbers already stored must not move.

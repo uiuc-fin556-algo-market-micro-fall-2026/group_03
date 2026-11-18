@@ -85,6 +85,11 @@ _CONTENT = (
     "held_estimates",  # phase 4d
 )
 
+# Carried into a new version but not compared: the shape follows from the same draws as the
+# numbers, so it never decides on its own whether a version is written (docs/decisions.md
+# "Forecast shape"). Shape on or off, the same versions are written.
+_CARRIED = (*_CONTENT, "shape")
+
 _EPS = 1e-12
 
 
@@ -265,7 +270,7 @@ class Forecaster:
                 continue
             else:
                 new = old.next_version(
-                    created_at=at, as_of=at, **{k: getattr(fresh, k) for k in _CONTENT}
+                    created_at=at, as_of=at, **{k: getattr(fresh, k) for k in _CARRIED}
                 )
             self._store.objects.put(new)
             m = material_change(old, new, self._rules.material_mean_change)

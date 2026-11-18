@@ -138,6 +138,9 @@ class AnalysisSettings(BaseModel):
     min_prior_sd: float | None = Field(default=0.02, gt=0.0)
     copula_lookback_days: int = Field(default=60, ge=1)
     copula_min_obs: int = Field(default=48, ge=3)  # paired hourly logit changes
+    # Phase 5a: store each Monte Carlo forecast's binned density (docs/decisions.md "Forecast
+    # shape"). Off or on, every forecast number is the same.
+    forecast_shape: bool = True
 
 
 class VerifySettings(BaseModel):

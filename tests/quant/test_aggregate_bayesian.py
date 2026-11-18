@@ -78,6 +78,7 @@ def run(
         mc_draws=kw.pop("mc_draws", 50_000),
         neutral_prior_sd=0.10,
         min_prior_sd=kw.pop("min_prior_sd", None),
+        shape=kw.pop("shape", True),
     )
     return aggregate(
         scenario_id="scn_t",
