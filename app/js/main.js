@@ -45,6 +45,8 @@ let renderSeq = 0;
 let abort = null;
 let playing = null; // {timer} while a playback runs
 let source = null; // EventSource for a live run
+let renderedAsOf = null; // the as_of of the view now on screen (playback waits for it)
+const FRAME_WAIT_MS = 5000;
 
 // ------------------------------------------------------------------ boot
 
@@ -368,11 +370,13 @@ async function renderView() {
     });
     if (seq !== renderSeq) return;
     mount(els.view, container);
+    renderedAsOf = s.asOf;
   } catch (e) {
     if (seq !== renderSeq || (e && e.name === "AbortError")) return;
     const err = errorText(e);
     mount(els.view, h("div", { class: ["card", "error", `error-${err.kind}`], role: "alert" },
       h("h2", {}, err.title), h("p", {}, err.text)));
+    renderedAsOf = s.asOf;
   }
 }
 
@@ -408,7 +412,18 @@ function startPlayback(from, { seconds = 60, onTick } = {}) {
     }
     setAsOf(floorToStep(frames[i++], ctx.start, ctx.stepMs));
     if (onTick) onTick(store.get().asOf);
-    playing.timer = setTimeout(tick, reduce ? 1000 : 250);
+    // the next frame waits for this one to be on screen (up to 5 s), so a slow API shows every
+    // frame, slower, instead of aborting each render for the next and showing only the last
+    const target = store.get().asOf;
+    const began = Date.now();
+    const wait = () => {
+      if (!playing) return;
+      const waited = Date.now() - began;
+      const shown = renderedAsOf === target;
+      if (waited >= (reduce ? 1000 : 250) && (shown || waited >= FRAME_WAIT_MS)) tick();
+      else playing.timer = setTimeout(wait, 40);
+    };
+    playing.timer = setTimeout(wait, 40);
   };
   tick();
 }
