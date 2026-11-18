@@ -4,7 +4,7 @@
 
 import { errorText, get, send } from "./api.js";
 import { clear, h, mount } from "./dom.js";
-import { dayTime, day, isoZ, prob } from "./format.js";
+import { dayTime, day, eventCount, isoZ, prob } from "./format.js";
 import { icon } from "./icons.js";
 import { buildHash, parseHash } from "./router.js";
 import {
@@ -28,7 +28,7 @@ const VIEWS = {
   compare: { label: "Compare dates", icon: "compare", load: () => import("./views/compare.js") },
   graph: { label: "Evidence graph", icon: "graph", load: () => import("./views/graph.js") },
   evidence: { label: "Evidence", icon: "evidence", load: () => import("./views/evidence.js"), count: "claims" },
-  reasoning: { label: "AI reasoning", icon: "reasoning", load: () => import("./views/reasoning.js"), count: "episodes" },
+  reasoning: { label: "AI reasoning", icon: "reasoning", load: () => import("./views/reasoning.js"), count: "events" },
   changelog: { label: "Changelog", icon: "changelog", load: () => import("./views/changelog.js"), count: "changes" },
   setup: { label: "Setup", icon: "setup", load: () => import("./views/setup.js") },
   present: { label: "Present", icon: "present", load: () => import("./views/present.js"), hidden: true },
@@ -330,7 +330,7 @@ async function refreshRail() {
   if (store.get().asOf !== asOf) return; // a newer scrub is on its way
   ctx.counts = {
     claims: claims ? claims.claims.length + claims.refused.length : undefined,
-    episodes: activity ? activity.steps.filter((s) => s.events.length).length : undefined,
+    events: activity ? eventCount(activity.steps) : undefined, // = the timeline's cards
     changes: changes ? changes.entries.length : undefined,
   };
   renderNav();

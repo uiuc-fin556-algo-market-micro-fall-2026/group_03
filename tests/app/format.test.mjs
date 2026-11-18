@@ -77,3 +77,9 @@ test("claim chips: one per driver outcome and one per target, from the citing ce
   assert.deepEqual(targets.map((t) => t.label), ["SYN_ENRG", "SYN_XXUT"]);
   assert.deepEqual(f.claimChips(undefined), { drivers: [], targets: [] });
 });
+
+test("the rail's AI-reasoning count is the timeline's number of events", () => {
+  const steps = [{ events: [{}, {}] }, { events: [] }, { events: [{}] }, {}];
+  assert.equal(f.eventCount(steps), 3);
+  assert.equal(f.eventCount(undefined), 0);
+});

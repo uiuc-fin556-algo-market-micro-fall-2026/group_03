@@ -1,7 +1,7 @@
 // AI reasoning (phase 5c, mockup v2-ai-reasoning): each event, the orchestrator's reason in its own
 // words (the directive reason), then router, directives, roles, verifier gates and tokens.
 import { add, h } from "../dom.js";
-import { dayTime, tokens } from "../format.js";
+import { dayTime, eventCount, tokens } from "../format.js";
 import { icon } from "../icons.js";
 import { eventText } from "../captions.js";
 import { operatorCard } from "../panels/operator.js";
@@ -109,7 +109,8 @@ export async function render(root, ctx) {
       esc.escalations.map((x) => h("p", { class: "small", dataset: { escalation: x.id } }, h("b", {}, dayTime(x.created_at)), ` · ${x.reason}`))) : null,
     h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, "Timeline"),
-        h("span", { class: "small muted num" }, `${b.used_llm_calls} LLM calls · ${tokens(b.used_tokens)} so far`)),
+        h("span", { class: "small muted num" },
+          `${eventCount(act.steps)} event${eventCount(act.steps) === 1 ? "" : "s"} · ${b.used_llm_calls} LLM calls · ${tokens(b.used_tokens)} so far (setup pass included)`)),
       episodes.length ? episodes : h("p", { class: "empty" }, "Nothing has happened yet at this time.")),
   );
 }

@@ -147,6 +147,12 @@ export function claimChips(cells, driverIds = []) {
   return { drivers: [...drivers.values()], targets: [...targets.values()] };
 }
 
+/** How many events the AI reasoning timeline shows (one card each): the rail's count is the same
+ * number (phase 5e). A step's LLM calls with no event (the setup pass) are not an event. */
+export function eventCount(steps) {
+  return (steps || []).reduce((n, s) => n + ((s && s.events) || []).length, 0);
+}
+
 /** Initials of a name for an avatar: "Sen. Maya Okonkwo-Lind" -> "MO". */
 export function initials(name) {
   const words = String(name || "")
