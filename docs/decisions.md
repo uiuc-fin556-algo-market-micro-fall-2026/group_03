@@ -1741,3 +1741,14 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   Holm's family-wise control); (2) state recovery's "no missed effect" as a power line (e.g. at
   least 80% of effect cells found: 77% here); (3) accept Holm and the misses. The combined
   interval stays documented as conservative (item 3).
+
+### 2026-11-18 — Phase 4 closed; post-hoc sensitivity: Benjamini–Hochberg (not adopted)
+- **Phase:** 4 (closed by the user after 4g; Holm kept; no rule or threshold changed again).
+- **Sensitivity (post hoc, reported only):** the same seeds 40–59 with Benjamini–Hochberg instead
+  of Holm, through `analysis.multiple_testing: bh` (new setting, default and rule `holm`; set only
+  in a scenario copy under `runs/sensitivity_bh/`), `runs/sensitivity_bh/eval_math_20261118T025241Z_midterms_v1/`,
+  git `c842f63`: recovery FAIL, 85/100 found (15 missed, 0 wrong signs, within share 0.75); null
+  control 4/180 = 2.2% (all zero cells 1.4%, every version 1.3%); gap 80.0%; combined 91.2%;
+  confounding PASS. Not adopted.
+- **Checklist:** ticked only `make check` green; the math-tier item (not all four checks) and the
+  full-system item (not run) stay open. Summary in `docs/phases/phase-4.md`.

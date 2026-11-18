@@ -127,7 +127,83 @@ Frontend, real data, lead-lag and sentiment work, cross-scenario links, using ca
 - [x] All verifier gates implemented and stored; revision loop and escalation work.
 - [ ] Math tier passes all four checks over ≥ 20 seeds.
 - [ ] Full-system tier run on ≥ 2 seeds and written up in the summary (pass or fail, honestly).
-- [ ] `make check` green.
+- [x] `make check` green.
 
 ## Phase 4 summary
-_(Claude Code fills this in when the phase is done.)_
+
+Closed by the user after session 4g with **two acceptance items not met**: the math tier does not
+pass all four checks, and the full-system tier was not run (its budget was never approved).
+Details of every decision are in `docs/decisions.md` (entries "Analysis tools" to "Session 4g
+evaluation").
+
+**Built** (sessions 4a–4g):
+- **Analysis tools (4a):** clock alignment, factor regression with HAC errors, event study, window
+  placebo, block bootstrap, confounded-window detector; known-answer tests.
+- **Market attributor (4b, revised in 4f/4g):** the three-condition rule in code, the LLM only
+  words passed evidence. Final method: every driver in one regression with the factors; all
+  history up to `as_of` (ASSUMPTION: a stable beta, to revisit for real data in phase 7);
+  confounded bars excluded across drivers; condition 3 a circular time-shift placebo on the
+  regression's t (1000 shifts); Holm–Bonferroni across the targets of each attribution.
+- **Bayesian combine, probability band, Gaussian-copula joint outcomes, Monte Carlo intervals
+  (4c)**, behind `aggregation: simple | bayesian`; `min_prior_sd` 0.02, judged on midterms seeds
+  and kept.
+- **Verifier panel (4d):** code gates first, then the reasoning reviewer and the sampled
+  independent double estimate; revision loop, escalation, "awaiting review"; only accepted
+  versions reach the forecast.
+- **Evaluation harness (4e–4g):** truth read only through `harness/eval/truth_access.py`; the
+  math tier (`make eval`, `FIRST_SEED`, `CALIBRATION`), the full-tier scorer (`make score`),
+  interval diagnostics, the mid-vs-last check, replay forks (`FROM_RUN`), dataset overrides
+  (`DATASET`), `make synth SEED`, event ids on every LLM call, a trimmed orchestrator state
+  (about 18% fewer tokens per call).
+
+**Final math-tier result** (fresh seeds 40–59, run once, `runs/eval_math_20261118T024458Z_midterms_v1/`):
+
+| Check | Result |
+|---|---|
+| Recovery | **FAIL.** 77 of 100 effect cells found, **0 wrong signs**, within-1-se share 0.74 (line 0.60). The 23 misses: 18 cleared both raw conditions and failed only Holm (the price of family-wise control across 8 targets); 4 failed the raw conditions; 1 (SYN_XXUT × governor, seed 53) never had an attribution, because the governor contract never moved 5 points within an hour in that seed. |
+| Null control (rate) | **PASS.** 1 of 180 null-target cells (0.6%), line 5%. |
+| Coverage, posterior gap | **PASS.** 81.5% (66/81); over every effect cell, passed or not, 84.9%. |
+| Coverage, combined forecast | **FAIL as conservative.** 91.2% (146/160), above the 75–85% band. Cause (4f, verified by SBC, ablations and a pure-math simulation): the prior treats an outcome pair's errors as independent, so for drivers with small true effects the noise alone separates the two outcomes and the predictive mixture is wider than the truth's spread. The band, the copula and the Monte Carlo are not the cause; nothing was changed. |
+| Confounding | **PASS.** All 78 shock bars with a driver move past the trigger were excluded in every version. |
+
+Earlier runs, for the record (each on fresh seeds, methods fixed in advance): 4e (seeds 0–19,
+window placebo, 60-day history) recovery FAIL with 76 misses; 4f (seeds 20–39, shift placebo,
+all history, all drivers) recovery 7 misses but null control 11/180 under "every".
+
+**Deviations from the spec and design §15**, each logged with its reason:
+1. **Recovery rule:** "within one se for every effect" became "no missed effect, no wrong sign,
+   and at least 60% within one se" (a calibrated se puts only ~68% within one se).
+2. **Null control as a rate:** at most 5% of null-target cells, instead of "every" (a per-cell
+   test at level alpha cannot give "every" over 180 cells).
+3. **Holm–Bonferroni** across the targets of each attribution, on `max(p_residual, p_placebo)`.
+4. **1000 placebo shifts** (was 200), so p can reach Holm's strictest threshold.
+Also changed in phase 4 (logged, not deviations from the spec's checks): the attributor's placebo
+(event windows -> circular time shift), its history (60 days -> all), and one regression for all
+drivers.
+
+**Post-hoc sensitivity analysis (reported only, NOT adopted; the rule is Holm):** the same seeds
+40–59 with Benjamini–Hochberg instead of Holm (`analysis.multiple_testing: bh` in a scenario copy
+under `runs/sensitivity_bh/`, `runs/sensitivity_bh/eval_math_20261118T025241Z_midterms_v1/`):
+recovery FAIL with **85 of 100 found** (15 missed, 0 wrong signs, within share 0.75); null control
+PASS at **2.2%** (4/180; all zero cells 1.4%, every version 1.3%); gap coverage PASS 80.0%;
+combined 91.2% (unchanged); confounding PASS.
+
+**Deferred / known gaps:**
+- **Full-system tier not run.** Scorer, fork and eval scenario are built and tested; the budget
+  (estimated 5–7M tokens per seed uncapped; a staged plan of a 3.5M-token stage 1) awaits
+  approval. The real cost of a double estimate (`A`) is still unmeasured.
+- **Recovery fails on power** under Holm; the remaining choices (another multiple-testing rule, a
+  power line) are the user's.
+- **The combined interval over-covers** for the reason above; options (correlated cell errors, a
+  null-leaning gap prior, judging effect targets only) are listed in `docs/decisions.md`.
+- **A single shared jump cannot separate drivers** in the joint regression; attribution relies on
+  each driver moving on its own at some point, and a driver that never moves past the trigger is
+  never attributed (seed 53).
+- **"All history" assumes a stable beta**; revisit for real data in phase 7.
+- Short histories (fewer than about 160 eligible shifts) cannot pass Holm's first threshold for 8
+  targets.
+- Beta under-coverage was ruled out as a mid-vs-last mismatch; per-cell coverage over 20 seeds
+  is noisy (about ±9 points).
+- A harmless `RuntimeWarning` (exp overflow in `band.py`'s logit back-transform) appears in the
+  full parallel test run only.
+
