@@ -1,17 +1,19 @@
 # Phase 5 — Single-scenario frontend
 
-Goal: a working UI for one scenario with the six views in `docs/design.md` §12, on top of a small API. A user can
-watch a replay live, scrub back to any past moment, follow any number to its sources, and steer the run (pause,
-budget, redirect a role, flag a claim).
+Goal: a working UI for one scenario with the six views in `docs/design.md` §12, plus the extra screens of mockup v2
+(compare two dates, evidence graph, presentation mode), on top of a small API. A user can watch a replay live, scrub
+back to any past moment, compare two moments, follow any number back to its sources, and steer the run (pause,
+budget, redirect a role, flag a claim). This UI is the project's main demo, so polish is part of "done".
 
 Stack: **FastAPI** for the API, and a **custom web frontend** that FastAPI serves itself: plain HTML, CSS and
 JavaScript (ES modules), **no build step and no Node tooling**. This replaces Streamlit (decision 2026-11-16 in
 `docs/decisions.md`). It runs inside the dev container; open it in the browser on the forwarded port.
 
-**Design target:** the Phase 5 mockup, *fin556 Research Console*
-(<https://claude.ai/artifact/QDhr6tHb9wchbu6JZEssmZ>, ask the repo owner to share it; a screenshot is in
-`docs/mockups/phase-5-overview.png`). The finished UI must look and behave like it. Its numbers are illustrative;
-the real ones come from the API.
+**Design target: mockup v2,** *fin556 Research Console*
+(<https://claude.ai/artifact/QDhr6tHb9wchbu6JZEssmZ>, ask the repo owner to share it). The committed reference is
+`docs/mockups/`: a screenshot of every screen (`v2-*.png`, light and one dark), `design-tokens.css` (copy it into
+`app/styles/tokens.css`) and `README.md` (what each screen must do). The finished UI must look and behave like it.
+Its numbers are illustrative; the real ones come from the API.
 
 Sessions: **5a** API → **5b** live feed + replay control → **5c** web views → **5d** operator actions + polish.
 
@@ -27,6 +29,13 @@ Sessions: **5a** API → **5b** live feed + replay control → **5c** web views 
   - `GET /estimates/{id}/lineage` (the claims, market evidence, gate results and directives behind it)
   - `GET /scenarios/{id}/changelog`, `GET /scenarios/{id}/activity` (events, directives, tool and LLM calls, budget)
   - `GET /escalations`
+  - `GET /scenarios/{id}/targets/{target}/graph?as_of=`: the evidence graph for one target (sources -> claims and
+    market evidence -> outcome estimates -> forecast) as nodes and edges, including rejected claims and the
+    forecast's arithmetic (probabilities used x conditional effects), all computed in code.
+  - Forecasts carry their Monte Carlo **shape** (a small binned density from the stored draws, plus the 50/80/95
+    intervals and the band-widening factor), so the UI draws belief curves without computing anything itself.
+    Two-outcome forecasts can be bimodal: draw the bins, never a normal curve fitted to mean and sd.
+  - Compare is two ordinary `as_of` reads plus `GET /scenarios/{id}/changelog?from=&to=`; no new math.
 - Pydantic response models shared with the core models; no domain words in the API code.
 - **Null in the API:** a `no_detectable_effect` cell has `status` and no `mean` field, never `0`.
 - **Never return secrets or environment values**; a test asserts no response contains anything from the
@@ -45,9 +54,11 @@ Sessions: **5a** API → **5b** live feed + replay control → **5c** web views 
 
 ## 5c. Web views — `app/`
 
-`make app` runs FastAPI (uvicorn) on port 8000, serving the API under `/api` and the frontend at `/`. One app shell
-with a left rail (the six views + run status + budget), a sticky top bar with replay controls (play, pause, step)
-and the **time scrubber**, and one view at a time, chosen by the URL hash (`#overview`, `#matrix`, …).
+`make app` runs FastAPI (uvicorn) on port 8000, serving the API under `/api` and the frontend at `/`. Bind to
+`0.0.0.0` inside the container; the container publishes it as `127.0.0.1:8000` on the host only (see SETUP.md), so
+it is never reachable from other machines. One app shell with a left rail (the views + run status + budget), a
+sticky top bar with replay controls (play, pause, step, **Present**) and the **time scrubber**, and one view at a
+time, chosen by the URL hash (`#overview`, `#matrix`, `#compare`, `#lineage`, …).
 
 - **Files:** `app/index.html`, `app/styles/` (design tokens in one `tokens.css`), `app/js/` (one module per view
   plus shared `api.js`, `charts.js`, `format.js`). Charts are hand-drawn SVG, as in the mockup. If a library is
@@ -66,6 +77,14 @@ and the **time scrubber**, and one view at a time, chosen by the URL hash (`#ove
 5. **Agent activity:** a timeline of events → directives → role runs → tool calls → gate results, with tokens and
    budget. Escalation queue.
 6. **Changelog:** material changes with their trigger and explanation, linked to lineage.
+7. **Compare dates:** a second date slider against the scrubber date; odds then -> now; per target the belief curve
+   then (dashed) and now (filled), the change, and why it changed (changelog entries between the two dates).
+8. **Evidence graph:** for one target, the graph from the API drawn as columns joined by curved lines; click any
+   box for its quote in the source text, its checks, or the forecast's arithmetic. Rejected claims in red, dashed.
+9. **Present mode:** full screen (rail hidden), replays the season from its start and shows captions written **by
+   code** from events and the changelog (no LLM call); an Exit button. This is what `scripts/demo.sh` opens.
+- The activity view is titled **"AI reasoning"** and shows each directive's `reason` as the orchestrator's words.
+- The mockup's "Scenario links" screen is phase 6; leave it out of the phase 5 navigation.
 
 - **Scrubbing:** moving the time scrubber re-queries every view with that `as_of`. Nothing from after that time
   may appear (an end-to-end test checks this).
@@ -81,10 +100,14 @@ The UI is part of what we present, so it has to look finished, not like a defaul
 - **Colors carry meaning:** one fixed color per driver everywhere; effects on a diverging blue (+) / red (−) scale
   with a neutral grey for "no detectable effect"; green/amber/red only for status (gate passed / warning / failed),
   always with an icon or word, never color alone.
-- **Signature details from the mockup:** big driver probabilities with 7-day change and sparkline; the forecast
-  "forest plot" (dot + 80% band around a zero line); the matrix with click-through lineage panel; quotes with the
-  claimed span highlighted inside the source text; rejected claims shown in red, not hidden; the scrubber track
-  with event ticks; the future greyed out as "not yet known".
+- **Signature details from mockup v2:** big driver probabilities with 7-day change and sparkline; forecasts as
+  **belief curves** with the 80% band shaded, visibly wider on thin or disagreeing markets; the matrix with its
+  click-through lineage panel; the evidence graph's connecting lines; compare mode's dashed-then / filled-now
+  curves; quotes with the claimed span highlighted inside the source text; rejected claims shown in red, not
+  hidden; the scrubber track with event ticks; the future greyed out as "not yet known"; presentation captions.
+- **Fonts:** the firewall blocks Google Fonts, so the font files can't be downloaded inside the container. At the
+  start of 5c, ask the user to have the host-side session place Space Grotesk, Inter and JetBrains Mono (woff2,
+  with their OFL licence files) under `app/vendor/fonts/`.
 - **Motion:** pressing play animates the replay smoothly; nothing else moves on its own; `prefers-reduced-motion`
   is respected.
 - **Works everywhere:** desktop and phone width (the rail becomes a tab strip), keyboard focus visible, no
@@ -112,13 +135,16 @@ The UI is part of what we present, so it has to look finished, not like a defaul
 
 ## Out of scope for Phase 5
 Overview board and link graph (phase 6), a JavaScript framework or build step (Next.js, React, Vite),
-authentication and multi-user (it runs locally, one person per container), real data.
+authentication and multi-user (it runs locally, one person per container), real data, keyboard shortcuts or a
+command palette (not wanted).
 
 ## Acceptance checklist
 - [ ] All read, control and stream endpoints implemented and tested.
-- [ ] Six web views working against a live synthetic replay, served by FastAPI with no build step and no CDN loads.
-- [ ] **Matches the mockup:** screenshots of every view in light and dark mode, at desktop and phone width, reviewed
-      by a teammate against the mockup before the phase closes; differences fixed or agreed.
+- [ ] All nine screens working against a live synthetic replay, served by FastAPI with no build step and no CDN loads.
+- [ ] **Matches mockup v2:** screenshots of every screen in light and dark mode, at desktop and phone width, compared
+      side by side with `docs/mockups/v2-*.png` and reviewed by a teammate before the phase closes; differences
+      fixed or agreed.
+- [ ] Present mode runs the whole season start to finish with code-written captions and no errors.
 - [ ] Time scrubber shows only the state at the chosen time.
 - [ ] Every number in the UI links to its lineage and sources; nulls show as text.
 - [ ] Pause, budget, redirect and flag-claim all work and are logged.

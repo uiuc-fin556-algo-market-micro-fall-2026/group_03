@@ -39,8 +39,9 @@ Sessions: **6a** shared store + link queries → **6b** combined target view →
 - Endpoints: `GET /overview?as_of=` (global status), `GET /links?as_of=`, `GET /targets/{id}/combined?as_of=`,
   `GET /timeline?as_of=` (merged changelog).
 - Web overview page (same frontend and look as phase 5) with the layout in design §12: global status at the top (scenarios running, events
-  today, budget used, escalations), scenario cards on the left, the link graph in the centre (Plotly network:
-  nodes are scenarios and targets, edges are links by type, width by strength; clicking an edge shows its
+  today, budget used, escalations), scenario cards on the left, the link graph in the centre (hand-drawn SVG network as in
+  `docs/mockups/v2-scenario-links.png`, no chart library or CDN: nodes are scenarios, companies, people and sources;
+  edges are links by type, width by strength; hovering or clicking a link card highlights its path and shows its
   evidence), the target view on the right, and the merged global timeline at the bottom, scrubbable.
 - **New-scenario suggestions:** when several scenarios point at the same targets with conflicting direction or
   strength, list a suggestion to open a scenario on the combined effect. Suggestions only; nothing is created
