@@ -387,6 +387,22 @@ environment values, prompts or raw LLM replies.
 **You should see** `App on port 8000: http://localhost:8000/ ...`, then uvicorn's `Uvicorn running on
 http://0.0.0.0:8000` (inside the container; use `localhost` in your browser). Stop it with Ctrl-C.
 
+**Class demo in one command (phase 5f).**
+
+```
+scripts/demo.sh
+```
+
+builds the demo run, or reuses it (`runs/demo/api_test`: a scripted replay of the committed synthetic mini fixture,
+about a minute the first time). It makes **no LLM calls**, uses no network and needs no `.env`. It then starts the
+web app and prints the URL and a guided path through the screens (about 4 minutes).
+- **Where it listens:** `127.0.0.1:8000` inside the container. The VS Code route forwards that port by itself. On
+  the `scripts/dev.sh` route the container's published port needs `HOST=0.0.0.0 scripts/demo.sh` (still reachable
+  only from your own machine, as with `make app`).
+- **Options:** `PORT=n` for another port; `REBUILD=1` to rebuild the demo run first.
+- **You should see** the guided path, then uvicorn's `Uvicorn running on http://127.0.0.1:8000`. Open
+  <http://localhost:8000/>. Stop it with Ctrl-C.
+
 **Frontend tests and screenshots (phase 5c).** `make test-js` runs the frontend's logic tests with Node's built-in
 test runner (no npm packages; part of `make check`). The browser end-to-end test and the screenshot script use
 Playwright with Chromium, which is installed in the dev container image (`.devcontainer/Dockerfile`; the
