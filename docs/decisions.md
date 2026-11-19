@@ -2149,3 +2149,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   `old_run` on the screens that need the file. The demo run `runs/demo/api_test` was rebuilt (same scripted replay,
   no LLM).
 - **Reason:** session 5e request ("R wins House" instead of "not: Democrats win House").
+
+### 2026-11-19 — Changelog trigger credit (5f)
+- **Phase:** 5f
+- **Decision** (`harness/runtime/forecasting.py`, `co_triggers`): a new changelog entry names every probability
+  event (`market_move`, `resolution`) that its re-weighting folds in, not just the event being handled.
+  - **Merged events:** events the router merged (debounce) since the run's previous entry.
+  - **Same-time events:** events at the same time that have no entry yet. The forecaster reads the probabilities at
+    that time, so this entry already includes them; their own turn changes nothing and writes no entry.
+  - **Record shape:** `trigger.summary` lists them all ("A ...; B ..."); `trigger.also` lists each with its id,
+    kind and summary; `links.events` includes them.
+  - **Old entries** are never rewritten (append-only) and are shown as they are, with their single trigger.
+- **Reason:** the 5e review found the SYN_ENRG change credited to HOUSE_D's result when SENATE_D's result,
+  published in the same hour, caused it.

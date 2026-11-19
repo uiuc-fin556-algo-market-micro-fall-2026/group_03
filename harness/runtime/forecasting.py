@@ -44,6 +44,7 @@ from harness.core.clock import ReplayClock
 from harness.core.models import (
     Claim,
     DriverMarket,
+    Event,
     Forecast,
     ImpactEstimate,
     ImpactTarget,
@@ -347,7 +348,46 @@ def _line(u: ForecastUpdate) -> str:
 
 
 def trigger_summary(routed: RoutedEvent) -> dict[str, Any]:
-    e = routed.event
+    return {"kind": routed.event.kind, "summary": event_summary(routed.event)}
+
+
+# Events whose effect reaches a forecast through the probabilities (phase 5f trigger credit).
+CREDITED_KINDS = ("market_move", "resolution")
+
+
+def co_triggers(
+    store: RunStore, run_id: str, event: Event, since: datetime | None
+) -> list[dict[str, Any]]:
+    """Probability events folded into this re-weighting without an entry of their own (phase 5f):
+
+    - events the router **merged** (debounce), in ``(since, event time]``;
+    - other events at **the same time** that have no changelog entry yet: the forecaster reads the
+      probabilities at that time, so this entry already includes them (their own turn changes
+      nothing and writes no entry).
+
+    ``since`` is the time of the run's previous changelog entry. Oldest first, then by id.
+    """
+    at = event.created_at
+    view = store.objects.as_of(at)
+    statuses: dict[str, set[str]] = {}
+    for r in store.logs.routes(run_id=run_id):
+        statuses.setdefault(r.event_id, set()).add(r.status)
+    entered = {c.event_id for c in store.logs.changelog(run_id=run_id)}
+    found = []
+    for e in view.query(Event):
+        if e.id == event.id or e.kind not in CREDITED_KINDS or e.created_at > at:
+            continue
+        if since is not None and e.created_at <= since:
+            continue
+        merged = "merged" in statuses.get(e.id, set())
+        same_time = e.created_at == at and e.id not in entered
+        if merged or same_time:
+            found.append(e)
+    found.sort(key=lambda e: (e.created_at, e.id))
+    return [{"event_id": e.id, "kind": e.kind, "summary": event_summary(e)} for e in found]
+
+
+def event_summary(e: Event) -> str:
     p = e.payload
     if e.kind == "market_move":
         text = f"{p['contract_id']} {p['p_before']:.3f} -> {p['p_after']:.3f} on {p['venue']}"
@@ -359,7 +399,7 @@ def trigger_summary(routed: RoutedEvent) -> dict[str, Any]:
         text = f"scheduled sweep at {p.get('scheduled_at', iso(e.occurred_at))}"
     else:
         text = f"user edit: {str(p.get('description', ''))[:120]}"
-    return {"kind": e.kind, "summary": text}
+    return text
 
 
 class ChangelogReporter:
@@ -450,6 +490,17 @@ class Changelog:
         at = event.created_at
         view = self._store.objects.as_of(at)
         trigger = trigger_summary(routed)
+        # phase 5f: every probability event this re-weighting folds in is named, not just the
+        # first (stored entries are never rewritten; older ones keep their single trigger)
+        entries_at = [c.created_at for c in self._store.logs.changelog(run_id=self._run_id)]
+        since = max(entries_at) if entries_at else None
+        also = co_triggers(self._store, self._run_id, event, since)
+        if also:
+            trigger = {
+                **trigger,
+                "summary": "; ".join([trigger["summary"], *(x["summary"] for x in also)]),
+                "also": also,
+            }
         written = set(result.written())
         material = [u for u in rw.updates if u.materiality.material]
         new_inputs = sorted(
@@ -461,7 +512,7 @@ class Changelog:
             if isinstance(est, ImpactEstimate):
                 claims.update(dict.fromkeys(est.claim_ids))
         links = {
-            "events": [event.id],
+            "events": [event.id, *(x["event_id"] for x in also)],
             "directives": [f"{rnd}.{o.index}" for rnd, o in result.executed() if o.kind != "noop"],
             "estimates": new_inputs,
             "claims": list(claims),

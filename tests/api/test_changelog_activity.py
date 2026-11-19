@@ -120,3 +120,16 @@ def test_escalations_are_the_review_queue_at_as_of(client: TestClient, store: Ru
     assert before.json()["escalations"] == []
     other = client.get("/escalations", params={"scenario": "scn_other"}).json()
     assert other["escalations"] == []
+
+
+def test_a_changelog_entry_credits_results_published_together(client: TestClient) -> None:
+    """Phase 5f: HOUSE_D and SENATE_D publish in the same hour; the entry names both."""
+    body = client.get(
+        f"/scenarios/{SCENARIO_ID}/changelog", params={"include_minor": "true"}
+    ).json()
+    res = [e for e in body["entries"] if e["trigger"]["kind"] == "resolution"]
+    assert res, "the mini run's results change the forecasts"
+    entry = res[0]
+    assert "HOUSE_D" in entry["trigger"]["summary"] and "SENATE_D" in entry["trigger"]["summary"]
+    assert len(entry["trigger"]["also"]) >= 1
+    assert set(entry["links"]["events"]) >= {x["event_id"] for x in entry["trigger"]["also"]}

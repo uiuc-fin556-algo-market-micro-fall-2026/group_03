@@ -610,3 +610,59 @@ def test_passed_evidence_is_used_only_once_visible(fstore: RunStore) -> None:
     assert u.new.status == "estimated" and u.new.method == "bayesian_market_led"
     assert u.new.market_evidence_refs == ["mev_tgt_b_C@v1"]
     assert u.materiality.kind == "material"  # status changed
+
+
+def _resolution(cid: str, at_h: float, value: str = "no") -> Any:
+    from harness.core.models import Event
+
+    at = hour(at_h)
+    return Event(
+        id=f"evt_resolution_{cid}_{at_h:g}",
+        created_at=at,
+        kind="resolution",
+        occurred_at=at,
+        payload={"contract_id": cid, "venue": "VENUE_A", "value": value},
+    )
+
+
+def test_an_entry_names_every_probability_event_it_folds_in(
+    fstore: RunStore, tmp_path: Path
+) -> None:
+    """Phase 5f: a same-time event with no entry of its own, and a move the router merged since
+    the last entry, are credited in the trigger (summary and ``also``), and in the links."""
+    from harness.store import RouteRecord
+
+    seed(fstore)
+    handler, _ = pipeline(fstore, tmp_path)
+    merged = move("C", 39, 0.69, 0.70)
+    fstore.objects.put(merged)
+    fstore.logs.log_route(
+        RouteRecord(
+            run_id="run_f",
+            event_id=merged.id,
+            kind="market_move",
+            status="merged",
+            merged_into="evt_market_move_C_earlier",
+            reason="debounce: continues the last handled move",
+            created_at=hour(39),
+        )
+    )
+    same_time = _resolution("D", 40)
+    fstore.objects.put(same_time)  # stored by the bus with MOVE, handled after it
+    fstore.objects.put(doc("d40", 40, ["x"]))  # not a probability event: not credited
+    asyncio.run(handler(MOVE))
+    [entry] = fstore.logs.changelog(run_id="run_f")
+    assert [x["event_id"] for x in entry.trigger["also"]] == [merged.id, same_time.id]
+    assert entry.trigger["summary"].startswith("C 0.700 -> 0.800 on VENUE_A; ")
+    assert "D resolved no on VENUE_A" in entry.trigger["summary"]
+    assert entry.links["events"] == [MOVE.event.id, merged.id, same_time.id]
+
+
+def test_an_entry_with_nothing_folded_in_keeps_a_single_trigger(
+    fstore: RunStore, tmp_path: Path
+) -> None:
+    seed(fstore)
+    handler, _ = pipeline(fstore, tmp_path)
+    asyncio.run(handler(MOVE))
+    [entry] = fstore.logs.changelog(run_id="run_f")
+    assert "also" not in entry.trigger and ";" not in entry.trigger["summary"]
