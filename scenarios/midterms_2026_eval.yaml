@@ -3,7 +3,7 @@
 # `budget`. The datasets are fresh seeds: `make synth SEED=101` (and 102, 103), passed with
 # `make replay ... DATASET=data/synthetic/midterms_v1_s<seed>`. All names are fictional.
 #
-# BUDGET: the session 4e plan's PROPOSAL, NOT YET APPROVED, and nothing has run with it.
+# BUDGET: stage 1 APPROVED (session 5f, 2026-11-19) with the caps below; stage 2 is still a PROPOSAL.
 # Stage 1 (opening pass only, START=2026-09-30T23:00:00Z END=2026-10-01T00:00:00Z) uses the run
 # caps below; stage 2 forks from it (FROM_RUN=..., END=2026-11-04T07:00:00Z) with its own caps
 # (MAX_LLM_CALLS / MAX_TOKENS). per_day must hold the opening pass and its reviews (charged to
@@ -40,12 +40,12 @@ trigger_rules:
   heartbeat: PT24H          # scheduled sweep (phase 3)
 
 budget:
-  per_event: 150000             # tokens (PROPOSAL; the shipped scenario has 50000)
-  per_day: 3500000              # tokens (PROPOSAL; holds the opening pass's day)
-  max_llm_calls_per_event: 30   # (PROPOSAL; default 20)
-  max_llm_calls_per_day: 400    # (PROPOSAL; default 300)
-  max_llm_calls_per_run: 350    # stage 1 (PROPOSAL)
-  max_tokens_per_run: 3500000   # stage 1 (PROPOSAL)
+  per_event: 150000             # tokens (stage 1 approved; the shipped scenario has 50000)
+  per_day: 3500000              # tokens (stage 1 approved; holds the opening pass's day)
+  max_llm_calls_per_event: 30   # (stage 1 approved; default 20)
+  max_llm_calls_per_day: 400    # (stage 1 approved; default 300)
+  max_llm_calls_per_run: 350    # stage 1 approved
+  max_tokens_per_run: 3500000   # stage 1 approved
   max_steps_per_role: 12
 
 # How a research pass runs (placeholders; docs/decisions.md "Scenario config: research settings").
