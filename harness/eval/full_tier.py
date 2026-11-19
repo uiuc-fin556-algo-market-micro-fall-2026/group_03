@@ -97,6 +97,14 @@ def null_forecasts(
     )
 
 
+def _by_status(nul: dict[str, Any]) -> str:
+    """5f: say what the false passes are ("2 with a number, 1 pending"), not just how many."""
+    counts: dict[str, int] = defaultdict(int)
+    for f in nul.get("false_pass_targets", []):
+        counts["with a number" if f.get("status") == "estimated" else str(f.get("status"))] += 1
+    return ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "none"
+
+
 def _llm_costs(store: RunStore, run_id: str, view: Any) -> dict[str, Any]:
     calls = store.logs.llm_calls(run_id=run_id)
     per_event: dict[str | None, list[int]] = defaultdict(list)
@@ -389,7 +397,7 @@ def render_full_markdown(s: dict[str, Any]) -> str:
         f"| Recovery | {ok(rec)} | {rec['n']} effect cells: {rec['within_1se']} within 1 se, "
         f"{rec['outside_1se']} outside, {rec['wrong_sign']} wrong sign, {rec['missed']} missed |",
         f"| Null control (forecasts) | {ok(nul)} | {nul['false_passes']} of {nul['n']} null "
-        "targets with a number |",
+        f"targets not 'no detectable effect' ({_by_status(nul)}) |",
         f"| Coverage: gap | {ok(cg)} | {_pct(cg['coverage'])} ({cg['hits']}/{cg['n']}) |",
         f"| Coverage: combined forecast | {ok(cc)} | {_pct(cc['coverage'])} "
         f"({cc['hits']}/{cc['n']}) |",

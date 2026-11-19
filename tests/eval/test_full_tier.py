@@ -145,3 +145,18 @@ def test_refuses_another_dataset_and_a_non_replay_dir(
         score_and_write(run, dataset=other)
     with pytest.raises(ScoreError, match="run_manifest"):
         score_and_write(tmp_path)
+
+
+def test_the_null_control_line_says_what_the_false_passes_are() -> None:
+    """5f: a pending null target is a false pass, but it has no number; the report says which."""
+    from harness.eval.full_tier import _by_status
+
+    nul = {
+        "false_pass_targets": [
+            {"status": "pending"},
+            {"status": "estimated"},
+            {"status": "pending"},
+        ]
+    }
+    assert _by_status(nul) == "2 pending, 1 with a number"
+    assert _by_status({"false_pass_targets": []}) == "none"
