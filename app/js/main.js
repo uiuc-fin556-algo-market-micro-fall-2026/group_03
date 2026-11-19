@@ -273,11 +273,13 @@ function renderControls() {
   mount(els.controls,
     statusPill(),
     h("div", { class: "asof" }, h("span", { class: "caps" }, "As of"), els.asofTime),
-    h("button", { class: "btn icon-only", type: "button", "aria-label": "Previous event", onclick: onPrev }, icon("prev")),
-    h("button", { class: "btn primary", type: "button", onclick: onPlay, "aria-pressed": isPlaying ? "true" : "false" },
-      icon(isPlaying ? "pause" : "play"), isPlaying ? "Pause" : "Play"),
-    h("button", { class: "btn icon-only", type: "button", "aria-label": live ? "Step one clock step" : "Next event", onclick: onNext }, icon("next")),
-    h("button", { class: "btn", type: "button", onclick: () => nav("present") }, icon("present"), "Present"));
+    // one group, so the buttons wrap together (never "<" on one row and the rest on the next)
+    h("div", { class: "control-buttons" },
+      h("button", { class: "btn icon-only", type: "button", "aria-label": "Previous event", onclick: onPrev }, icon("prev")),
+      h("button", { class: "btn primary", type: "button", onclick: onPlay, "aria-pressed": isPlaying ? "true" : "false" },
+        icon(isPlaying ? "pause" : "play"), isPlaying ? "Pause" : "Play"),
+      h("button", { class: "btn icon-only", type: "button", "aria-label": live ? "Step one clock step" : "Next event", onclick: onNext }, icon("next")),
+      h("button", { class: "btn", type: "button", onclick: () => nav("present") }, icon("present"), "Present")));
 }
 
 function renderScrubber() {
