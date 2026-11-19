@@ -49,6 +49,40 @@ export function resolutionLabels(ticks, scale = null) {
   return out;
 }
 
+const LABEL_GAP = 0.3; // share of the track a scrubber label may need
+
+/** What the scrubber may show about the run's results at ``asOf`` (phase 5f, no look-ahead):
+ * ``published``: one mark per publish time at or before ``asOf`` (as resolutionLabels);
+ * ``scheduled``: for each contract whose result is not published by ``asOf``, its scheduled
+ * resolve time only (from ``scheduled`` [{contract, at}]), one mark per time. Pure. */
+export function resultMarks(ticks, scheduled, asOf, scale = null) {
+  const t = ms(asOf);
+  const known = (ticks || []).filter((k) => k.kind === "resolution" && ms(k.at) <= t);
+  const done = new Set(known.map((k) => k.contract));
+  const byTime = new Map();
+  for (const s of scheduled || []) {
+    if (!s || !s.at || done.has(s.contract)) continue;
+    if (scale && (ms(s.at) < scale.start || ms(s.at) > scale.end)) continue; // outside the run
+    const key = ms(s.at);
+    if (!byTime.has(key)) byTime.set(key, { at: s.at, contracts: [] });
+    byTime.get(key).contracts.push(s.contract);
+  }
+  const edge = (at) => {
+    const f = scale ? scale.toFrac(at) : 0.5;
+    return f < 0.12 ? "left" : f > 0.88 ? "right" : null;
+  };
+  const published = resolutionLabels(known, scale);
+  // a scheduled mark keeps its tick, but its text only where it can't overlap another label
+  const taken = published.map((p) => (scale ? scale.toFrac(p.at) : 0.5));
+  const pending = [...byTime.values()].sort((a, b) => ms(a.at) - ms(b.at)).map((x) => {
+    const f = scale ? scale.toFrac(x.at) : 0.5;
+    const label = !scale || taken.every((g) => Math.abs(g - f) > LABEL_GAP);
+    if (label) taken.push(f);
+    return { ...x, edge: edge(x.at), label };
+  });
+  return { published, scheduled: pending };
+}
+
 /** The nearest tick within ``toleranceMs`` of ``t``, else ``t`` itself. */
 export function snap(t, ticks, toleranceMs) {
   let best = null;

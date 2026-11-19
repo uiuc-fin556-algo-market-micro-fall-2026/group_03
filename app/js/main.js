@@ -15,7 +15,7 @@ import {
   playbackTimes,
   prevTick,
   snap,
-  resolutionLabels,
+  resultMarks,
   stepMsOf,
   ticksFrom,
   timeScale,
@@ -118,9 +118,11 @@ async function loadTicks() {
     const d = await get(`/scenarios/${ctx.scenarioId}/drivers`, { run: ctx.run.run_id, as_of: ctx.clock, series_from: ctx.start });
     ctx.ticks = ticksFrom(d.drivers);
     ctx.driverIds = d.drivers.map((x) => x.driver.contract_id);
+    ctx.scheduled = d.drivers.map((x) => ({ contract: x.driver.contract_id, at: x.driver.resolves_at }));
   } catch {
     ctx.ticks = [];
     ctx.driverIds = [];
+    ctx.scheduled = [];
   }
 }
 
@@ -291,6 +293,7 @@ function renderScrubber() {
     els.fill.style.width = `${f * 100}%`;
     if (document.activeElement !== els.range) els.range.value = String(Math.round(f * 1000));
     els.range.setAttribute("aria-valuetext", dayTime(asOf));
+    renderResults(asOf);
     return;
   }
   const labels = axisLabels(ctx.start, ctx.end);
@@ -303,23 +306,39 @@ function renderScrubber() {
       stopPlayback();
       const t = ctx.scale.fromFrac(Number(e.target.value) / 1000);
       const span = ctx.scale.end - ctx.scale.start;
-      setAsOf(floorToStep(snap(t, ctx.ticks, span / 150), ctx.start, ctx.stepMs));
+      // never snap to a result tick: its publish time is not known before it happens
+      const snappable = ctx.ticks.filter((k) => k.kind !== "resolution");
+      setAsOf(floorToStep(snap(t, snappable, span / 150), ctx.start, ctx.stepMs));
     },
   });
   const clockF = ctx.scale.toFrac(ctx.clock);
+  els.results = h("div", { class: "results" });
+  renderResults(asOf);
   mount(els.scrubber,
     h("div", { class: "track" }),
     clockF < 1 ? h("div", { class: "track future", style: { left: `${clockF * 100}%` }, title: "not yet run" }) : null,
     els.fill,
-    ctx.ticks.map((k) => h("div", { class: ["tick", k.kind], style: { left: `${ctx.scale.toFrac(k.at) * 100}%` }, title: k.kind === "resolution" ? `result published · ${k.contract} · ${dayTime(k.at)}` : `${k.kind.replace("_", " ")} · ${k.contract} · ${dayTime(k.at)}` })),
-    // phase 5e: a result's tick says when it was published (not the scheduled resolve time)
-    resolutionLabels(ctx.ticks, ctx.scale).map((r) => h("span", {
-      class: ["tick-label", r.edge], style: { left: `${ctx.scale.toFrac(r.at) * 100}%` },
-    }, `Result published ${dayTime(r.at)}`)),
+    ctx.ticks.filter((k) => k.kind !== "resolution").map((k) => h("div", { class: ["tick", k.kind], style: { left: `${ctx.scale.toFrac(k.at) * 100}%` }, title: `${k.kind.replace("_", " ")} · ${k.contract} · ${dayTime(k.at)}` })),
+    els.results,
     els.range,
     els.thumb,
     h("div", { class: "labels", "aria-hidden": "true" }, labels.at.map((d) =>
       h("span", { style: { left: `${ctx.scale.toFrac(d) * 100}%` } }, labelText(d, labels.unit)))));
+}
+
+/** The results on the scrubber at ``asOf`` (phase 5f, no look-ahead): a published result shows
+ * at its publish time only once that time has come; before, only its scheduled resolve time. */
+function renderResults(asOf) {
+  if (!els.results) return;
+  const { published, scheduled } = resultMarks(ctx.ticks, ctx.scheduled, asOf, ctx.scale);
+  const at = (t) => ({ left: `${ctx.scale.toFrac(t) * 100}%` });
+  mount(els.results,
+    published.map((r) => [
+      h("div", { class: ["tick", "resolution"], style: at(r.at), title: `result published · ${r.contracts.join(", ")} · ${dayTime(r.at)}` }),
+      h("span", { class: ["tick-label", r.edge], style: at(r.at) }, `Result published ${dayTime(r.at)}`)]),
+    scheduled.map((r) => [
+      h("div", { class: ["tick", "scheduled"], style: at(r.at), title: `scheduled to resolve · ${r.contracts.join(", ")} · ${dayTime(r.at)}` }),
+      r.label ? h("span", { class: ["tick-label", "scheduled", r.edge], style: at(r.at) }, `Scheduled to resolve ${dayTime(r.at)}`) : null]));
 }
 
 // ------------------------------------------------------------------ rail: counts, budget, escalations

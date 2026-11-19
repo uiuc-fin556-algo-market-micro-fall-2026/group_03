@@ -207,3 +207,33 @@ def test_present_mode_runs_the_whole_replay(browser: Any, app_url: str) -> None:
     assert not page.evaluate("document.body.classList.contains('presenting')")
     assert not errors, errors
     page.close()
+
+
+def test_nothing_about_a_result_appears_before_it_is_published(browser: Any, app_url: str) -> None:
+    """Phase 5f, no look-ahead: before 2026-11-04T06:00Z (when HOUSE_D and SENATE_D publish their
+    results; scheduled for 00:00) no screen shows a result, its value or its publish time; the
+    scrubber shows only the scheduled resolve time."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    early = "2026-11-03T12:00:00Z"
+    views = ("overview", "matrix", "picks", "compare", "graph", "evidence", "reasoning")
+    for view in (*views, "changelog", "setup"):
+        page.goto(f"{app_url}#{view}?run=api_test&as_of={early}")
+        page.wait_for_selector(f'[data-view="{view}"]', timeout=30_000)
+        page.wait_for_load_state("networkidle")
+        text = page.inner_text("body")
+        for leak in ("Result published", "Resolved:", "resolved no", "resolved yes", "Nov 4 06:00"):
+            assert leak not in text, f"{view}: {leak!r} shown before the result is published"
+        titles = page.eval_on_selector_all("[title]", "els => els.map(e => e.title).join(' | ')")
+        assert "published" not in titles, view
+        assert page.locator(".scrubber .tick.resolution").count() == 0, view
+        assert page.locator(".scrubber .tick.scheduled").count() >= 1, view
+        assert "Scheduled to resolve Nov 4 00:00" in text, view
+    # once published, the result shows at its publish time
+    page.goto(f"{app_url}#overview?run=api_test&as_of=2026-11-04T06:00:00Z")
+    page.wait_for_selector('[data-view="overview"]', timeout=30_000)
+    page.wait_for_load_state("networkidle")
+    assert "Result published Nov 4 06:00" in page.inner_text("body")
+    assert not errors, errors
+    page.close()

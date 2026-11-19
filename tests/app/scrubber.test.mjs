@@ -101,3 +101,29 @@ test("one 'result published' label per publish time, kept inside the track at th
     ["2026-11-04T20:00:00Z", ["GOV_XX"], "right"],
   ]);
 });
+
+test("no look-ahead: before a result is published, only its scheduled time shows", () => {
+  const sc = s.timeScale("2026-11-03T06:00:00Z", "2026-11-04T21:00:00Z");
+  const ticks = [
+    { at: "2026-11-04T06:00:00Z", kind: "resolution", contract: "HOUSE_D" },
+    { at: "2026-11-04T06:00:00Z", kind: "resolution", contract: "SENATE_D" },
+  ];
+  const scheduled = [
+    { contract: "GOV_XX", at: "2026-11-05T00:00:00Z" },
+    { contract: "HOUSE_D", at: "2026-11-04T00:00:00Z" },
+    { contract: "SENATE_D", at: "2026-11-04T00:00:00Z" },
+  ];
+  const before = s.resultMarks(ticks, scheduled, "2026-11-03T12:00:00Z", sc);
+  assert.deepEqual(before.published, []);
+  assert.deepEqual(before.scheduled.map((x) => [x.at, x.contracts]), [
+    ["2026-11-04T00:00:00Z", ["HOUSE_D", "SENATE_D"]], // GOV_XX's is after the run's window
+  ]);
+  assert.equal(s.resultMarks(ticks, scheduled, "2026-11-03T12:00:00Z").scheduled.length, 2); // no scale: all
+  const after = s.resultMarks(ticks, scheduled, "2026-11-04T06:00:00Z", sc);
+  assert.deepEqual(after.published.map((x) => [x.at, x.contracts]), [["2026-11-04T06:00:00Z", ["HOUSE_D", "SENATE_D"]]]);
+  assert.deepEqual(after.scheduled, []);
+  // labels never overlap: a scheduled time close to a published label keeps only its tick
+  const close = s.resultMarks(ticks, [{ contract: "GOV_XX", at: "2026-11-04T03:00:00Z" }], "2026-11-04T09:00:00Z", sc);
+  assert.equal(close.scheduled[0].label, false);
+  assert.equal(before.scheduled[0].label, true);
+});
