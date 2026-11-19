@@ -266,9 +266,28 @@ def test_timeout(run: Callable[..., FakeRun], client: ClaudeCLIClient) -> None:
         client.complete("s", USER)
 
 
-def test_cli_missing(run: Callable[..., FakeRun], client: ClaudeCLIClient) -> None:
-    run(FileNotFoundError("claude"))
-    with pytest.raises(LLMBackendError, match="not found"):
+def test_cli_missing(run: Callable[..., FakeRun]) -> None:
+    waits: list[float] = []
+    client = ClaudeCLIClient(timeout_s=30, binary_retries=2, binary_wait_s=5, sleep=waits.append)
+    fake = run(*[FileNotFoundError("claude")] * 3)
+    with pytest.raises(LLMBackendError, match="not found .* after 2 retries"):
+        client.complete("s", USER)
+    assert len(fake.calls) == 3 and waits == [5, 5]
+
+
+def test_a_cli_updating_itself_is_waited_for(run: Callable[..., FakeRun]) -> None:
+    """Phase 5f: missing, then half-written (Exec format error), then back: one good call."""
+    waits: list[float] = []
+    client = ClaudeCLIClient(timeout_s=30, binary_retries=6, binary_wait_s=10, sleep=waits.append)
+    fake = run(FileNotFoundError("claude"), OSError(8, "Exec format error"), cli_json("hi"))
+    assert client.complete("s", USER).text == "hi"
+    assert len(fake.calls) == 3 and waits == [10, 10]
+
+
+def test_an_unstartable_cli_is_a_backend_error_not_a_crash(run: Callable[..., FakeRun]) -> None:
+    client = ClaudeCLIClient(timeout_s=30, binary_retries=0, sleep=lambda s: None)
+    run(OSError(8, "Exec format error"))
+    with pytest.raises(LLMBackendError, match="can't start"):
         client.complete("s", USER)
 
 

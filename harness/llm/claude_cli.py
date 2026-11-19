@@ -28,7 +28,8 @@ import re
 import subprocess
 import tempfile
 import threading
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -54,6 +55,10 @@ from harness.llm.client import (
 
 CLAUDE_BIN = "claude"
 DEFAULT_TIMEOUT_S = 300.0
+# phase 5f: while the CLI updates itself it can be missing or half-written for a while; a call
+# waits up to BINARY_RETRIES x BINARY_WAIT_S for it before failing
+BINARY_WAIT_S = 10.0
+BINARY_RETRIES = 12
 DEFAULT_MAX_CONCURRENCY = 2
 MAX_CONCURRENCY_ENV = "HARNESS_LLM_MAX_CONCURRENCY"
 # Credentials that would make the CLI bill an API account instead of the subscription.
@@ -232,6 +237,9 @@ class ClaudeCLIClient:
         timeout_s: float = DEFAULT_TIMEOUT_S,
         max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
         claude_bin: str = CLAUDE_BIN,
+        binary_wait_s: float = BINARY_WAIT_S,
+        binary_retries: int = BINARY_RETRIES,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
@@ -239,6 +247,9 @@ class ClaudeCLIClient:
         self.timeout_s = timeout_s
         self.max_concurrency = max_concurrency
         self.claude_bin = claude_bin
+        self.binary_wait_s = binary_wait_s
+        self.binary_retries = binary_retries
+        self._sleep = sleep
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> ClaudeCLIClient:
@@ -320,21 +331,37 @@ class ClaudeCLIClient:
             _semaphore(self.max_concurrency),
             tempfile.TemporaryDirectory(prefix="harness-llm-") as empty_dir,
         ):
-            try:
-                proc = subprocess.run(
-                    self._command(request.system),
-                    input=_render(request),
-                    capture_output=True,
-                    text=True,
-                    cwd=empty_dir,
-                    env=env,
-                    timeout=self.timeout_s,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise LLMTimeoutError(f"claude CLI timed out after {self.timeout_s:g}s") from exc
-            except FileNotFoundError as exc:
-                raise LLMBackendError(f"claude CLI not found ({self.claude_bin!r})") from exc
+            attempt = 0
+            while True:
+                try:
+                    proc = subprocess.run(
+                        self._command(request.system),
+                        input=_render(request),
+                        capture_output=True,
+                        text=True,
+                        cwd=empty_dir,
+                        env=env,
+                        timeout=self.timeout_s,
+                        check=False,
+                    )
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    raise LLMTimeoutError(
+                        f"claude CLI timed out after {self.timeout_s:g}s"
+                    ) from exc
+                except OSError as exc:
+                    # Phase 5f: the CLI can be missing or half-written for a moment while it
+                    # updates itself (seen in a real run: "not found", then "Exec format error").
+                    # No call reached the model: wait and try again, then fail as a backend
+                    # error (never an uncaught OSError that ends the run).
+                    if attempt >= self.binary_retries:
+                        what = "not found" if isinstance(exc, FileNotFoundError) else "can't start"
+                        raise LLMBackendError(
+                            f"claude CLI {what} ({self.claude_bin!r}) after "
+                            f"{attempt} retries: {type(exc).__name__}"
+                        ) from exc
+                    attempt += 1
+                    self._sleep(self.binary_wait_s)
         return self._check(proc)
 
     @staticmethod

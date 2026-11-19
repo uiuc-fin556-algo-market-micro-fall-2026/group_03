@@ -2162,3 +2162,20 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Old entries** are never rewritten (append-only) and are shown as they are, with their single trigger.
 - **Reason:** the 5e review found the SYN_ENRG change credited to HOUSE_D's result when SENATE_D's result,
   published in the same hour, caused it.
+
+### 2026-11-19 — The claude CLI updating itself mid-run (5f)
+- **Phase:** 5f
+- **Finding:** the first full-system stage 1 run (`runs/replay_20261119T201208Z_862fff`, not finished) failed after
+  66 LLM calls (40 ok, about 415,000 tokens). The `claude` CLI replaced itself while the run was going: its symlink
+  was rewritten at 20:21, nine minutes in.
+  - One planner call hung until the 300 s timeout, so the planner never submitted its actors: 0 actor profiles, no
+    stance researchers, no claims, and 44 of 48 estimates "no detectable effect".
+  - 25 calls then failed at once with "claude CLI not found".
+  - The next start of the half-written binary raised an uncaught `OSError: [Errno 8] Exec format error`, which ended
+    the replay before its first daily checkpoint, so it can't be resumed.
+  - Not rerun: a rerun is a new spend, to be approved first.
+- **Decision** (`harness/llm/claude_cli.py`): an `OSError` when starting the CLI (missing, or can't be executed) is
+  waited out, up to 12 × 10 s per call, because no call reached the model. After that it is an `LLMBackendError`,
+  never an uncaught exception that ends the run.
+- **Recommendation for real runs:** turn off Claude Code's auto-update in the container while a run is going (the
+  user's own setting; the harness doesn't change it).
