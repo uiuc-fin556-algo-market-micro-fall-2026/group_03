@@ -2179,3 +2179,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   never an uncaught exception that ends the run.
 - **Recommendation for real runs:** turn off Claude Code's auto-update in the container while a run is going (the
   user's own setting; the harness doesn't change it).
+
+### 2026-11-23 — The budget fallback says which budget, and skips what would stop at once (5g)
+- **Phase:** 5g
+- **Finding:** in the stage 2a run (`runs/replay_20261123T171244Z_1b9f14`), `evt_new_source_doc_0148` made 16 calls
+  and about 159,000 tokens, past the 150,000-token per-event cap. The log said only "the LLM budget is used up".
+  The rule fallback then reran two stance researchers, which both stopped at once as `budget_exhausted`.
+- **Decision** (`harness/runtime/orchestrator.py`):
+  - The fallback reason names the scope and the cap that ran out, from the meter: "the LLM budget for this event /
+    the day / the run is used up (`<cap>`: N calls | tokens)". It goes to the log and to the directive's
+    `fallback_reason`.
+  - With a budget used up, the rule fallback drops its spawns and reruns of LLM roles. One `noop` takes their place,
+    with a reason that names what was skipped and why, and one log line. The market attributor is kept: its code
+    step runs without the LLM.

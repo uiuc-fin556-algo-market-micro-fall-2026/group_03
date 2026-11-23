@@ -32,7 +32,7 @@ from pydantic import TypeAdapter, ValidationError
 from harness.agents import prompts
 from harness.agents.runner import _attempts, _backend
 from harness.core.budget import BudgetMeter, BudgetUsage
-from harness.core.models import ImpactEstimate
+from harness.core.models import Budget, ImpactEstimate
 from harness.llm.client import LLMClient, LLMError, LLMResponse, Message, ToolSpec
 from harness.runtime.directives import (
     Directive,
@@ -62,6 +62,27 @@ LLM_ATTEMPTS = 2  # bad outputs in a row before the fallback
 ORCHESTRATOR_MAX_TOKENS = 4_000
 SUBMIT_TOOL = "submit_directives"
 _ONE: TypeAdapter[Directive] = TypeAdapter(Directive)
+
+# Phase 5g: which budget a fallback ran into, in words (the cap names of the budget meters).
+BUDGET_SCOPES: dict[str, tuple[str, str]] = {
+    "max_llm_calls_per_event": ("this event", "calls"),
+    "per_event": ("this event", "tokens"),
+    "max_llm_calls_per_day": ("the day", "calls"),
+    "per_day": ("the day", "tokens"),
+    "max_llm_calls_per_run": ("the run", "calls"),
+    "max_tokens_per_run": ("the run", "tokens"),
+}
+# A rerun / spawn of these roles always does some work in code, even with no LLM budget left.
+CODE_STEP_ROLES: frozenset[str] = frozenset({"market_attributor"})
+
+
+def budget_used_up(reason: str | None, budget: Budget) -> str:
+    """'the LLM budget for this event is used up (per_event: 150,000 tokens)' (phase 5g)."""
+    if reason not in BUDGET_SCOPES:
+        return "the LLM budget is used up"
+    scope, unit = BUDGET_SCOPES[reason]
+    cap = getattr(budget, reason)
+    return f"the LLM budget for {scope} is used up ({reason}: {cap:,} {unit})"
 
 
 @dataclass(frozen=True)
@@ -294,7 +315,9 @@ class LLMOrchestrator:
         if state.routed.event.kind in PROBABILITY_ONLY:
             return self._rule.decide(state)  # source "rule": no LLM call (3d)
         if state.fallen_back:
-            return replace(self._rule.decide(state), source="rule_fallback")
+            return self._skip_when_broke(
+                state, replace(self._rule.decide(state), source="rule_fallback")
+            )
         bad = state.bad_rounds
         failed: list[list[Directive | InvalidDirective]] = []
         if bad >= LLM_ATTEMPTS:
@@ -303,7 +326,8 @@ class LLMOrchestrator:
         messages = [Message(role="user", content="Decide this round now: call submit_directives.")]
         while True:
             if not self._budget.try_acquire_call():
-                return self._fallback(state, failed, "the LLM budget is used up")
+                why = budget_used_up(self._budget.usage().reason, self._budget.budget)
+                return self._fallback(state, failed, why)
             resp, error = self._call(system, messages, state)
             if error is not None:
                 bad += 1
@@ -339,7 +363,33 @@ class LLMOrchestrator:
         reason = f"the LLM orchestrator fell back to the rule orchestrator: {why}"
         log.warning("%s: %s", state.routed.event.id, reason)
         d = self._rule.decide(state)
-        return Decision(d.items, "rule_fallback", failed_attempts=failed, fallback_reason=reason)
+        return self._skip_when_broke(
+            state,
+            Decision(d.items, "rule_fallback", failed_attempts=failed, fallback_reason=reason),
+        )
+
+    def _skip_when_broke(self, state: OrchestrationState, d: Decision) -> Decision:
+        """Phase 5g: with a budget used up, the rules' spawns and reruns of LLM roles would stop
+        at once as ``budget_exhausted``. Drop them for one ``noop`` that says what was skipped
+        (one log line); directives of roles with a code step, and the rest, are kept."""
+        reason = self._budget.usage().reason
+        if reason is None:
+            return d
+        kept: list[Directive | InvalidDirective] = []
+        skipped: list[str] = []
+        for item in d.items:
+            role = _role_of(item, state.registry)
+            if role is not None and role not in CODE_STEP_ROLES:
+                skipped.append(f"{'spawn' if isinstance(item, Spawn) else 'rerun'} {role}")
+            else:
+                kept.append(item)
+        if not skipped:
+            return d
+        why = budget_used_up(reason, self._budget.budget)
+        note = f"skipped {len(skipped)} directive(s) ({', '.join(skipped)}): {why}"
+        log.warning("%s: %s", state.routed.event.id, note)
+        kept = [i for i in kept if not isinstance(i, Noop)]
+        return replace(d, items=[*kept, Noop(reason=note)])
 
     # ------------------------------------------------------------------ one call
 
@@ -432,6 +482,18 @@ class LLMOrchestrator:
             f"<orchestration_state>\n{_escape(payload)}\n</orchestration_state>"
         )
         return prompts.render("orchestrator", scenario=scenario, context=context)
+
+
+def _role_of(item: Directive | InvalidDirective, registry: RoleRegistry) -> str | None:
+    """The LLM role a spawn / rerun would run, else None (no role run)."""
+    if isinstance(item, Spawn):
+        return item.role
+    if isinstance(item, Rerun):
+        if item.instance_id is not None:
+            inst = registry.get(item.instance_id)
+            return inst.role if inst is not None else None
+        return "impact_analyst"  # a rerun of an estimate reruns its analyst
+    return None
 
 
 def _render(resp: LLMResponse) -> str:

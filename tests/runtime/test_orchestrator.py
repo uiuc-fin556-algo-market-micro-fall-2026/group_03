@@ -20,6 +20,7 @@ from runtime_samples import T0, FakeLauncher, beat, doc, edit, move, resolution,
 from harness.core.budget import BudgetMeter
 from harness.core.models import Budget, Event, ImpactEstimate
 from harness.llm.client import FakeLLM, LLMBackendError, LLMRequest, LLMResponse, ToolCall, Usage
+from harness.runtime.budget import LayeredBudgetMeter
 from harness.runtime.directives import (
     DirectiveExecutor,
     DirectiveOutcome,
@@ -33,6 +34,7 @@ from harness.runtime.orchestrator import (
     OrchestrationState,
     Orchestrator,
     RuleOrchestrator,
+    budget_used_up,
 )
 from harness.runtime.router import RoutedEvent
 from harness.store import RunStore
@@ -445,6 +447,85 @@ def test_no_llm_budget_means_no_llm_call(store: RunStore) -> None:
     assert llm.calls == []
     [rec] = store.logs.directives(event_id=event.id)
     assert rec.source == "rule_fallback" and "budget" in rec.result["fallback_reason"]
+
+
+def _broke_orch(store: RunStore, ex: DirectiveExecutor, scope: str) -> LLMOrchestrator:
+    """An LLM orchestrator whose layered meter has used up the event, day or run budget."""
+    budget = Budget(
+        max_llm_calls_per_event=2,
+        max_llm_calls_per_day=4 if scope != "run" else 50,
+        max_llm_calls_per_run=6 if scope == "run" else 100,
+    )
+    meter = LayeredBudgetMeter(budget)
+    meter.start_day(T0.date())
+    calls = {"event": 2, "day": 4, "run": 6}[scope]
+    for i in range(calls):
+        if scope == "event" or i % 2 == 0:
+            meter.start_event(f"evt_old_{i}")  # a fresh event scope (only the last one counts)
+        assert meter.try_acquire_call()
+        meter.record_usage(1, 1)
+    if scope != "event":
+        meter.end_event()
+    orch = make_llm_orch(store, FakeLLM([]), ex)
+    orch._budget = meter
+    return orch
+
+
+@pytest.mark.parametrize(
+    ("scope", "words"),
+    [
+        ("event", "for this event is used up (max_llm_calls_per_event: 2 calls)"),
+        ("day", "for the day is used up (max_llm_calls_per_day: 4 calls)"),
+        ("run", "for the run is used up (max_llm_calls_per_run: 6 calls)"),
+    ],
+)
+def test_a_budget_fallback_says_which_budget(
+    store: RunStore, caplog: pytest.LogCaptureFixture, scope: str, words: str
+) -> None:
+    """Phase 5g: the fallback names the event, day or run budget, in the log and the record."""
+    ex = executor(store)
+    orch = _broke_orch(store, ex, scope)
+    event = beat(24)
+    with caplog.at_level(logging.WARNING):
+        handle(OrchestratedHandler(orch, ex), routed(event))
+    [rec] = store.logs.directives(event_id=event.id)
+    assert rec.source == "rule_fallback" and words in rec.result["fallback_reason"]
+    assert words in caplog.text
+
+
+def test_tokens_name_the_token_cap() -> None:
+    b = Budget(per_event=150_000)
+    assert budget_used_up("per_event", b) == (
+        "the LLM budget for this event is used up (per_event: 150,000 tokens)"
+    )
+    assert budget_used_up(None, b) == "the LLM budget is used up"
+
+
+def test_a_broke_fallback_spawns_no_role_that_would_stop_at_once(
+    store: RunStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Phase 5g: the rules would spawn a researcher for the new document; with the event budget
+    used up it would stop as budget_exhausted, so one noop says what was skipped instead."""
+    launcher = FakeLauncher()
+    ex = executor(store, launcher)
+    orch = _broke_orch(store, ex, "event")
+    with caplog.at_level(logging.WARNING):
+        handle(OrchestratedHandler(orch, ex), routed(NEW_DOC, ALICE))
+    assert launcher.calls == []
+    [rec] = store.logs.directives(event_id=NEW_DOC.id)
+    assert (rec.kind, rec.source) == ("noop", "rule_fallback")
+    reason = rec.directive["reason"]
+    assert reason.startswith("skipped 1 directive(s) (spawn stance_researcher)")
+    assert "max_llm_calls_per_event" in reason
+    assert caplog.text.count("skipped 1 directive(s)") == 1
+
+
+def test_a_fallback_with_budget_left_still_runs_the_rules(store: RunStore) -> None:
+    llm = FakeLLM([submit([]), submit([], 2)])
+    launcher = FakeLauncher()
+    ex = executor(store, launcher)
+    handle(OrchestratedHandler(make_llm_orch(store, llm, ex), ex), routed(NEW_DOC, ALICE))
+    assert [c[0].role for c in launcher.calls] == ["stance_researcher"]
 
 
 def test_rejected_directives_are_reported_and_two_empty_rounds_fall_back(store: RunStore) -> None:
