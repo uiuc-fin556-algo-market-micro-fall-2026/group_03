@@ -16,8 +16,10 @@ and to the budget meter; every tool call is logged by the registry.
   the notice on a ``NOTICE:`` line (prompt-injection guard, docs/decisions.md).
 
 A reply the client could not use (``LLMResponseFormatError``, e.g. a call to a tool that was not
-offered) is reported back as a ``<runtime_error>`` and the role continues; any other LLM error
-stops the role with status ``llm_error``.
+offered) is reported back as a ``<runtime_error>`` and the role continues. Any other LLM error
+(a timeout, a backend error) is retried once, as a fresh step with the history so far
+(:data:`ROLE_LLM_RETRIES`, phase 5g): the retry takes its own budget slot and counts toward the
+step cap. A second error in a row stops the role with status ``llm_error``.
 """
 
 from __future__ import annotations
@@ -54,6 +56,8 @@ SAVE_NOTE = (
 )
 SAVE_WHEN_STEPS_LEFT = 2
 SAVE_WHEN_TOKENS_LEFT = 0.15  # share of the role's token cap
+# ASSUMPTION (5g, approved): LLM errors in a row a run absorbs before it stops as llm_error.
+ROLE_LLM_RETRIES = 1
 DEFAULT_KEEP_RECENT_RESULTS = 3  # ASSUMPTION (2e): see docs/decisions.md "Session 2e"
 
 # Which field of a write tool's result names the object it wrote.
@@ -283,6 +287,7 @@ def run_role(
             history.append(_Turn("user", text))
 
     warned = False
+    errors_in_a_row = 0
     while steps < max_steps:
         spent = tokens_in + tokens_out
         if max_role_tokens is not None and spent >= max_role_tokens:
@@ -312,7 +317,11 @@ def run_role(
             ctx.budget.record_usage(None, None)
             error = f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]
             log_llm(None, started, error)
-            return finish("llm_error", error)
+            errors_in_a_row += 1
+            if errors_in_a_row > ROLE_LLM_RETRIES:
+                return finish("llm_error", error)
+            continue  # the same step again, from the same history
+        errors_in_a_row = 0
         ctx.budget.record_usage(resp.usage.input_tokens, resp.usage.output_tokens)
         tokens_in += resp.usage.input_tokens or 0
         tokens_out += resp.usage.output_tokens or 0

@@ -10,7 +10,7 @@ import pytest
 from agents_samples import done, reply
 from tools_samples import AS_OF, LATER, make_context
 
-from harness.agents.runner import NUDGE, render_tool_results, run_role
+from harness.agents.runner import NUDGE, ROLE_LLM_RETRIES, render_tool_results, run_role
 from harness.core.budget import BudgetMeter
 from harness.core.models import Budget
 from harness.llm.client import FakeLLM, LLMRequest, LLMTimeoutError
@@ -98,16 +98,79 @@ def test_token_budget_also_stops(run_store: RunStore) -> None:
     assert (res.status, res.steps) == ("budget_exhausted", 2)
 
 
-def test_llm_error_stops_with_status_and_is_logged(run_store: RunStore) -> None:
+def test_two_llm_errors_in_a_row_stop_with_status_and_are_logged(run_store: RunStore) -> None:
     def fail(req: LLMRequest) -> Any:
         raise LLMTimeoutError("took too long")
 
     ctx = ctx_for(run_store)
     res = run(FakeLLM(fail), ctx)
     assert res.status == "llm_error" and res.error is not None and "took too long" in res.error
-    [rec] = run_store.logs.llm_calls()
-    assert not rec.ok and rec.error is not None and "LLMTimeoutError" in rec.error
-    assert ctx.budget.usage().tokens_unreported == 1
+    assert res.steps == 1 + ROLE_LLM_RETRIES == 2
+    recs = run_store.logs.llm_calls()
+    assert len(recs) == 2
+    assert all(not r.ok and r.error and "LLMTimeoutError" in r.error for r in recs)
+    assert ctx.budget.usage().tokens_unreported == 2
+
+
+def test_one_llm_error_is_retried_from_the_same_history(run_store: RunStore) -> None:
+    """Phase 5g: a timeout mid-run is retried once; the run goes on and finishes."""
+    script: list[Any] = [
+        reply(("web_search", {"query": "x"})),
+        LLMTimeoutError("took too long"),
+        done("all done"),
+    ]
+
+    def step(req: LLMRequest) -> Any:
+        item = script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    llm = FakeLLM(step)
+    ctx = ctx_for(run_store)
+    res = run(llm, ctx)
+    assert (res.status, res.steps, res.summary) == ("done", 3, "all done")
+    assert llm.calls[1].messages == llm.calls[2].messages  # the retry resends the same turn
+    assert [r.ok for r in run_store.logs.llm_calls()] == [True, False, True]
+    assert ctx.budget.usage().llm_calls == 3
+
+
+def test_errors_apart_are_each_retried(run_store: RunStore) -> None:
+    script: list[Any] = [
+        LLMTimeoutError("t1"),
+        reply(("web_search", {"query": "x"})),
+        LLMTimeoutError("t2"),
+        done(),
+    ]
+
+    def step(req: LLMRequest) -> Any:
+        item = script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    assert run(FakeLLM(step), ctx_for(run_store)).status == "done"
+
+
+def test_a_retry_needs_budget(run_store: RunStore) -> None:
+    """The retry takes its own budget slot: with none left the run stops as budget_exhausted."""
+
+    def fail(req: LLMRequest) -> Any:
+        raise LLMTimeoutError("took too long")
+
+    ctx = ctx_for(run_store, max_llm_calls_per_run=1)
+    llm = FakeLLM(fail)
+    res = run(llm, ctx)
+    assert (res.status, res.steps, len(llm.calls)) == ("budget_exhausted", 1, 1)
+
+
+def test_a_retry_counts_toward_the_step_cap(run_store: RunStore) -> None:
+    def fail(req: LLMRequest) -> Any:
+        raise LLMTimeoutError("took too long")
+
+    llm = FakeLLM(fail)
+    res = run(llm, ctx_for(run_store), max_steps=1)
+    assert (res.status, res.steps, len(llm.calls)) == ("step_cap", 1, 1)
 
 
 def test_text_only_reply_is_nudged(run_store: RunStore) -> None:

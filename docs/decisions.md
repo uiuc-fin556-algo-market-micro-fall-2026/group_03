@@ -2201,3 +2201,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   `setup.as_of`. The role launcher already replaced that time with the event's.
 - **Decision** (`harness/verify/panel.py`): both judges (the reasoning review and the independent double estimate)
   get the setup with `as_of` set to the review's time. Reviews and escalations already stored are not rewritten.
+
+### 2026-11-23 — A role retries a failed LLM call once (5g)
+- **Phase:** 5g
+- **Finding:** in the stage 1 / 2a runs, `impact_analyst#6` made one call in the opening pass that timed out after
+  300 s. The run ended as `llm_error` and its 4 cells (SENATE_D yes on WEAK, NUL1-3) stayed pending for the whole
+  run.
+- **Decision** (`harness/agents/runner.py`, approved): an `LLMError` that is not a format error (a timeout, a
+  backend error) is retried once (`ROLE_LLM_RETRIES = 1`, ASSUMPTION), from the same history.
+  - The retry is a new step: it takes its own budget slot (no budget left: `budget_exhausted`) and counts toward
+    the step cap.
+  - The failed call stays in the `llm_calls` log.
+  - A second error in a row ends the run as `llm_error`. Its cells are then picked up at a heartbeat (see "Pending
+    cells at the heartbeat").
