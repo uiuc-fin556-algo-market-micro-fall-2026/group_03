@@ -223,6 +223,43 @@ Known limits:
     already shown);
   - on phones, Present's controls wrap across two rows.
 
+
+## 5g. Fixes from the stage 1 and stage 2a runs
+
+**5g status (2026-11-23): built and tested on fixtures; not yet checked on a real run** (no LLM run was started in
+5g). The fixes come from `runs/replay_20261123T162457Z_814a42` and `runs/replay_20261123T171244Z_1b9f14`. Built:
+- **Pending cells are researched again:**
+  - A role retries a failed LLM call once inside the run (`ROLE_LLM_RETRIES = 1`). The retry takes its own budget
+    slot and counts toward the step cap.
+  - The heartbeat tags cells whose every estimate is pending, and both orchestrators research them first.
+  - Each cell gets at most 2 heartbeat attempts (`MAX_PENDING_RETRIES`). It then stays pending with "retries
+    exhausted".
+  - The heartbeat's tie-break compares the numbers in ids as numbers (`-6` before `-10`).
+- **The reviewer's time:** both judges are told the review's time, not the run's start.
+- **Escalations need a person:** accept or reject with a reason (a 5th operator action, recorded as a user edit).
+  - Accept is refused when a code gate failed in the escalated review.
+  - Rejected is final.
+  - The queue shows each item's status, the reviewers' reasons gate by gate, and the verdict.
+  - Runs not started through the API show the queue read-only. "Review mode" for them is a proposal in
+    `docs/decisions.md`, not built.
+- **The opening pass is counted:** it is a card in AI reasoning and counts on the rail. The rail adds the run's LLM
+  calls next to "LLM budget today".
+- **Budget fallbacks:**
+  - The message names the event, day or run budget and its cap.
+  - With a budget used up, the rule fallback skips roles that would stop at once, with one `noop` and one log line.
+
+Decisions (docs/decisions.md, 2026-11-23): "The budget fallback says which budget…", "The reasoning reviewer is
+told the review's time", "A role retries a failed LLM call once", "The heartbeat's order", "Pending cells at the
+heartbeat", "The opening pass on the rail and in AI reasoning", "Resolving escalations", "Proposal, not built: a
+review-mode worker".
+
+Known limits:
+- the old runs keep their records: their escalations for "look-ahead" were made with the wrong time and stay in the
+  queue (read-only there);
+- the API tests stage their escalations in a paused run's store (the API run has no user-edit file, so its scripted
+  replay escalates nothing). The real panel path is tested in the replay (`tests/api/test_resolve_replay.py`);
+- a cell whose analyst keeps failing still costs up to two heartbeat runs before it is left pending.
+
 ---
 
 ## Tests
