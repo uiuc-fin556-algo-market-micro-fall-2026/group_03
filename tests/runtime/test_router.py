@@ -43,7 +43,7 @@ from harness.core.models import (
     TriggerRules,
 )
 from harness.runtime.detector import MarketMoveDetector
-from harness.runtime.router import Router
+from harness.runtime.router import Router, natural_key
 from harness.runtime.sources import DriverRef, iso
 from harness.store import RunStore
 
@@ -312,6 +312,52 @@ def test_heartbeat_sees_only_estimates_visible_at_its_time(store: RunStore) -> N
     assert router(store).route(beat(3)).tags == ("impact_analyst:est_1",)  # v1 at T0 is oldest
     out = router(store).route(beat(6))
     assert out.tags == ("impact_analyst:est_2",)  # est_1 v2 (5h) is now newer than est_2 (1h)
+
+
+def test_heartbeats_visit_tied_estimates_in_numeric_order(tmp_path: Path) -> None:
+    """Phase 5g: 13 analysts' estimates written at one time (the opening pass). Each heartbeat
+    refreshes the one it picks (a new version at its time); they come up #1, #2, ..., #13, never
+    #1, #10, #11, #12, #13, #2 as text order would have it."""
+    with RunStore.open(tmp_path / "s.sqlite", scenario_id=SCN) as s:
+        world(s)
+        e = s.objects.get("est_1")  # the world's est_2 / est_3 are newer than T0 already
+        assert isinstance(e, ImpactEstimate)
+        s.objects.put(e.next_version(created_at=T0 + timedelta(minutes=30)))
+        for n in range(13, 0, -1):
+            s.objects.put(
+                ImpactEstimate(
+                    id=f"est_impact_analyst-{n}_out_C_yes_tgt_a",
+                    created_at=T0,
+                    created_by=f"impact_analyst#{n}",
+                    outcome_id="out_C_yes",
+                    target_id="tgt_a",
+                    status="no_detectable_effect",
+                    horizon=timedelta(days=1),
+                    method="test",
+                )
+            )
+        seen = []
+        for day in range(1, 14):
+            out = router(s).route(beat(day))
+            [tag] = out.tags
+            est_id = tag.split(":", 1)[1]
+            seen.append(int(est_id.split("-")[1].split("_")[0]))
+            est = s.objects.get(est_id)
+            assert isinstance(est, ImpactEstimate)
+            s.objects.put(est.next_version(created_at=hour(day) + timedelta(minutes=1)))
+        assert seen == list(range(1, 14))
+
+
+def test_natural_key_orders_numbers_as_numbers() -> None:
+    ids = ["est_a-10_x", "est_a-6_x", "est_a-1_x", "est_a-12_x", "est_a-2_y", "est_a-2_x"]
+    assert sorted(ids, key=natural_key) == [
+        "est_a-1_x",
+        "est_a-2_x",
+        "est_a-2_y",
+        "est_a-6_x",
+        "est_a-10_x",
+        "est_a-12_x",
+    ]
 
 
 def test_user_edit_tags_the_planner(store: RunStore) -> None:

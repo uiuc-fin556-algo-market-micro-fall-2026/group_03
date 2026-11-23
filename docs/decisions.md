@@ -2214,3 +2214,13 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - The failed call stays in the `llm_calls` log.
   - A second error in a row ends the run as `llm_error`. Its cells are then picked up at a heartbeat (see "Pending
     cells at the heartbeat").
+
+### 2026-11-23 — The heartbeat's order (5g)
+- **Phase:** 5g
+- **Finding:** the heartbeat refreshed the current estimate with the smallest `(created_at, id)`. Every estimate of
+  the opening pass has the same `created_at`, so the id decided, compared as text: `impact_analyst-1`, `-10`,
+  `-11`, `-12`, `-2` … In the stage 2a run, 14 heartbeats never reached `-6`.
+- **Decision** (`harness/runtime/router.py`, `refresh_order`, approved): least recently refreshed first (the
+  current version's `created_at`). Ties go in natural order of the id, so runs of digits compare as numbers and
+  `-6` comes before `-10`. The id carries the instance number, so this is the instance order, then outcome and
+  target. Pending cells come before all of these (see "Pending cells at the heartbeat").

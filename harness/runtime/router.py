@@ -17,7 +17,8 @@ Tags are sorted strings ``<role or component>[:<scope id>]``:
   current estimate on an outcome involving D; every target when there is none.
 - ``new_source`` -> ``stance_researcher:<actor profile>`` for each mentioned actor that has a
   profile. Others are listed in ``ignored_actors`` (known gap: docs/decisions.md "Router and bus").
-- ``heartbeat`` -> ``impact_analyst:<estimate>`` for the oldest current estimate.
+- ``heartbeat`` -> ``impact_analyst:<estimate>`` for the oldest current estimate: the least
+  recently refreshed, ties in numeric order of the id (:func:`refresh_order`).
 - ``user_edit`` -> ``planner``.
 
 Context is read at the event's step time ``created_at`` (never later than the clock), from the
@@ -29,6 +30,7 @@ See docs/decisions.md "Router and bus".
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -97,6 +99,22 @@ def _parse(value: str) -> datetime:
 
 def _sign(x: float) -> int:
     return (x > 0) - (x < 0)
+
+
+_DIGITS = re.compile(r"(\d+)")
+
+
+def natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
+    """``"a-10_x"`` after ``"a-6_x"``: runs of digits compare as numbers, the rest as text."""
+    return tuple((1, int(p)) if p.isdigit() else (0, p) for p in _DIGITS.split(text) if p)
+
+
+def refresh_order(est: ImpactEstimate) -> tuple[datetime, tuple[tuple[int, int | str], ...]]:
+    """The heartbeat's order (phase 5g): least recently refreshed first (the current version's
+    ``created_at``); ties in numeric order of the id, so ``impact_analyst-6`` comes before
+    ``impact_analyst-10`` (ids compared as text put ``-10`` .. ``-12`` before ``-2``; in the
+    stage 2a run 14 heartbeats never reached ``-6``)."""
+    return est.created_at, natural_key(est.id)
 
 
 class Router:
@@ -207,7 +225,7 @@ class Router:
             related = _targets_citing(view, estimates, set(actors) | set(mentioned))
             tags = [f"stance_researcher:{a}" for a in actors]
         elif event.kind == "heartbeat":
-            oldest = min(estimates, key=lambda e: (e.created_at, e.id), default=None)
+            oldest = min(estimates, key=refresh_order, default=None)
             related, tags = [], []
             extra["oldest_estimate"] = None
             if oldest is not None:
