@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from harness.core.models import (
     ActorProfile,
@@ -438,6 +438,25 @@ class ActivityOut(Out):
     steps: list[StepActivity]  # oldest first, within the requested window
 
 
+class EscalationGate(Out):
+    """A gate of the escalated review that did not pass, with its reasons in full."""
+
+    gate: str
+    kind: str
+    status: str
+    reasons: list[str]
+
+
+class EscalationVerdict(Out):
+    """A person's verdict on an escalation (phase 5g)."""
+
+    decision: Literal["accept", "reject"]
+    reason: str
+    by: str
+    at: datetime
+    event_id: str | None = None
+
+
 class EscalationOut(Out):
     id: str
     run_id: str
@@ -445,8 +464,17 @@ class EscalationOut(Out):
     event_id: str
     reason: str
     links: list[str]
-    status: str
+    status: str  # open / accepted / rejected / superseded (phase 5g), at as_of
     created_at: datetime
+    # phase 5g: what it is about, why it was escalated, and whether accept is possible
+    subject_id: str | None = None
+    subject_version: int | None = None
+    target_id: str | None = None
+    outcome_id: str | None = None
+    proposed_by: str | None = None
+    gates: list[EscalationGate] = Field(default_factory=list)
+    accept_refused: list[str] = Field(default_factory=list)  # code gates that failed
+    verdict: EscalationVerdict | None = None
 
 
 class EscalationList(Out):

@@ -181,6 +181,12 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .op-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; font-size: 13px; }
 .op-list li .pill { justify-content: center; }
 .op-list li > .small { grid-column: 2; }
+/* phase 5g: the escalation queue */
+.esc-item { border-top: 1px solid var(--line); padding: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.esc-item:first-of-type { border-top: 0; }
+.esc-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.esc-head .small { overflow-wrap: anywhere; }
+.esc-form { border: 0; padding: 0; }
 .flag-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
 .flag-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; }
 .flag-form input { flex: 1; min-width: 140px; }

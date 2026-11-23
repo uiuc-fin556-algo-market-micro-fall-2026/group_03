@@ -4,6 +4,7 @@ import { add, h } from "../dom.js";
 import { dayTime, eventCount, timelineCount, tokens } from "../format.js";
 import { icon } from "../icons.js";
 import { eventText } from "../captions.js";
+import { escalationQueue } from "../panels/escalations.js";
 import { operatorCard } from "../panels/operator.js";
 
 const TITLES = {
@@ -122,9 +123,7 @@ export async function render(root, ctx) {
     h("div", { class: "view-head" }, h("h1", {}, "How the AI thought"),
       h("p", {}, "What woke up, why, and what it cost. Market moves go to the attributor; new sources go to the stance researcher for that person.")),
     await operatorCard(ctx),
-    esc.escalations.length ? h("section", { class: "card", style: { marginBottom: "16px" } },
-      h("div", { class: "card-head" }, h("h2", {}, "Escalation queue"), h("span", { class: "pill warn" }, `${esc.escalations.length} open`)),
-      esc.escalations.map((x) => h("p", { class: "small", dataset: { escalation: x.id } }, h("b", {}, dayTime(x.created_at)), ` · ${x.reason}`))) : null,
+    escalationQueue(ctx, esc.escalations),
     h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, "Timeline"),
         h("span", { class: "small muted num" },

@@ -84,7 +84,7 @@ class Cell:
     held: dict[str, str] = field(default_factory=dict)
 
 
-HeldState = Literal["awaiting_review", "escalated", "in_review"]
+HeldState = Literal["awaiting_review", "escalated", "in_review", "rejected"]
 
 
 @dataclass(frozen=True)

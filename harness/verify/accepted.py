@@ -62,7 +62,15 @@ def latest_review(
 
 
 def accepted_versions(view: StoreView, subject_id: str) -> set[int]:
-    return {r.subject_version for r in reviews(view, subject_id) if r.outcome == "accepted"}
+    """Versions with an accepted review, less those a person rejected since (phase 5g: a
+    version accepted once, escalated later and rejected in human review never counts)."""
+    rows = reviews(view, subject_id)
+    latest = {r.subject_version: r.outcome for r in rows}  # oldest first: the last one wins
+    return {
+        r.subject_version
+        for r in rows
+        if r.outcome == "accepted" and latest[r.subject_version] != "rejected"
+    }
 
 
 def accepted_estimate(
@@ -83,6 +91,7 @@ class AcceptedEstimates:
     estimates: list[ImpactEstimate]  # what reaches the forecast
     awaiting_review: list[ImpactEstimate] = field(default_factory=list)  # budget: LLM gate not run
     escalated: list[ImpactEstimate] = field(default_factory=list)  # in the human review queue
+    rejected: list[ImpactEstimate] = field(default_factory=list)  # rejected in human review (5g)
     in_review: list[ImpactEstimate] = field(default_factory=list)  # newest version not yet accepted
 
 
@@ -91,6 +100,7 @@ def accepted_estimates(view: StoreView, latest: Sequence[ImpactEstimate]) -> Acc
     out: list[ImpactEstimate] = []
     awaiting: list[ImpactEstimate] = []
     escalated: list[ImpactEstimate] = []
+    rejected: list[ImpactEstimate] = []
     in_review: list[ImpactEstimate] = []
     for est in latest:
         if is_verifier_estimate(est):
@@ -110,9 +120,13 @@ def accepted_estimates(view: StoreView, latest: Sequence[ImpactEstimate]) -> Acc
             awaiting.append(est)
         elif last is not None and last.outcome == "escalated":
             escalated.append(est)
+        elif last is not None and last.outcome == "rejected":
+            rejected.append(est)
         else:
             in_review.append(est)
-    return AcceptedEstimates(out, awaiting, escalated, in_review)
+    return AcceptedEstimates(
+        out, awaiting_review=awaiting, escalated=escalated, rejected=rejected, in_review=in_review
+    )
 
 
 def accepted_evidence(view: StoreView, latest: Sequence[MarketEvidence]) -> list[MarketEvidence]:
@@ -170,6 +184,7 @@ def verified_inputs(
     groups: tuple[tuple[HeldState, list[ImpactEstimate]], ...] = (
         ("awaiting_review", split.awaiting_review),
         ("escalated", split.escalated),
+        ("rejected", split.rejected),
         ("in_review", split.in_review),
     )
     held = [Held(e.id, e.outcome_id, e.target_id, state) for state, group in groups for e in group]

@@ -397,9 +397,10 @@ class Forecast(VersionedModel):
     market_evidence_refs: list[str] = Field(default_factory=list)  # "mev_<...>@v<n>"
     probability_band_sd: dict[str, float] = Field(default_factory=dict)  # contract id -> sd
     # Phase 4d: estimates held back by the verifier panel, id -> "awaiting_review" (budget),
-    # "escalated" (human review) or "in_review". Shown as such, never as plain pending.
-    held_estimates: dict[str, Literal["awaiting_review", "escalated", "in_review"]] = Field(
-        default_factory=dict
+    # "escalated" (human review), "in_review" or (5g) "rejected" (a person rejected it in human
+    # review). Shown as such, never as plain pending.
+    held_estimates: dict[str, Literal["awaiting_review", "escalated", "in_review", "rejected"]] = (
+        Field(default_factory=dict)
     )
     shape: ForecastShape | None = None  # phase 5a
 
@@ -536,16 +537,18 @@ GateName = Literal[
     "reasoning_review",
     "double_estimate",
     "escalation",
+    "human_review",  # phase 5g: a person's verdict on an escalation
 ]
 GateStatus = Literal["pass", "fail", "flag", "skipped"]
-VerificationOutcome = Literal["accepted", "revise", "escalated", "awaiting_review"]
+# "rejected" (phase 5g): a person rejected the escalated version; final, never in the forecast
+VerificationOutcome = Literal["accepted", "revise", "escalated", "awaiting_review", "rejected"]
 
 
 class GateResult(_Frozen):
     """One gate's result for one review."""
 
     gate: GateName
-    kind: Literal["code", "llm", "llm_and_code"]
+    kind: Literal["code", "llm", "llm_and_code", "human"]
     status: GateStatus
     reasons: list[str] = Field(default_factory=list)
     details: dict[str, Any] = Field(default_factory=dict)

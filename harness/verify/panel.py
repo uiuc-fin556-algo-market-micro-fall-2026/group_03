@@ -76,7 +76,7 @@ from harness.verify.judges import compare, run_double_estimate, run_reasoning_re
 
 log = logging.getLogger(__name__)
 
-FINAL: frozenset[str] = frozenset({"accepted", "escalated"})
+FINAL: frozenset[str] = frozenset({"accepted", "escalated", "rejected"})  # rejected: 5g, a person
 SETUP_EVENT_ID = "evt_setup"  # the event id of a review of the setup pass (as in the executor)
 
 

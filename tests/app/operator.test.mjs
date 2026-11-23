@@ -58,3 +58,20 @@ test("a claim's active flag", () => {
   assert.equal(o.flagOf(flags, "clm_a").reason, "misread");
   assert.equal(o.flagOf(flags, "clm_b"), null);
 });
+
+test("a verdict needs a reason, and accept is refused after a failed code gate (phase 5g)", () => {
+  assert.deepEqual(o.resolveBody("reject", " no source "), { body: { decision: "reject", reason: "no source" }, errors: [] });
+  assert.deepEqual(o.resolveBody("accept", "fine").body, { decision: "accept", reason: "fine" });
+  assert.match(o.resolveBody("accept", "fine", ["rationale_ids"]).errors[0], /only reject is possible/);
+  assert.equal(o.resolveBody("reject", "fine", ["rationale_ids"]).errors.length, 0);
+  assert.match(o.resolveBody("reject", "  ").errors[0], /Say why/);
+  assert.match(o.resolveBody("maybe", "r").errors[0], /accept or reject/);
+});
+
+test("the queue's open items and the resolve action's label", () => {
+  const list = [{ status: "open" }, { status: "accepted" }, { status: "superseded" }, {}];
+  assert.equal(o.openEscalations(list).length, 2);
+  assert.equal(o.openEscalations(undefined).length, 0);
+  assert.equal(o.shortEscalation("esc_ver_est_impact_analyst-4_out_X_tgt_Y_v3_1"), "impact_analyst-4_out_X_tgt_Y_v3_1");
+  assert.equal(o.actionLabel({ action: "resolve_escalation", decision: "reject", escalation_id: "esc_ver_est_a_v1_1" }), "Reject escalation a_v1_1");
+});

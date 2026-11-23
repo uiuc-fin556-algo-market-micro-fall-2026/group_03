@@ -32,7 +32,7 @@ from pydantic import TypeAdapter, ValidationError
 from harness.agents import prompts
 from harness.agents.runner import _attempts, _backend
 from harness.core.budget import BudgetMeter, BudgetUsage
-from harness.core.models import Budget, ImpactEstimate
+from harness.core.models import Budget, Event, ImpactEstimate
 from harness.llm.client import LLMClient, LLMError, LLMResponse, Message, ToolSpec
 from harness.runtime.directives import (
     Directive,
@@ -75,6 +75,12 @@ BUDGET_SCOPES: dict[str, tuple[str, str]] = {
 }
 # A rerun / spawn of these roles always does some work in code, even with no LLM budget left.
 CODE_STEP_ROLES: frozenset[str] = frozenset({"market_attributor"})
+
+
+def is_resolution(event: Event) -> bool:
+    """An operator's verdict on an escalation (phase 5g): decided in code, no role wakes."""
+    op = event.payload.get("operator") if event.kind == "user_edit" else None
+    return isinstance(op, dict) and op.get("action") == "resolve_escalation"
 
 
 def budget_used_up(reason: str | None, budget: Budget) -> str:
@@ -211,6 +217,10 @@ class RuleOrchestrator:
                 )
             ]
         # user_edit
+        if is_resolution(event):
+            return [
+                Noop(reason="a person resolved an escalation: the forecast is re-weighted in code")
+            ]
         note = f"User edit of the scenario: {p.get('description', '')}"
         planner = reg.live_planner()
         if planner is not None:
@@ -361,8 +371,8 @@ class LLMOrchestrator:
     # ------------------------------------------------------------------ decide
 
     def decide(self, state: OrchestrationState) -> Decision:
-        if state.routed.event.kind in PROBABILITY_ONLY:
-            return self._rule.decide(state)  # source "rule": no LLM call (3d)
+        if state.routed.event.kind in PROBABILITY_ONLY or is_resolution(state.routed.event):
+            return self._rule.decide(state)  # source "rule": no LLM call (3d; 5g resolutions)
         if state.fallen_back:
             return self._skip_when_broke(
                 state, replace(self._rule.decide(state), source="rule_fallback")

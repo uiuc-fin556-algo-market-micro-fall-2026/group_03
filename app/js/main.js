@@ -6,6 +6,7 @@ import { errorText, get, send } from "./api.js";
 import { clear, h, mount } from "./dom.js";
 import { dayTime, day, isoZ, prob, timelineCount } from "./format.js";
 import { icon } from "./icons.js";
+import { openEscalations } from "./operator.js";
 import { buildHash, parseHash } from "./router.js";
 import {
   axisLabels,
@@ -372,7 +373,7 @@ async function refreshRail() {
       h("div", { class: "rail-row", dataset: { budget: "run" } }, h("span", {}, "LLM calls this run"),
         h("span", { class: "num" }, `${b.used_llm_calls} / ${b.max_llm_calls_per_run}`)),
       b.opening_pass_llm_calls ? h("div", { class: "rail-note" }, `${b.opening_pass_llm_calls} in the opening research pass`) : null] : null,
-    esc ? h("div", { class: "rail-row" }, h("span", {}, "Escalations"), h("span", { class: "num" }, String(esc.escalations.length))) : null,
+    esc ? h("div", { class: "rail-row" }, h("span", {}, "Escalations open"), h("span", { class: "num" }, String(openEscalations(esc.escalations).length))) : null,
     h("div", { class: "rail-note" }, `Run ${ctx.run.run_id}`, ctx.run.dataset_id ? ` · dataset ${ctx.run.dataset_id}` : "",
       ". Every number comes from the API at the time on the scrubber."));
 }

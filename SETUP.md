@@ -444,12 +444,21 @@ LLM calls again. The API refuses to start runs while `ANTHROPIC_API_KEY` is set.
   a live role instance.
 - `POST /api/runs/<id>/flags` with `claim_id`: flag a claim as wrong. Every estimate citing it is held out of the
   forecast until it is re-reviewed. `POST /api/runs/<id>/flags/withdraw` with `claim_id` withdraws the flag.
+- `POST /api/runs/<id>/escalations/<escalation id>/resolve` with `decision` (`accept` or `reject`), phase 5g: your
+  verdict on an item of the escalation queue.
+  - **Accept:** the escalated version reaches the forecast. It is refused (`422`) when a code gate failed in the
+    escalated review; then only reject is possible.
+  - **Reject:** the version never reaches the forecast, and the cell keeps its earlier accepted version or its status.
+  - **When it can't be resolved:** an item whose estimate has a newer version is "superseded".
+  - **Runs outside the API** (for example `make replay`) show the queue read-only.
 
 `GET /api/runs/<id>/operator` shows the budget in force and its limits, the instances you can redirect and the
 active flags. The API checks each action at once (`422` with the reason). The worker applies it at the replay clock
 it has reached (also while paused) and records it in `runs/<id>/control.sqlite`. `GET /api/runs/<id>` lists each
 action with `applied` or `rejected`. Applied actions show in the AI reasoning view and the changelog. In the web
-app, these controls are on the AI reasoning screen (budget, redirect) and on each claim card (flag).
+app, these controls are on the AI reasoning screen (budget, redirect, the escalation queue with each item's gates
+and reasons) and on each claim card (flag). `GET /api/escalations?run=<id>` lists the queue with each item's status
+(`open`, `accepted`, `rejected` or `superseded`).
 
 If you add a new setting, env var, tool or setup step, update this file in the same commit.
 

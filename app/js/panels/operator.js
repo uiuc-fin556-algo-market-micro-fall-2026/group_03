@@ -17,7 +17,7 @@ import {
 const STATE_PILL = { applied: "good", rejected: "bad", queued: "info" };
 
 /** POST an action; wait (up to ~15 s) for the worker to apply or reject it; then refresh. */
-async function submit(ctx, path, body, msg) {
+export async function submit(ctx, path, body, msg) {
   mount(msg, h("span", { class: "muted" }, "Sending…"));
   let st;
   try {

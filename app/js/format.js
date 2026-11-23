@@ -9,6 +9,7 @@ const HELD = {
   awaiting_review: "Awaiting review",
   escalated: "Escalated for review",
   in_review: "In review",
+  rejected: "Rejected in review", // phase 5g: a person rejected the version
 };
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -69,7 +70,7 @@ export function statusText(status, held) {
   if (status === "no_detectable_effect") return NO_EFFECT;
   if (status === "pending") {
     const states = held ? Object.values(held) : [];
-    for (const k of ["escalated", "awaiting_review", "in_review"]) {
+    for (const k of ["escalated", "rejected", "awaiting_review", "in_review"]) {
       if (states.includes(k)) return HELD[k];
     }
     return PENDING;

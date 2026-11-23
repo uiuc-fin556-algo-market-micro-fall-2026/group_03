@@ -14,6 +14,9 @@ action is recorded as ``by: "user"``) can, on a run started through the API:
 - ``flag_claim`` / ``withdraw_flag``: flag a claim as wrong (a :class:`ClaimFlag`, which holds every
   estimate citing it out of the forecast; see :mod:`harness.verify.accepted`) or withdraw the flag
   (a new version, ``active=False``).
+- ``resolve_escalation`` (phase 5g): accept or reject an escalated version, with a reason (a new
+  version of its review; see :mod:`harness.verify.human`). Accept is refused when a code gate
+  failed in the escalated review.
 
 The API queues an action in ``control.sqlite``; the replay worker hands it to
 :class:`OperatorApplier` at the current replay clock (also while paused). Every action is
@@ -23,11 +26,13 @@ written to the run store as a ``user_edit`` event (``evt_operator_<seq>``, paylo
 so the AI reasoning view and the changelog show it at its ``as_of``. Flags and withdrawals are
 routed like any user edit (the planner hears of them; the verifier panel re-reviews and the
 forecaster re-weights the affected targets); a budget change and a redirect are recorded only.
+A resolved escalation is routed too, but both orchestrators answer it with a code ``noop`` (no
+role wakes): the forecaster re-weights its target.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
@@ -46,11 +51,12 @@ from harness.core.models import (
 )
 from harness.runtime.directives import VERIFIER_ROLES, DirectiveExecutor, Reason, Redirect
 from harness.runtime.instances import RoleRegistry
-from harness.store import RunStore, StoreView
+from harness.store import EscalationRecord, RunStore, StoreView
 from harness.verify.accepted import claim_flags, latest_review, verification_id
+from harness.verify.human import check_resolution, escalation_state, verdict_review
 
 MAX_INSTRUCTIONS = 2000
-ROUTED: frozenset[str] = frozenset({"flag_claim", "withdraw_flag"})
+ROUTED: frozenset[str] = frozenset({"flag_claim", "withdraw_flag", "resolve_escalation"})
 
 
 class _Action(BaseModel):
@@ -87,8 +93,15 @@ class WithdrawFlag(_Action):
     claim_id: NonBlankStr
 
 
+class ResolveEscalation(_Action):
+    action: Literal["resolve_escalation"] = "resolve_escalation"
+    escalation_id: Annotated[str, Field(pattern=r"^esc_\S+$")]
+    decision: Literal["accept", "reject"]
+
+
 OperatorAction = Annotated[
-    BudgetChange | RedirectRole | FlagClaim | WithdrawFlag, Field(discriminator="action")
+    BudgetChange | RedirectRole | FlagClaim | WithdrawFlag | ResolveEscalation,
+    Field(discriminator="action"),
 ]
 ACTION: TypeAdapter[OperatorAction] = TypeAdapter(OperatorAction)
 
@@ -128,8 +141,15 @@ def check_action(
     registry: RoleRegistry,
     scenario: Budget,
     current: Budget,
+    escalations: Sequence[EscalationRecord] = (),
 ) -> list[str]:
-    """Why ``a`` can't be applied now (empty: it can). Pure: reads only."""
+    """Why ``a`` can't be applied now (empty: it can). Pure: reads only. ``escalations``: the
+    run's escalations visible at the view's time (for ``resolve_escalation``)."""
+    if isinstance(a, ResolveEscalation):
+        esc = find_escalation(escalations, a.escalation_id)
+        if esc is None:
+            return [f"no escalation {a.escalation_id!r} in this run at this time"]
+        return check_resolution(escalation_state(view, esc), a.escalation_id, a.decision)
     if isinstance(a, BudgetChange):
         errs = []
         pairs = (
@@ -174,8 +194,17 @@ def check_action(
     return []
 
 
+def find_escalation(
+    escalations: Sequence[EscalationRecord], escalation_id: str
+) -> EscalationRecord | None:
+    return next((e for e in escalations if e.id == escalation_id), None)
+
+
 def describe(a: OperatorAction) -> str:
     """The event's description, shown in the AI reasoning view and the changelog."""
+    if isinstance(a, ResolveEscalation):
+        words = "accepted" if a.decision == "accept" else "rejected"
+        return f"Operator {words} escalation {a.escalation_id}: {a.reason[:160]}"
     if isinstance(a, BudgetChange):
         parts = []
         if a.per_day is not None:
@@ -233,18 +262,26 @@ class OperatorApplier:
 
     async def apply(self, seq: int, a: OperatorAction, at: datetime) -> Applied:
         view = self._store.objects.as_of(at)
+        escalations = [e for e in self._store.logs.escalations() if e.created_at <= at]
         errs = check_action(
             a,
             view=view,
             registry=self._executor.registry,
             scenario=self._scenario_budget,
             current=self._meter.budget,
+            escalations=escalations,
         )
         if errs:
             return Applied("rejected", tuple(errs))
         targets: list[str] = []
         if isinstance(a, FlagClaim | WithdrawFlag):
             targets = sorted({e.target_id for e in citing(view, a.claim_id)})
+        state = None
+        if isinstance(a, ResolveEscalation):
+            esc = find_escalation(escalations, a.escalation_id)
+            state = escalation_state(view, esc) if esc is not None else None
+            assert state is not None and state.review is not None  # checked above
+            targets = [state.review.target_id]
         event = Event(
             id=f"evt_operator_{seq:04d}",
             created_at=at,
@@ -280,6 +317,23 @@ class OperatorApplier:
             )
             if o.status != "executed":
                 return Applied("rejected", o.errors, event.id)
+        elif isinstance(a, ResolveEscalation):
+            assert state is not None
+            v = verdict_review(
+                view,
+                state,
+                decision=a.decision,
+                reason=a.reason,
+                esc_id=a.escalation_id,
+                event_id=event.id,
+                at=at,
+            )
+            self._store.objects.put(v)
+            details = {
+                "subject": f"{state.subject_id}@v{state.subject_version}",
+                "review": f"{v.id}@v{v.version}",
+                "outcome": v.outcome,
+            }
         else:
             details = {"held": self._flag(a, event, view, at)}
         if a.action in ROUTED:

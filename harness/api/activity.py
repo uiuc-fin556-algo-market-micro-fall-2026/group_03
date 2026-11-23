@@ -20,8 +20,10 @@ from harness.api.models import (
     ChangelogOut,
     ChangeOut,
     DayBudget,
+    EscalationGate,
     EscalationList,
     EscalationOut,
+    EscalationVerdict,
     EventActivity,
     ForecastNumbers,
     OpeningPassOut,
@@ -34,7 +36,14 @@ from harness.api.queries import meta, scenario_at
 from harness.api.runs import ApiError, ReadAt, RunRegistry, parse_as_of
 from harness.core.models import Event, Verification
 from harness.runtime.operator import operator_events
-from harness.store import ChangelogRecord, LLMCallRecord, TargetChange
+from harness.store import (
+    ChangelogRecord,
+    EscalationRecord,
+    LLMCallRecord,
+    StoreView,
+    TargetChange,
+)
+from harness.verify.human import HUMAN_GATE, escalation_state
 
 
 def _numbers(d: dict[str, Any] | None) -> ForecastNumbers | None:
@@ -291,18 +300,51 @@ def escalations(
             continue
         clock = registry.clock(info)
         cutoff = clock if wanted is None or wanted > clock else wanted
-        for e in registry.store(info).logs.escalations(run_id=info.run_id):
+        store = registry.store(info)
+        view = store.objects.as_of(cutoff)
+        for e in store.logs.escalations(run_id=info.run_id):
             if e.created_at <= cutoff:
-                out.append(
-                    EscalationOut(
-                        id=e.id,
-                        run_id=e.run_id,
-                        scenario_id=info.scenario_id,
-                        event_id=e.event_id,
-                        reason=e.reason,
-                        links=list(e.links),
-                        status=e.status,
-                        created_at=e.created_at,
-                    )
-                )
+                out.append(_escalation_out(e, info.scenario_id, view))
     return EscalationList(as_of=wanted, escalations=out)
+
+
+def _escalation_out(e: EscalationRecord, scenario_id: str, view: StoreView) -> EscalationOut:
+    st = escalation_state(view, e)
+    base: dict[str, Any] = dict(
+        id=e.id,
+        run_id=e.run_id,
+        scenario_id=scenario_id,
+        event_id=e.event_id,
+        reason=e.reason,
+        links=list(e.links),
+        status=st.status if st is not None else e.status,
+        created_at=e.created_at,
+    )
+    if st is None:
+        return EscalationOut(**base)
+    extra: dict[str, Any] = dict(
+        subject_id=st.subject_id,
+        subject_version=st.subject_version,
+        gates=[
+            EscalationGate(gate=g.gate, kind=g.kind, status=g.status, reasons=list(g.reasons))
+            for g in st.failed_gates
+        ],
+        accept_refused=st.code_failures,
+    )
+    if st.review is not None:
+        extra |= dict(
+            target_id=st.review.target_id,
+            outcome_id=st.review.outcome_id,
+            proposed_by=st.review.proposed_by,
+        )
+    if st.verdict is not None:
+        g = st.verdict.gate(HUMAN_GATE)
+        d = g.details if g is not None else {}
+        extra["verdict"] = EscalationVerdict(
+            decision="accept" if st.verdict.outcome == "accepted" else "reject",
+            reason=g.reasons[0] if g is not None and g.reasons else "",
+            by=str(d.get("by", "user")),
+            at=st.verdict.created_at,
+            event_id=st.verdict.event_id,
+        )
+    return EscalationOut(**base, **extra)

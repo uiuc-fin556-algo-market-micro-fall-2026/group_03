@@ -64,7 +64,31 @@ export function actionLabel(a) {
   if (a.action === "redirect") return `Redirect ${a.instance_id}`;
   if (a.action === "flag_claim") return `Flag ${String(a.claim_id).replace(/^clm_/, "")} as wrong`;
   if (a.action === "withdraw_flag") return `Withdraw the flag on ${String(a.claim_id).replace(/^clm_/, "")}`;
+  if (a.action === "resolve_escalation") return `${a.decision === "reject" ? "Reject" : "Accept"} escalation ${shortEscalation(a.escalation_id)}`;
   return String(a.action || "action");
+}
+
+/** "esc_ver_est_impact_analyst-4_out_X_tgt_Y_v3_1" -> "impact_analyst-4_out_X_tgt_Y_v3_1". */
+export function shortEscalation(id) {
+  return String(id ?? "").replace(/^esc_ver_(est_|mev_)?/, "");
+}
+
+/** A verdict on an escalation -> {body, errors} (phase 5g). Accept is refused, here as in the
+ * API, when a code gate failed in the escalated review. */
+export function resolveBody(decision, reason, acceptRefused = []) {
+  const errors = [];
+  const r = String(reason ?? "").trim();
+  if (decision !== "accept" && decision !== "reject") errors.push("Choose accept or reject");
+  if (decision === "accept" && acceptRefused.length) {
+    errors.push(`Accept is refused: code gate(s) failed (${acceptRefused.join(", ")}); only reject is possible`);
+  }
+  if (!r) errors.push("Say why (a short reason)");
+  return errors.length ? { body: null, errors } : { body: { decision, reason: r }, errors: [] };
+}
+
+/** The queue's open items (the rail counts these). */
+export function openEscalations(list) {
+  return (list || []).filter((e) => !e.status || e.status === "open");
 }
 
 /** The run's operator actions, newest first, with their state: queued / applied / rejected. */

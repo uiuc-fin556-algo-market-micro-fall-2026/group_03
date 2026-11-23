@@ -2263,3 +2263,50 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Rail:** it counts that card (`timelineCount`, which equals the timeline's cards). It adds "LLM calls this
     run: used / cap", with the opening pass's share. "LLM budget today" is unchanged: it is the meter's day, and
     a later day honestly starts at 0.
+
+### 2026-11-23 — Resolving escalations (5g)
+- **Phase:** 5g
+- **Decision** (`harness/verify/human.py`, `harness/runtime/operator.py`, approved): a 5th operator action,
+  `resolve_escalation`, with `decision` (`accept` | `reject`) and a reason.
+  - **The path:** it goes through control.sqlite and the worker, at the replay clock, like the others. It is
+    checked by code in the API (422) and again in the worker, and recorded as a `user_edit` event
+    `evt_operator_<seq>` with who and when.
+  - **Endpoint:** `POST /runs/{id}/escalations/{esc_id}/resolve`.
+  - **A verdict** is a new version of the subject's review:
+    - its outcome is `accepted`, or `rejected` (a new value in the outcome list);
+    - the escalated review's gates are kept, plus a `human_review` gate (kind `human`, by, reason, escalation
+      id, and the operator marker so the panel's streaks skip it).
+  - **Rejected is final:** the panel never re-reviews that version. A version whose latest review is `rejected`
+    never counts as accepted, even if it was accepted before an operator flag sent it round again. The cell
+    keeps its earlier accepted version or its status (held state "rejected", shown "Rejected in review").
+  - **Accept is refused (approved ASSUMPTION)** when a **code** gate failed in the escalated review. The
+    `escalation` gate is not counted, because it only records why the review was escalated. What code enforces
+    is not overruled by hand, so only reject is possible then.
+  - **Status of an escalation:** accepted or rejected once a verdict on its subject version is visible;
+    "superseded" once the subject has a newer version (nothing left to decide); otherwise "open". One verdict
+    settles every escalation of that version. `GET /escalations` adds the status, the subject, the escalated
+    review's non-passing gates with their reasons in full, the code gates that refuse accept, and the verdict.
+  - **Routing:** the event is routed so the forecaster re-weights the target. Both orchestrators answer it with
+    a code `noop`: no planner run, no LLM call.
+  - **UI:** the queue on the AI reasoning screen shows each item's gates and reasons. On a live run started
+    through the API it has a reason field with Accept / Reject (Accept disabled when refused). The rail counts
+    open items only.
+- **Runs the API didn't start:** the queue is read-only there, and the resolve endpoint answers 409.
+  - The spec (5b, 5e) has the API talk to a run only through the store (read) and control.sqlite, with the worker
+    as the only writer of `store.sqlite`, applying changes at the replay clock.
+  - A `make replay` run has no worker, and a finished API run is in its final state.
+
+### 2026-11-23 — Proposal, not built: a review-mode worker (5g)
+- **Phase:** 5g (proposal for later; the user asked to record it, not build it)
+- **Proposal:** `POST /runs/{id}/review` would start a worker in review mode on any run the API serves, including
+  `make replay` runs and finished runs.
+  - It would never advance the clock. It would only apply `resolve_escalation` (and perhaps flag) commands at the
+    run's last clock, then re-forecast the affected targets.
+  - Its launch spec would be built from `run_manifest.json` (scenario, dataset, settings), since such runs have no
+    `launch.json`.
+- **Why not now:**
+  - It writes into a run that may already be scored. `score.md` re-made afterwards would include the human
+    verdicts stamped at the run's end, so the run would need a record that it was reviewed after the fact.
+  - It needs the run's dataset to re-forecast.
+  - It needs a rule for verdicts on a run that is resumed later.
+- **Before building:** decide whether a reviewed copy (a fork) is better than changing the run itself.

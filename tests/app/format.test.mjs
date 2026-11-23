@@ -97,3 +97,8 @@ test("arrows in code-written text never break from their numbers", () => {
   assert.equal(f.arrows("out_A_no 0.564 -> 1.000"), "out_A_no 0.564 → 1.000");
   assert.equal(f.arrows(undefined), "");
 });
+
+test("a version rejected in human review shows as such, never as a number (phase 5g)", () => {
+  assert.equal(f.statusText("pending", { est_a: "rejected" }), "Rejected in review");
+  assert.equal(f.effectOrStatus({ status: "pending", held_estimates: { est_a: "rejected" } }), "Rejected in review");
+});

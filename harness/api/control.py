@@ -153,11 +153,23 @@ class FlagRequest(BaseModel):
     reason: str
 
 
+class ResolveRequest(BaseModel):
+    """Phase 5g: a person's verdict on an escalation. Accept is refused (422) when a code gate
+    failed in the escalated review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["accept", "reject"]
+    reason: str
+
+
 OPERATOR_NOTES = (
     "Actions are applied by the replay worker at the replay clock it has reached (also while "
     "paused) and recorded as user edits; the AI reasoning view and the changelog show them.",
     "The per-day budget can be lowered, or restored up to the scenario's value; never raised "
     "past it.",
+    "An escalation can be accepted or rejected with a reason; accept is refused when a code gate "
+    "failed in the escalated review.",
 )
 
 
@@ -370,6 +382,9 @@ class Controller:
                 registry=RoleRegistry.from_store(store, run_id),
                 scenario=scenario,
                 current=current,
+                escalations=[
+                    e for e in store.logs.escalations(run_id=run_id) if e.created_at <= clock
+                ],
             )
         finally:
             if store is not None:
@@ -616,6 +631,20 @@ def add_control_routes(app: FastAPI, controller: Controller) -> None:
     def withdraw_flag(run_id: RunId, req: FlagRequest) -> RunStatusOut:
         """Withdraw a flag (a new version of it); the held estimates are released."""
         return controller.operator(run_id, {"action": "withdraw_flag", **req.model_dump()})
+
+    @app.post(
+        "/runs/{run_id}/escalations/{escalation_id}/resolve",
+        response_model=RunStatusOut,
+        **no_none,
+    )
+    def resolve_escalation(
+        run_id: RunId,
+        escalation_id: Annotated[str, PathParam(pattern=r"^esc_[\w.@-]+$", max_length=300)],
+        req: ResolveRequest,
+    ) -> RunStatusOut:
+        """Accept or reject an escalated version (a new version of its review, source user)."""
+        body = {"action": "resolve_escalation", "escalation_id": escalation_id, **req.model_dump()}
+        return controller.operator(run_id, body)
 
     @app.delete("/runs/{run_id}", response_model=RunStatusOut, **no_none)
     def stop(run_id: RunId) -> RunStatusOut:

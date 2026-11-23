@@ -272,3 +272,19 @@ def test_the_opening_pass_counts_on_the_rail_and_in_the_timeline(
             assert cards == 1  # only the opening pass at the run's start
     assert not errors, errors
     page.close()
+
+
+def test_the_queue_of_a_run_outside_the_api_is_read_only(browser: Any, app_url: str) -> None:
+    """Phase 5g: the committed run was not started through the API: its escalation shows with
+    the reviewers' reasons, and no accept / reject form."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{app_url}#reasoning?run=api_test&as_of=2026-11-04T12:00:00Z")
+    page.wait_for_selector('.esc-item[data-status="open"]', timeout=30_000)
+    page.wait_for_load_state("networkidle")
+    assert page.locator(".esc-queue [data-readonly]").count() == 1
+    assert page.locator(".esc-form").count() == 0
+    assert page.locator(".esc-item li[data-gate]").count() >= 1
+    assert not errors, errors
+    page.close()
