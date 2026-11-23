@@ -68,7 +68,7 @@ def test_a_finished_run_streams_everything_then_ends(runs_root: Path, store: Run
         if m["event"] == "llm_call":
             assert set(m["data"]) <= {
                 "created_at", "role", "agent_id", "backend", "model", "ok", "error",
-                "latency_ms", "tokens_in", "tokens_out",
+                "latency_ms", "tokens_in", "tokens_out", "event_id",
             }  # fmt: skip
     app.state.registry.close()
 

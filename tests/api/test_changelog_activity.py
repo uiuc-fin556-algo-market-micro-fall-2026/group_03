@@ -102,6 +102,27 @@ def test_activity_budget_counts_what_was_used_by_as_of(client: TestClient, store
     assert all(s["at"] <= iso(mid) for s in body["steps"])
 
 
+def test_the_opening_pass_is_its_own_entry(client: TestClient, store: RunStore) -> None:
+    """Phase 5g: the calls with no event (the opening research pass) are counted: the step at the
+    run's start carries them, and the budget says how many of the run's calls they are."""
+    llm = store.logs.llm_calls(run_id=RUN)
+    opening = [c for c in llm if c.event_id is None]
+    assert opening
+    body = client.get(f"{BASE}/activity").json()
+    marked = [s for s in body["steps"] if s.get("opening_pass")]
+    [step] = marked
+    op = step["opening_pass"]
+    assert op["llm_calls"] == len(opening) and op["roles"]
+    assert op["tokens_in"] == sum(c.tokens_in or 0 for c in opening)
+    assert step["at"] == iso(min(c.created_at for c in opening))
+    assert {c.get("event_id") for s in body["steps"] for c in s["llm_calls"]} - {None}
+    b = body["budget"]
+    assert b["opening_pass_llm_calls"] == len(opening)
+    spent = sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in opening)
+    assert b["opening_pass_tokens"] == spent
+    assert b["used_llm_calls"] >= b["opening_pass_llm_calls"]
+
+
 def test_activity_window_and_limit(client: TestClient) -> None:
     every = client.get(f"{BASE}/activity").json()["steps"]
     last2 = client.get(f"{BASE}/activity", params={"limit": 2}).json()["steps"]

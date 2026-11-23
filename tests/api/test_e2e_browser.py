@@ -237,3 +237,38 @@ def test_nothing_about_a_result_appears_before_it_is_published(browser: Any, app
     assert "Result published Nov 4 06:00" in page.inner_text("body")
     assert not errors, errors
     page.close()
+
+
+def test_the_opening_pass_counts_on_the_rail_and_in_the_timeline(
+    browser: Any, app_url: str
+) -> None:
+    """Phase 5g: at the run's start the opening research pass is the only activity. The timeline
+    shows it as a card, the rail's AI-reasoning count is 1 (not 0), and the run's LLM calls show."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    for as_of in ("2026-11-03T06:00:00Z", "2026-11-04T12:00:00Z"):
+        page.goto("about:blank")  # a fresh load each time: no stale rail from the last time
+        page.goto(f"{app_url}#reasoning?run=api_test&as_of={as_of}")
+        page.wait_for_selector('[data-view="reasoning"]', timeout=30_000)
+        page.wait_for_selector(".episode[data-opening]", timeout=30_000)
+        page.wait_for_selector("[data-budget='run']", timeout=30_000)
+        page.wait_for_load_state("networkidle")
+        # the rail refreshes after the view: wait until it has caught up with this time
+        page.wait_for_function(
+            "() => { const c = document.querySelector(\"a[href*='#reasoning'] .count\");"
+            " return c && Number(c.textContent) ==="
+            " document.querySelectorAll('.episode').length; }",
+            timeout=30_000,
+        )
+        cards = page.locator(".episode").count()
+        nav = page.locator("a[href*='#reasoning'] .count").inner_text()
+        assert int(nav) == cards >= 1, as_of
+        assert "Opening research pass" in page.inner_text(".episode[data-opening]")
+        run_row = page.inner_text("[data-budget='run']")
+        used, cap = (int(x) for x in run_row.split("this run")[1].split("/"))
+        assert used >= 1 and cap == 100
+        if as_of == "2026-11-03T06:00:00Z":
+            assert cards == 1  # only the opening pass at the run's start
+    assert not errors, errors
+    page.close()

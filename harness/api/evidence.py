@@ -301,6 +301,7 @@ def llm_call_out(c: LLMCallRecord) -> LLMCallOut:
         latency_ms=c.latency_ms,
         tokens_in=c.tokens_in,
         tokens_out=c.tokens_out,
+        event_id=c.event_id,
     )
 
 

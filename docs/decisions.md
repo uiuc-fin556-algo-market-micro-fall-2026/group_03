@@ -2247,3 +2247,19 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **After the bound:** the next heartbeat gives the placeholder one new version, "not estimated: retries
     exhausted (2 heartbeat attempts; first: …)". The cell stays pending (never a number), and no heartbeat tags it
     again.
+
+### 2026-11-23 — The opening pass on the rail and in AI reasoning (5g)
+- **Phase:** 5g
+- **Finding:** on the stage 1 run, whose only activity is the opening pass (253 calls), the rail showed "AI
+  reasoning 0" and "LLM budget today 0%", and the timeline said "Nothing has happened yet".
+  - The count left out the pass on purpose: it is not an event.
+  - The default time is the run's end, 00:00 on the next UTC day, so today really had 0 calls.
+- **Decision** (`harness/api/activity.py`, `app/js`):
+  - **API:** the activity step at the run's start carries `opening_pass` (calls, failed calls, tokens, calls per
+    role), built from the LLM calls with no event. The budget gains `opening_pass_llm_calls` and
+    `opening_pass_tokens`, and each LLM call shows its `event_id`.
+  - **Timeline:** an "Opening research pass" card, whose calls are no longer folded into an event at the same
+    time.
+  - **Rail:** it counts that card (`timelineCount`, which equals the timeline's cards). It adds "LLM calls this
+    run: used / cap", with the opening pass's share. "LLM budget today" is unchanged: it is the meter's day, and
+    a later day honestly starts at 0.

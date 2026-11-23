@@ -4,7 +4,7 @@
 
 import { errorText, get, send } from "./api.js";
 import { clear, h, mount } from "./dom.js";
-import { dayTime, day, eventCount, isoZ, prob } from "./format.js";
+import { dayTime, day, isoZ, prob, timelineCount } from "./format.js";
 import { icon } from "./icons.js";
 import { buildHash, parseHash } from "./router.js";
 import {
@@ -358,7 +358,7 @@ async function refreshRail() {
   if (store.get().asOf !== asOf) return; // a newer scrub is on its way
   ctx.counts = {
     claims: claims ? claims.claims.length + claims.refused.length : undefined,
-    events: activity ? eventCount(activity.steps) : undefined, // = the timeline's cards
+    events: activity ? timelineCount(activity.steps) : undefined, // = the timeline's cards
     changes: changes ? changes.entries.length : undefined,
   };
   renderNav();
@@ -367,7 +367,11 @@ async function refreshRail() {
   mount(els.railFoot,
     b ? [h("div", { class: "rail-row" }, h("span", {}, "LLM budget today"), h("span", { class: "num" }, prob(used))),
       h("div", { class: "budget-bar", role: "img", "aria-label": `LLM budget used today ${prob(used)}` },
-        h("span", { style: { width: `${Math.min(used, 1) * 100}%` } }))] : null,
+        h("span", { style: { width: `${Math.min(used, 1) * 100}%` } })),
+      // phase 5g: the run's calls, the opening pass included (today may be a later day)
+      h("div", { class: "rail-row", dataset: { budget: "run" } }, h("span", {}, "LLM calls this run"),
+        h("span", { class: "num" }, `${b.used_llm_calls} / ${b.max_llm_calls_per_run}`)),
+      b.opening_pass_llm_calls ? h("div", { class: "rail-note" }, `${b.opening_pass_llm_calls} in the opening research pass`) : null] : null,
     esc ? h("div", { class: "rail-row" }, h("span", {}, "Escalations"), h("span", { class: "num" }, String(esc.escalations.length))) : null,
     h("div", { class: "rail-note" }, `Run ${ctx.run.run_id}`, ctx.run.dataset_id ? ` · dataset ${ctx.run.dataset_id}` : "",
       ". Every number comes from the API at the time on the scrubber."));

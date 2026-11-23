@@ -1,7 +1,7 @@
 // AI reasoning (phase 5c, mockup v2-ai-reasoning): each event, the orchestrator's reason in its own
 // words (the directive reason), then router, directives, roles, verifier gates and tokens.
 import { add, h } from "../dom.js";
-import { dayTime, eventCount, tokens } from "../format.js";
+import { dayTime, eventCount, timelineCount, tokens } from "../format.js";
 import { icon } from "../icons.js";
 import { eventText } from "../captions.js";
 import { operatorCard } from "../panels/operator.js";
@@ -36,11 +36,28 @@ function byRole(calls) {
   return out;
 }
 
+/** The opening research pass (phase 5g): its LLM calls by role, from the API's counts. */
+function openingEpisode(step) {
+  const op = step.opening_pass;
+  const items = Object.entries(op.roles).map(([role, n]) => {
+    const r = byRole(step.llm_calls.filter((c) => c.event_id == null && c.role === role))[role];
+    return [ROLE_NAMES[role] || role, `${n} LLM call${n === 1 ? "" : "s"}${r && r.failed ? ` · ${r.failed} failed` : ""}`, r ? tokens(r.tin + r.tout) : null];
+  });
+  return h("article", { class: "episode", dataset: { opening: "1", createdAt: step.at } },
+    h("div", { class: ["episode-icon", op.failed_llm_calls ? "warn" : null], "aria-hidden": "true" }, icon(op.failed_llm_calls ? "warn" : "pulse")),
+    h("div", {},
+      h("div", { class: "episode-title" }, "Opening research pass", h("time", { datetime: step.at }, dayTime(step.at))),
+      h("div", { class: "reason" }, `Setup, planner, researchers and analysts at the run's start: ${op.llm_calls} LLM calls · ${tokens(op.tokens_in + op.tokens_out)}${op.failed_llm_calls ? ` · ${op.failed_llm_calls} failed` : ""}.`),
+      h("ul", { class: "steps" }, items.map(([who, what, cost]) =>
+        h("li", {}, h("span", { class: "who" }, who), h("span", { class: "ink2" }, what), cost ? h("span", { class: "cost" }, cost) : null)))));
+}
+
 function episode(step, ev) {
   const e = ev.event;
   const reason = ev.directives.find((d) => d.reason && d.kind !== "noop") || ev.directives.find((d) => d.reason);
   const bad = ev.reviews.some((r) => r.outcome !== "accepted") || ev.directives.some((d) => d.status === "rejected");
-  const llm = byRole(step.llm_calls);
+  // the opening pass's calls have their own card (phase 5g)
+  const llm = byRole(step.opening_pass ? step.llm_calls.filter((c) => c.event_id != null) : step.llm_calls);
   const tools = {};
   for (const t of step.tool_calls) {
     const r = (tools[t.role] ||= { n: 0, failed: 0, names: new Set() });
@@ -98,6 +115,7 @@ export async function render(root, ctx) {
   const episodes = [];
   for (const step of [...act.steps].reverse()) {
     for (const ev of step.events) episodes.push(episode(step, ev));
+    if (step.opening_pass) episodes.push(openingEpisode(step)); // oldest last, like the events
   }
   const b = act.budget;
   add(root, 
@@ -110,7 +128,7 @@ export async function render(root, ctx) {
     h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", {}, "Timeline"),
         h("span", { class: "small muted num" },
-          `${eventCount(act.steps)} event${eventCount(act.steps) === 1 ? "" : "s"} · ${b.used_llm_calls} LLM calls · ${tokens(b.used_tokens)} so far (setup pass included)`)),
+          `${eventCount(act.steps)} event${eventCount(act.steps) === 1 ? "" : "s"}${timelineCount(act.steps) > eventCount(act.steps) ? " + the opening pass" : ""} · ${b.used_llm_calls} LLM calls · ${tokens(b.used_tokens)} so far (opening pass included)`)),
       episodes.length ? episodes : h("p", { class: "empty" }, "Nothing has happened yet at this time.")),
   );
 }

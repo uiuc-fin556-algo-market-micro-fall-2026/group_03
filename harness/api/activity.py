@@ -8,6 +8,7 @@ changelog between them (``from`` exclusive, ``to`` inclusive): no new math.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from typing import Any
 
@@ -23,6 +24,7 @@ from harness.api.models import (
     EscalationOut,
     EventActivity,
     ForecastNumbers,
+    OpeningPassOut,
     OperatorActionOut,
     ReviewOut,
     RouteOut,
@@ -32,7 +34,7 @@ from harness.api.queries import meta, scenario_at
 from harness.api.runs import ApiError, ReadAt, RunRegistry, parse_as_of
 from harness.core.models import Event, Verification
 from harness.runtime.operator import operator_events
-from harness.store import ChangelogRecord, TargetChange
+from harness.store import ChangelogRecord, LLMCallRecord, TargetChange
 
 
 def _numbers(d: dict[str, Any] | None) -> ForecastNumbers | None:
@@ -142,11 +144,30 @@ def review_out(v: Verification) -> ReviewOut:
     )
 
 
-def _budget(r: ReadAt, llm_tokens: list[tuple[datetime, int, int]]) -> BudgetOut:
+def _opening(calls: list[LLMCallRecord]) -> OpeningPassOut | None:
+    """Phase 5g: the opening research pass among one step's calls (those with no event)."""
+    mine = [c for c in calls if c.event_id is None]
+    if not mine:
+        return None
+    return OpeningPassOut(
+        llm_calls=len(mine),
+        failed_llm_calls=sum(1 for c in mine if not c.ok),
+        tokens_in=sum(c.tokens_in or 0 for c in mine),
+        tokens_out=sum(c.tokens_out or 0 for c in mine),
+        roles=dict(Counter(c.role for c in mine)),
+    )
+
+
+def _budget(
+    r: ReadAt,
+    llm_tokens: list[tuple[datetime, int, int]],
+    opening: list[LLMCallRecord] | None = None,
+) -> BudgetOut:
     b = scenario_at(r).budget
     days = [d for d in r.store.logs.replay_days(run_id=r.info.run_id) if d.clock_time <= r.as_of]
     today = r.as_of.date()
     used = [(t, i + o) for t, i, o in llm_tokens if t <= r.as_of]
+    first = [c for c in opening or [] if c.created_at <= r.as_of]
     return BudgetOut(
         per_event_tokens=b.per_event,
         per_day_tokens=b.per_day,
@@ -171,6 +192,8 @@ def _budget(r: ReadAt, llm_tokens: list[tuple[datetime, int, int]]) -> BudgetOut
         today=today.isoformat(),
         today_llm_calls=sum(1 for t, _ in used if t.date() == today),
         today_tokens=sum(n for t, n in used if t.date() == today),
+        opening_pass_llm_calls=len(first),
+        opening_pass_tokens=sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in first),
     )
 
 
@@ -237,6 +260,7 @@ def activity(r: ReadAt, *, from_: str | None = None, limit: int | None = None) -
         steps.append(
             StepActivity(
                 at=at,
+                opening_pass=_opening(calls),
                 events=evs,
                 tool_calls=[tool_call_out(t) for t in tools if t.created_at == at],
                 llm_calls=[llm_call_out(c) for c in calls],
@@ -245,7 +269,8 @@ def activity(r: ReadAt, *, from_: str | None = None, limit: int | None = None) -
             )
         )
     tokens = [(c.created_at, c.tokens_in or 0, c.tokens_out or 0) for c in all_llm]
-    return ActivityOut(meta=meta(r), budget=_budget(r, tokens), steps=steps)
+    opening = [c for c in all_llm if c.event_id is None]
+    return ActivityOut(meta=meta(r), budget=_budget(r, tokens, opening), steps=steps)
 
 
 # ------------------------------------------------------------------ escalations

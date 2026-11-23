@@ -281,6 +281,7 @@ class LLMCallOut(Out):
     latency_ms: float
     tokens_in: int | None = None
     tokens_out: int | None = None
+    event_id: str | None = None  # None: the opening research pass (phase 5g)
 
 
 class LineageOut(Out):
@@ -381,10 +382,22 @@ class EventActivity(Out):
     reviews: list[ReviewOut]
 
 
+class OpeningPassOut(Out):
+    """The opening research pass (phase 5g): the run's LLM calls with no event (setup, planner,
+    researchers, analysts and their review), counted so the timeline and the rail show it."""
+
+    llm_calls: int
+    failed_llm_calls: int
+    tokens_in: int
+    tokens_out: int
+    roles: dict[str, int]  # LLM calls per role
+
+
 class StepActivity(Out):
     """Everything that happened at one replay-clock time: events and the calls they caused."""
 
     at: datetime
+    opening_pass: OpeningPassOut | None = None  # at the run's start only (phase 5g)
     events: list[EventActivity]
     tool_calls: list[ToolCallOut]
     llm_calls: list[LLMCallOut]
@@ -415,6 +428,8 @@ class BudgetOut(Out):
     today: str  # the UTC date of as_of
     today_llm_calls: int
     today_tokens: int
+    opening_pass_llm_calls: int = 0  # part of used_llm_calls (phase 5g)
+    opening_pass_tokens: int = 0
 
 
 class ActivityOut(Out):

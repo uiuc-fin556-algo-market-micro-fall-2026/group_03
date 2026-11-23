@@ -127,6 +127,7 @@ LLM_KEYS = (
     "latency_ms",
     "tokens_in",
     "tokens_out",
+    "event_id",  # phase 5g: None for the opening pass
 )
 
 

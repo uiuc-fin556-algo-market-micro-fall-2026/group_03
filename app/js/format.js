@@ -147,10 +147,15 @@ export function claimChips(cells, driverIds = []) {
   return { drivers: [...drivers.values()], targets: [...targets.values()] };
 }
 
-/** How many events the AI reasoning timeline shows (one card each): the rail's count is the same
- * number (phase 5e). A step's LLM calls with no event (the setup pass) are not an event. */
+/** How many events the AI reasoning timeline shows (one card each, phase 5e). */
 export function eventCount(steps) {
   return (steps || []).reduce((n, s) => n + ((s && s.events) || []).length, 0);
+}
+
+/** How many cards the AI reasoning timeline shows: its events plus the opening research pass
+ * (phase 5g: a run whose only activity is that pass counted 0). The rail shows this number. */
+export function timelineCount(steps) {
+  return eventCount(steps) + (steps || []).filter((s) => s && s.opening_pass).length;
 }
 
 /** Code-written text with "a -> b": a real arrow that never breaks from its numbers. */
