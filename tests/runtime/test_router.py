@@ -14,6 +14,7 @@ import random
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -294,7 +295,8 @@ def test_new_source_with_no_profiled_actor_wakes_no_role(store: RunStore) -> Non
 
 def test_heartbeat_tags_the_oldest_estimate(store: RunStore) -> None:
     out = router(store).route(beat(24))
-    assert out.tags == ("impact_analyst:est_1",)
+    # est_3 is the world's runtime placeholder: a pending cell, tagged too (phase 5g)
+    assert out.tags == ("impact_analyst:est_1", "pending_cell:out_C_no|tgt_c")
     assert out.context["oldest_estimate"] == {
         "id": "est_1",
         "version": 1,
@@ -302,16 +304,21 @@ def test_heartbeat_tags_the_oldest_estimate(store: RunStore) -> None:
         "target_id": "tgt_a",
         "created_at": iso(T0),
     }
-    assert out.context["targets"] == ["tgt_a"]
+    assert out.context["targets"] == ["tgt_a", "tgt_c"]
+
+
+def oldest_tag(out: Any) -> str:
+    [tag] = [t for t in out.tags if t.startswith("impact_analyst:")]
+    return str(tag)
 
 
 def test_heartbeat_sees_only_estimates_visible_at_its_time(store: RunStore) -> None:
     newer = store.objects.get("est_1")
     assert isinstance(newer, ImpactEstimate)
     store.objects.put(newer.next_version(created_at=hour(5), mean=0.02))
-    assert router(store).route(beat(3)).tags == ("impact_analyst:est_1",)  # v1 at T0 is oldest
+    assert oldest_tag(router(store).route(beat(3))) == "impact_analyst:est_1"  # v1 at T0 is oldest
     out = router(store).route(beat(6))
-    assert out.tags == ("impact_analyst:est_2",)  # est_1 v2 (5h) is now newer than est_2 (1h)
+    assert oldest_tag(out) == "impact_analyst:est_2"  # est_1 v2 (5h) is now newer than est_2 (1h)
 
 
 def test_heartbeats_visit_tied_estimates_in_numeric_order(tmp_path: Path) -> None:
@@ -339,8 +346,7 @@ def test_heartbeats_visit_tied_estimates_in_numeric_order(tmp_path: Path) -> Non
         seen = []
         for day in range(1, 14):
             out = router(s).route(beat(day))
-            [tag] = out.tags
-            est_id = tag.split(":", 1)[1]
+            est_id = oldest_tag(out).split(":", 1)[1]
             seen.append(int(est_id.split("-")[1].split("_")[0]))
             est = s.objects.get(est_id)
             assert isinstance(est, ImpactEstimate)

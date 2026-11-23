@@ -17,8 +17,11 @@ Tags are sorted strings ``<role or component>[:<scope id>]``:
   current estimate on an outcome involving D; every target when there is none.
 - ``new_source`` -> ``stance_researcher:<actor profile>`` for each mentioned actor that has a
   profile. Others are listed in ``ignored_actors`` (known gap: docs/decisions.md "Router and bus").
-- ``heartbeat`` -> ``impact_analyst:<estimate>`` for the oldest current estimate: the least
-  recently refreshed, ties in numeric order of the id (:func:`refresh_order`).
+- ``heartbeat`` -> ``pending_cell:<outcome>|<target>`` for each pending cell with heartbeat
+  attempts left (phase 5g, :mod:`harness.runtime.pending`), and ``impact_analyst:<estimate>`` for
+  the oldest current estimate (runtime placeholders left out): the least recently refreshed, ties
+  in numeric order of the id (:func:`refresh_order`). The context lists ``pending_cells`` and the
+  cells whose attempts are used up (``pending_exhausted``).
 - ``user_edit`` -> ``planner``.
 
 Context is read at the event's step time ``created_at`` (never later than the clock), from the
@@ -52,6 +55,7 @@ from harness.core.models import (
 )
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
+from harness.runtime.pending import is_placeholder, pending_cells
 from harness.runtime.sources import iso
 from harness.store import RouteRecord, RunStore, StoreView
 from harness.store.logs import RouteStatus
@@ -225,11 +229,18 @@ class Router:
             related = _targets_citing(view, estimates, set(actors) | set(mentioned))
             tags = [f"stance_researcher:{a}" for a in actors]
         elif event.kind == "heartbeat":
-            oldest = min(estimates, key=refresh_order, default=None)
-            related, tags = [], []
+            cells = pending_cells(view, self._store, self._run_id, t)
+            todo = [c for c in cells if not c.exhausted]
+            extra["pending_cells"] = [c.summary() for c in todo]
+            extra["pending_exhausted"] = [c.summary() for c in cells if c.exhausted]
+            refreshable = [e for e in estimates if not is_placeholder(e)]
+            oldest = min(refreshable, key=refresh_order, default=None)
+            related = sorted({c.target_id for c in todo})
+            tags = [f"pending_cell:{c.key}" for c in todo]
             extra["oldest_estimate"] = None
             if oldest is not None:
-                related, tags = [oldest.target_id], [f"impact_analyst:{oldest.id}"]
+                related = sorted({*related, oldest.target_id})
+                tags.append(f"impact_analyst:{oldest.id}")
                 extra["oldest_estimate"] = {
                     "id": oldest.id,
                     "version": oldest.version,

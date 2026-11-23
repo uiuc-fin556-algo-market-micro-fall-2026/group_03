@@ -2224,3 +2224,26 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   current version's `created_at`). Ties go in natural order of the id, so runs of digits compare as numbers and
   `-6` comes before `-10`. The id carries the instance number, so this is the instance order, then outcome and
   target. Pending cells come before all of these (see "Pending cells at the heartbeat").
+
+### 2026-11-23 — Pending cells at the heartbeat (5g)
+- **Phase:** 5g
+- **Finding:** cells left pending by a failed run of the opening pass were never researched again. Nothing marked
+  them, and the heartbeat's text tie-break never reached them.
+- **Decision** (`harness/runtime/pending.py`, the router, both orchestrators; approved):
+  - **What is pending:** a pending cell is an outcome × target cell whose every current estimate is `pending`
+    (verifier estimates left out). In practice this is the opening pass's runtime placeholder.
+  - **Router:** at a heartbeat it tags each pending cell `pending_cell:<outcome>|<target>`, next to the usual
+    oldest estimate. Runtime placeholders are no longer candidates for that oldest-estimate refresh. The context
+    lists `pending_cells` and `pending_exhausted`.
+  - **Rule orchestrator:** research the pending cells first. Rerun the live analyst covering them, with a note
+    naming the cells and why they are pending. Spawn one analyst per outcome for cells no live analyst covers.
+    Otherwise it behaves as before.
+  - **LLM orchestrator:** it sees the same context, and its prompt says to research pending cells first unless the
+    budget is too low.
+  - **Bound** (ASSUMPTION, approved): at most `MAX_PENDING_RETRIES = 2` heartbeat attempts per cell. An attempt is
+    an executed spawn or rerun of an impact analyst covering the cell, issued by an orchestrator for an earlier
+    heartbeat, counted from the directive log (so a resume counts the same). A directive skipped for the budget is
+    a `noop` and is not counted.
+  - **After the bound:** the next heartbeat gives the placeholder one new version, "not estimated: retries
+    exhausted (2 heartbeat attempts; first: …)". The cell stays pending (never a number), and no heartbeat tags it
+    again.

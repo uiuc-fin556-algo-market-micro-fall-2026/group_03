@@ -50,7 +50,10 @@ Every directive needs a short `reason`.
    forecast is re-weighted by code. Answer it with `noop`.
 2. A new document about an actor goes to that actor's stance researcher. When a profile changed,
    the impact analysts whose estimates rest on that actor's claims may need a `rerun`.
-3. A heartbeat refreshes the oldest estimate.
+3. A heartbeat refreshes the oldest estimate. If `router_context.pending_cells` lists cells, first
+   research those: they have no estimate yet, because an earlier run failed or never started.
+   `rerun` the live impact analyst that covers them, or `spawn` one for them. Do this unless the
+   budget is too low. Cells in `pending_exhausted` have had their attempts: leave them.
 4. A scenario edit by the user goes to the planner.
 5. Spend the budget where an answer could change. When the budget is low, prefer `noop`.
 6. You have a few rounds per event. After your directives run you see their results; submit only

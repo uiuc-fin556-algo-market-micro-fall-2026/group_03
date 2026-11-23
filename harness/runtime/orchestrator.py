@@ -45,6 +45,7 @@ from harness.runtime.directives import (
     directive_list_schema,
 )
 from harness.runtime.instances import RoleInstance, RoleRegistry
+from harness.runtime.pending import PendingCell, mark_exhausted
 from harness.runtime.router import RoutedEvent, estimates_citing
 from harness.runtime.sources import iso
 from harness.store import LLMCallRecord, RunStore
@@ -126,8 +127,9 @@ class RuleOrchestrator:
     - ``new_source``: rerun (or spawn) the stance researcher of each tagged actor; then, for each
       actor whose profile the run changed, rerun the live analysts whose current estimates cite a
       claim about that actor.
-    - ``heartbeat``: rerun the oldest estimate (its writer, or the live instance covering its
-      cell), or spawn an analyst for that one cell.
+    - ``heartbeat``: with pending cells (phase 5g), research them: rerun the live analyst that
+      covers them, or spawn one analyst per outcome for the rest; else rerun the oldest estimate
+      (its writer, or the live instance covering its cell), or spawn an analyst for that one cell.
     - ``user_edit``: rerun (or spawn) the planner with the edit description; then spawn
       researchers for the actors it added.
     """
@@ -180,6 +182,11 @@ class RuleOrchestrator:
                     )
             return out
         if kind == "heartbeat":
+            pending = [
+                t.split(":", 1)[1] for t in state.routed.tags if t.startswith("pending_cell:")
+            ]
+            if pending:
+                return self._pending_cells(state, pending)
             est_ids = [t.split(":", 1)[1] for t in state.routed.tags if t.startswith("impact_")]
             if not est_ids:
                 return [Noop(reason="heartbeat with no estimate to refresh")]
@@ -209,6 +216,48 @@ class RuleOrchestrator:
         if planner is not None:
             return [Rerun(instance_id=planner.instance_id, notes=note, reason="user edit")]
         return [Spawn(role="planner", notes=note, reason="user edit")]
+
+    def _pending_cells(self, state: OrchestrationState, keys: list[str]) -> list[Directive]:
+        """Phase 5g: research the heartbeat's pending cells (``<outcome>|<target>`` keys)."""
+        reg = state.registry
+        reasons = {
+            f"{c['outcome_id']}|{c['target_id']}": c.get("reason")
+            for c in state.routed.context.get("pending_cells", [])
+        }
+        why = "heartbeat: research the pending cells"
+        by_outcome: dict[str, list[str]] = {}
+        for key in keys:
+            outcome_id, target_id = key.split("|", 1)
+            by_outcome.setdefault(outcome_id, []).append(target_id)
+        out: list[Directive] = []
+        for outcome_id, targets in by_outcome.items():
+            owners: dict[str, list[str]] = {}
+            orphans: list[str] = []
+            for t in targets:
+                owner = reg.live_for_cell(outcome_id, t)
+                if owner is None:
+                    orphans.append(t)
+                else:
+                    owners.setdefault(owner.instance_id, []).append(t)
+
+            def note(ts: list[str], oid: str = outcome_id) -> str:
+                said = sorted({str(r) for t in ts if (r := reasons.get(f"{oid}|{t}"))})
+                was = f" ({'; '.join(said)})" if said else ""
+                return f"No estimate yet for outcome {oid}, target(s) {', '.join(ts)}{was}."
+
+            for iid, ts in owners.items():
+                out.append(Rerun(instance_id=iid, notes=note(ts), reason=why))
+            if orphans:
+                out.append(
+                    Spawn(
+                        role="impact_analyst",
+                        outcome_id=outcome_id,
+                        target_ids=orphans,
+                        notes=note(orphans),
+                        reason=why,
+                    )
+                )
+        return out
 
     def _profiles_changed(self, state: OrchestrationState) -> list[Directive]:
         actors = [t.split(":", 1)[1] for t in state.routed.tags if t.startswith("stance_")]
@@ -540,6 +589,7 @@ class OrchestratedHandler:
         *,
         max_rounds: int = DEFAULT_MAX_ROUNDS,
         budget: Callable[[], BudgetUsage] | None = None,
+        store: RunStore | None = None,
     ) -> None:
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
@@ -547,12 +597,16 @@ class OrchestratedHandler:
         self._executor = executor
         self._max_rounds = max_rounds
         self._budget = budget
+        self._store = store  # phase 5g: marks pending cells whose heartbeat attempts are used up
 
     async def __call__(self, routed: RoutedEvent) -> None:
         await asyncio.to_thread(self.handle, routed)
 
     def handle(self, routed: RoutedEvent) -> EventResult:
         event = routed.event
+        if self._store is not None and routed.context.get("pending_exhausted"):
+            cells = [PendingCell.from_summary(c) for c in routed.context["pending_exhausted"]]
+            mark_exhausted(self._store, cells, event.created_at)
         rounds: list[RoundResult] = []
         previous: list[DirectiveOutcome] = []
         previous_source: DirectiveSource | None = None

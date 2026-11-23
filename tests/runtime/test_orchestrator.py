@@ -673,3 +673,84 @@ def test_the_trimmed_state_of_19_instances_is_small() -> None:
     before = len(json.dumps([i.summary() for i in insts], ensure_ascii=False, indent=1))
     after = len(_escape([instance_view(i) for i in insts]))
     assert after < 9_000 and after < before / 3, (before, after)  # measured: 34119 -> 7992
+
+
+# ------------------------------------------------------------------ pending cells (phase 5g)
+
+
+def pending_beat(
+    *cells: tuple[str, str], reason: str = "impact_analyst#1 stopped with status llm_error"
+) -> RoutedEvent:
+    ctx = {
+        "pending_cells": [
+            {
+                "outcome_id": o,
+                "target_id": t,
+                "estimate_id": f"est_x_{o}_{t}",
+                "reason": reason,
+                "attempts": 0,
+            }
+            for o, t in cells
+        ]
+    }
+    return routed(
+        beat(24), "impact_analyst:est_1", *(f"pending_cell:{o}|{t}" for o, t in cells), **ctx
+    )
+
+
+def test_the_rules_rerun_the_live_analyst_that_covers_pending_cells(store: RunStore) -> None:
+    ex = executor(store)
+    adopt_analyst(ex, "impact_analyst#1", ("out_D_yes", ["tgt_b", "tgt_c"]))
+    d = RuleOrchestrator(store).decide(
+        state(pending_beat(("out_D_yes", "tgt_b"), ("out_D_yes", "tgt_c")), ex)
+    )
+    [item] = d.items
+    assert isinstance(item, Rerun) and item.instance_id == "impact_analyst#1"
+    assert item.reason == "heartbeat: research the pending cells"
+    assert item.notes is not None
+    assert "out_D_yes" in item.notes and "tgt_b, tgt_c" in item.notes and "llm_error" in item.notes
+
+
+def test_the_rules_spawn_one_analyst_per_outcome_for_uncovered_pending_cells(
+    store: RunStore,
+) -> None:
+    ex = executor(store)
+    adopt_analyst(ex, "impact_analyst#1", ("out_D_yes", ["tgt_b"]))
+    r = pending_beat(
+        ("out_D_yes", "tgt_b"), ("out_D_yes", "tgt_c"), ("out_C_no", "tgt_a"), ("out_C_no", "tgt_c")
+    )
+    items = RuleOrchestrator(store).decide(state(r, ex)).items
+    assert [
+        (
+            type(i).__name__,
+            getattr(i, "instance_id", None),
+            getattr(i, "outcome_id", None),
+            getattr(i, "target_ids", None),
+        )
+        for i in items
+    ] == [
+        ("Spawn", None, "out_C_no", ["tgt_a", "tgt_c"]),  # tags come sorted
+        ("Rerun", "impact_analyst#1", None, None),
+        ("Spawn", None, "out_D_yes", ["tgt_c"]),
+    ]
+
+
+def test_without_pending_cells_the_heartbeat_refreshes_the_oldest(store: RunStore) -> None:
+    ex = executor(store)
+    items = (
+        RuleOrchestrator(store).decide(state(routed(beat(24), "impact_analyst:est_1"), ex)).items
+    )
+    [item] = items
+    assert isinstance(item, Spawn) and item.reason == "heartbeat: refresh the oldest estimate"
+
+
+def test_the_llm_sees_the_pending_cells(store: RunStore) -> None:
+    llm = FakeLLM([submit([noop()])])
+    ex = executor(store)
+    make_llm_orch(store, llm, ex).decide(state(pending_beat(("out_D_yes", "tgt_b")), ex))
+    system = llm.calls[0].system
+    start = system.index("<orchestration_state>") + len("<orchestration_state>")
+    payload = json.loads(system[start : system.index("</orchestration_state>")])
+    [cell] = payload["router_context"]["pending_cells"]
+    assert (cell["outcome_id"], cell["target_id"]) == ("out_D_yes", "tgt_b")
+    assert "pending_cells" in system.split("</orchestration_state>")[1]  # the prompt explains them

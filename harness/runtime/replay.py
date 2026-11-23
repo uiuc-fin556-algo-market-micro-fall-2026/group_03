@@ -435,10 +435,16 @@ class ReplayRunner:
         if resume:
             changelog.rewrite()
         normal = ForecastingHandler(
-            OrchestratedHandler(orch, executor, budget=meter.usage), forecaster, changelog, panel
+            OrchestratedHandler(orch, executor, budget=meter.usage, store=store),
+            forecaster,
+            changelog,
+            panel,
         )
         degraded = ForecastingHandler(  # the panel's code gates still run; LLM judges wait
-            OrchestratedHandler(rule, executor, budget=meter.usage), forecaster, changelog, panel
+            OrchestratedHandler(rule, executor, budget=meter.usage, store=store),
+            forecaster,
+            changelog,
+            panel,
         )
         # A fresh run's first day includes the initial pass (approved Q1); a resumed day starts
         # at the checkpoint's totals.
