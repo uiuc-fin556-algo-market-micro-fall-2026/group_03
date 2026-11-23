@@ -180,6 +180,30 @@ def test_a_clean_first_estimate_gets_one_review_call_and_is_accepted(world) -> N
     assert [e.id for e in acc.estimates] == [EST_ID]
 
 
+def test_the_judges_are_told_the_reviews_time_not_the_setups(world) -> None:  # type: ignore[no-untyped-def]
+    """Phase 5g: the setup ran at T0; a review at AS_OF tells both judges AS_OF."""
+    store, setup = world
+    assert setup.as_of == T0 < AS_OF
+    put(store)
+    indep = {
+        "outcome_id": OUTCOME,
+        "target_id": TARGET,
+        "status": "estimated",
+        "mean": -0.025,
+        "sd": 0.03,
+        "horizon_days": 1,
+        "claim_ids": ["clm_stance_researcher-1_001"],
+        "method": "own reading",
+    }
+    j = Judges(["pass"], independent=indep)
+    panel(world, j, double_estimate_sample_rate=1.0).review(AS_OF, EVENT)
+    assert j.by_role("reasoning_reviewer") == 1 and j.by_role("independent_analyst") >= 1
+    for req in j.calls:
+        assert f"Current time (as_of): {AS_OF.isoformat()}" in req.system
+        assert T0.isoformat() not in req.system
+    assert setup.as_of == T0  # the run's setup itself is unchanged
+
+
 def test_nothing_is_reviewed_twice(world) -> None:  # type: ignore[no-untyped-def]
     store, _ = world
     put(store)

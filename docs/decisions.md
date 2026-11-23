@@ -2192,3 +2192,12 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - With a budget used up, the rule fallback drops its spawns and reruns of LLM roles. One `noop` takes their place,
     with a reason that names what was skipped and why, and one log line. The market attributor is kept: its code
     step runs without the LLM.
+
+### 2026-11-23 — The reasoning reviewer is told the review's time (5g)
+- **Phase:** 5g
+- **Finding:** in the stage 2a run the reviewer escalated `est_impact_analyst-11_out_GOV_XX_no_tgt_SYN_XXUT` v2,
+  reviewed at 2026-10-03T23:00Z, for "look-ahead": its prompt said `as_of` was 2026-09-30T23:00Z, the run's start.
+  The code `point_in_time` gate passed. The panel handed the judges the opening setup, whose scenario block prints
+  `setup.as_of`. The role launcher already replaced that time with the event's.
+- **Decision** (`harness/verify/panel.py`): both judges (the reasoning review and the independent double estimate)
+  get the setup with `as_of` set to the review's time. Reviews and escalations already stored are not rewritten.

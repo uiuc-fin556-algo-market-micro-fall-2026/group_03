@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hashlib import sha256
 from typing import Any
@@ -464,7 +464,9 @@ class VerifierPanel:
             rows += [g.skipped("reasoning_review", disabled, "llm")]
             return done("awaiting_review", [f"LLM judges not run: {disabled}"])
 
-        setup = self._setup()
+        # Phase 5g: the judges' scenario block shows the review's time, not the setup's (a reviewer
+        # told the run's start time took a later, visible claim for look-ahead).
+        setup = replace(self._setup(), as_of=at)
         trail = self._store.logs.tool_calls(run_id=self._run_id, agent_id=est.created_by)
         rev = run_reasoning_review(
             self.cfg,
