@@ -32,6 +32,7 @@ from harness.llm.client import (  # noqa: E402
     Usage,
 )
 from harness.runtime.replay import (  # noqa: E402
+    ReplayBudgetReached,
     ReplayError,
     ReplayInterrupted,
     ReplayResult,
@@ -92,6 +93,7 @@ def replay(
     resume: bool = False,
     edits: bool = True,
     end: datetime = END,
+    stop_on_budget: bool = False,
 ) -> ReplayResult:
     cfg = cfg or config()
     edits_path = None
@@ -109,6 +111,7 @@ def replay(
             end=end,
             orchestrator=orchestrator,
             edits=edits_path,  # type: ignore[arg-type]
+            stop_on_budget=stop_on_budget,
         ),
         git_commit="0" * 40,
         stop_after=stop_after,
@@ -326,3 +329,43 @@ def test_an_exhausted_run_cap_degrades_every_remaining_day(tmp_path: Path) -> No
         assert {e for r in runs for e in r.errors} == {"the LLM budget for the run is used up"}
         assert {r.source for r in after} == {"rule"}  # no LLM orchestrator call, no fallback noise
         assert all(r.created_at == START for r in s.logs.llm_calls(run_id=RUN))
+
+
+# ------------------------------------------------------------------ stop at a cap (7c)
+
+
+def test_stop_on_budget_stops_at_the_run_cap_and_resumes_with_a_raised_cap(
+    baseline: ReplayResult, tmp_path: Path
+) -> None:
+    """7c: a capped stage stops instead of running on in budget-fallback mode; raising the cap
+    and resuming from the last day checkpoint does the same work as an uncapped run (the digest
+    differs only because the stored budget remainders name the caps)."""
+    run_dir = tmp_path / "run"
+    with pytest.raises(ReplayBudgetReached, match="max_llm_calls_per_run") as stop:
+        replay(run_dir, cfg=config(max_llm_calls_per_run=50), stop_on_budget=True)
+    assert stop.value.reason == "max_llm_calls_per_run" and stop.value.resumable
+    import json
+
+    m = json.loads((run_dir / "run_manifest.json").read_text())
+    assert m["finished"] is False and m["degraded_days"] == []
+    resumed = replay(run_dir, cfg=config(max_llm_calls_per_run=200), resume=True)
+    assert resumed.degraded_days == [] and resumed.days[-1].clock_time == END
+    assert resumed.llm_calls == baseline.llm_calls
+    assert [(d.day, d.events_handled) for d in resumed.days] == [
+        (d.day, d.events_handled) for d in baseline.days
+    ]
+
+
+def test_stop_on_budget_stops_at_a_day_cap(tmp_path: Path) -> None:
+    with pytest.raises(ReplayBudgetReached, match="max_llm_calls_per_day") as stop:
+        replay(
+            tmp_path / "run",
+            cfg=config(max_llm_calls_per_event=4, max_llm_calls_per_day=6),
+            stop_on_budget=True,
+        )
+    assert not stop.value.resumable  # it stopped on the first day: no checkpoint yet
+
+
+def test_without_stop_on_budget_a_cap_still_degrades(tmp_path: Path) -> None:
+    result = replay(tmp_path / "run", cfg=config(max_llm_calls_per_run=50))
+    assert result.days[-1].clock_time == END and result.degraded_days

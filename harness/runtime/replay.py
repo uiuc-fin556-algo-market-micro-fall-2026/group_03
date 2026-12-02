@@ -119,6 +119,17 @@ class StepControl(Protocol):
     def after_step(self, now: datetime) -> None: ...
 
 
+class ReplayBudgetReached(RuntimeError):
+    """A run or day cap was reached and ``stop_on_budget`` is set (7c): the replay stops instead
+    of going on with the rule orchestrator and no LLM roles. ``resumable`` says whether a day
+    checkpoint exists; a resume (with the cap raised) restarts from it, redoing the partial day."""
+
+    def __init__(self, reason: str, at: datetime, *, resumable: bool) -> None:
+        self.reason, self.at, self.resumable = reason, at, resumable
+        where = "resume from the last day checkpoint" if resumable else "no day checkpoint yet"
+        super().__init__(f"{reason} reached at {iso(at)}; stopped ({where})")
+
+
 class ReplayInterrupted(RuntimeError):
     """Raised by the ``stop_after`` test hook to simulate a crash mid-run."""
 
@@ -132,6 +143,9 @@ class ReplaySettings:
     edits: Path | None = None
     max_concurrency: int = 1
     initial_pass: bool = True
+    # 7c: stop at a run or day cap instead of degrading to rules. Not part of ``key()``: it
+    # changes nothing while the caps hold, and a resume may set it either way.
+    stop_on_budget: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "start", ensure_utc(self.start))
@@ -456,8 +470,26 @@ class ReplayRunner:
 
         degraded_reason = DEGRADED_REASON
 
+        def stop_if_capped(t: datetime) -> None:
+            if not s.stop_on_budget:
+                return
+            reason = meter.exhausted_run_cap or meter.exhausted_day_cap
+            if reason is None:
+                return
+            try:
+                latest_day_checkpoint(self.run_dir)
+                resumable = True
+            except ReplayError:
+                resumable = False
+            log.warning("%s: %s reached at %s; stopping", self.run_id, reason, iso(t))
+            raise ReplayBudgetReached(reason, t, resumable=resumable)
+
+        if not resume:
+            stop_if_capped(now)  # the opening pass used the cap up
+
         def handler_for(t: datetime) -> ForecastingHandler:
             nonlocal degraded_reason
+            stop_if_capped(t)
             if day.degraded_at is None and (meter.run_exhausted or meter.day_exhausted):
                 day.degraded_at = t
                 run_out = meter.run_exhausted
@@ -808,6 +840,7 @@ def _tokens(meter: LayeredBudgetMeter) -> int:
 
 __all__ = [
     "ReplayError",
+    "ReplayBudgetReached",
     "ReplayInterrupted",
     "ReplayStopped",
     "StepControl",

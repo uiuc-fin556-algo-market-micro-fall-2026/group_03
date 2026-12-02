@@ -212,3 +212,16 @@ def test_dataset_override_is_recorded_and_reused_on_resume(
     with pytest.raises(SystemExit) as exc:
         run_argv(cli, [*base, "--end", WINDOW[3], "--resume", "r", "--dataset", str(other)])
     assert exc.value.code == 2 and "dataset differs" in capsys.readouterr().err
+
+
+def test_stop_on_budget_exits_3_and_names_the_cap(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The opening pass alone uses more than 5 calls: the run stops before its first event.
+    code = run(cli, tmp_path, "--run-id", "capped", "--max-llm-calls", "5", "--stop-on-budget")
+    assert code == 3
+    captured = capsys.readouterr()
+    assert "run id: capped" in captured.out
+    assert "max_llm_calls_per_run reached" in captured.err and "no day checkpoint" in captured.err
+    m = json.loads((tmp_path / "capped" / "run_manifest.json").read_text())
+    assert m["finished"] is False

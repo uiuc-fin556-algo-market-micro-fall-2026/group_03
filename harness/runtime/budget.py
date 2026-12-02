@@ -90,6 +90,18 @@ class LayeredBudgetMeter(BudgetMeter):
         with self._lock:
             return self._day_reason() is not None
 
+    @property
+    def exhausted_run_cap(self) -> str | None:
+        """The run cap that is used up (``max_llm_calls_per_run`` / ``max_tokens_per_run``)."""
+        with self._lock:
+            return super()._reason()
+
+    @property
+    def exhausted_day_cap(self) -> str | None:
+        """The day cap that is used up (``max_llm_calls_per_day`` / ``per_day``)."""
+        with self._lock:
+            return self._day_reason()
+
     # ------------------------------------------------------------------ the checks
 
     def _day_reason(self) -> str | None:

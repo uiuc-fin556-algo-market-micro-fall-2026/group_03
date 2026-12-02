@@ -50,13 +50,14 @@ run-static:
 # changelog.md, run_manifest.json and checkpoints/. Defaults: STEP=1h ORCH=rule.
 # Example: make replay SCENARIO=scenarios/midterms_2026_synthetic.yaml \
 #            START=2026-10-01T00:00:00Z END=2026-10-15T00:00:00Z ORCH=llm MAX_LLM_CALLS=150
-# Optional: EDITS=file.yaml (user edits), RESUME=<run_id>, MAX_LLM_CALLS=n, MAX_TOKENS=n.
+# Optional: EDITS=file.yaml (user edits), RESUME=<run_id>, MAX_LLM_CALLS=n, MAX_TOKENS=n,
+# STOP_ON_BUDGET=1 (exit 3 at a run or day cap instead of degrading to rules; then raise it and RESUME).
 # Phase 4e: DATASET=path (another dataset folder, e.g. a seed from `make synth SEED=n`);
 # FROM_RUN=<run_id> forks a new run from that run's latest day checkpoint (START comes from it;
 # MAX_LLM_CALLS / MAX_TOKENS then cap the fork's own calls). START is not needed with RESUME either.
 replay:
-	@test -n "$(SCENARIO)" -a -n "$(END)" -a -n "$(START)$(RESUME)$(FROM_RUN)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [FROM_RUN=run_id] [DATASET=path] [MAX_LLM_CALLS=n] [MAX_TOKENS=n]"; exit 2; }
-	uv run python scripts/replay.py --scenario $(SCENARIO) $(if $(START),--start $(START)) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(FROM_RUN),--from-run $(FROM_RUN)) $(if $(DATASET),--dataset $(DATASET)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS))
+	@test -n "$(SCENARIO)" -a -n "$(END)" -a -n "$(START)$(RESUME)$(FROM_RUN)" || { echo "usage: make replay SCENARIO=path START=iso-time END=iso-time [STEP=1h] [ORCH=rule|llm] [EDITS=file] [RESUME=run_id] [FROM_RUN=run_id] [DATASET=path] [MAX_LLM_CALLS=n] [MAX_TOKENS=n] [STOP_ON_BUDGET=1]"; exit 2; }
+	uv run python scripts/replay.py --scenario $(SCENARIO) $(if $(START),--start $(START)) --end $(END) --step $(or $(STEP),1h) --orch $(or $(ORCH),rule) $(if $(EDITS),--edits $(EDITS)) $(if $(RESUME),--resume $(RESUME)) $(if $(FROM_RUN),--from-run $(FROM_RUN)) $(if $(DATASET),--dataset $(DATASET)) $(if $(MAX_LLM_CALLS),--max-llm-calls $(MAX_LLM_CALLS)) $(if $(MAX_TOKENS),--max-tokens $(MAX_TOKENS)) $(if $(STOP_ON_BUDGET),--stop-on-budget)
 
 # Score a finished replay against its dataset's synthetic truth (phase 4e, full-system tier).
 # Writes runs/<RUN>/score.md and score.json. No LLM. Exits non-zero when a check fails.

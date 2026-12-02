@@ -362,6 +362,23 @@ scenario for the phase 4e full-system tier (same settings, larger budgets that a
 header). Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.
 
+`STOP_ON_BUDGET=1` (phase 7c) stops the replay with exit status 3 at the first event after a run or day cap is
+used up, instead of running on with the rules and no LLM roles. It prints which cap and the run id. Raise the cap
+(`MAX_LLM_CALLS` / `MAX_TOKENS`) and run again with `RESUME=<run_id>`: the run restarts from its last daily
+checkpoint and redoes the partial day. A run that stops during its opening pass has no checkpoint yet and must be
+started again.
+
+To check that a replay worked without seeing any forecast:
+
+```
+uv run python scripts/run_health.py runs/<run_id>
+```
+
+prints the run's errors, empty cells (outcome x target cells with no estimate), budget fallbacks, look-ahead
+signals (point-in-time gate failures, clipped `as_of` requests, escalations that mention look-ahead) and the
+models that answered, and never a forecast value. **You should see** the run line, the LLM line, the four sections
+and `result: clean` (exit 0) or `result: to look at: …` (exit 1).
+
 ### Scoring against the synthetic truth (phase 4)
 
 ```

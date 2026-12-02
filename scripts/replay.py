@@ -3,7 +3,7 @@
     uv run python scripts/replay.py --scenario scenarios/midterms_2026_synthetic.yaml \\
         --start 2026-10-01T00:00:00Z --end 2026-10-15T00:00:00Z [--step 1h] [--orch rule|llm] \\
         [--edits edits.yaml] [--max-llm-calls N] [--max-tokens N] [--runs-dir runs] \\
-        [--run-id ID] [--resume ID] [--dataset PATH] [--from-run ID]
+        [--run-id ID] [--resume ID] [--dataset PATH] [--from-run ID] [--stop-on-budget]
 
 Writes ``runs/<run_id>/store.sqlite``, ``changelog.md``, ``run_manifest.json`` and
 ``checkpoints/``. ``--resume <run_id>`` continues that run from its last checkpoint (same scenario,
@@ -16,6 +16,10 @@ latest day checkpoint with a new ``--end`` (and ``--orch``): the parent's work (
 opening research pass) is reused and the parent is left unchanged. In a fork, ``--max-llm-calls``
 and ``--max-tokens`` (or the scenario's run caps) apply to the fork's own calls, on top of what
 the parent spent. ``--start`` is taken from the parent's (or a resumed run's) manifest.
+
+``--stop-on-budget`` stops the replay (exit 3) at the first event after a run or day cap is
+reached, instead of going on with the rule orchestrator and no LLM roles. Raise the cap and
+``--resume``: the run restarts from its last day checkpoint, redoing the partial day.
 
 The LLM backend comes from ``HARNESS_LLM_BACKEND`` (empty: the ``claude`` CLI on your
 subscription login) and concurrency from ``HARNESS_LLM_MAX_CONCURRENCY`` (default 1 here, so a
@@ -44,6 +48,7 @@ from harness.core.scenario_config import ScenarioConfigError, load_scenario  # n
 from harness.data.filestore import FileStoreAdapter  # noqa: E402
 from harness.llm.client import LLMClient, get_llm_client  # noqa: E402
 from harness.runtime.replay import (  # noqa: E402
+    ReplayBudgetReached,
     ReplayError,
     ReplayRunner,
     ReplaySettings,
@@ -87,6 +92,11 @@ def main(
     parser.add_argument("--max-tokens", type=int, help="override max_tokens_per_run")
     parser.add_argument("--dataset", type=Path, help="dataset folder (default: the scenario's)")
     parser.add_argument("--from-run", metavar="RUN_ID", help="fork from this run's checkpoint")
+    parser.add_argument(
+        "--stop-on-budget",
+        action="store_true",
+        help="stop (exit 3) when a run or day cap is reached instead of degrading to rules",
+    )
     args = parser.parse_args(argv)
 
     if env is None:
@@ -146,6 +156,7 @@ def main(
             orchestrator=args.orch,
             edits=args.edits,
             max_concurrency=concurrency,
+            stop_on_budget=args.stop_on_budget,
         )
         if earlier is not None and earlier.get("scenario_id") != cfg.scenario.id:
             raise ValueError(
@@ -188,6 +199,16 @@ def main(
         result = runner.run(resume=bool(args.resume or args.from_run))
     except ReplayError as exc:
         parser.error(str(exc))
+    except ReplayBudgetReached as exc:
+        print(f"run id: {run_dir.name}")
+        print(f"stopped: {exc}", file=sys.stderr)
+        if exc.resumable:
+            print(
+                f"raise the cap (--max-llm-calls / --max-tokens or the scenario) and run again "
+                f"with --resume {run_dir.name}",
+                file=sys.stderr,
+            )
+        return 3
     u = cfg.scenario.budget
     print(
         f"run id: {run_dir.name}" + (f" (store run id {run_id})" if run_id != run_dir.name else "")
