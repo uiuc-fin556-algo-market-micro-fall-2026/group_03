@@ -112,7 +112,8 @@ Trading, order placement, live ingestion beyond the optional 7d, sentiment-indic
 - [x] Canonical recorded dataset built; it passes the contract tests; data quality report written.
       _(`make build-real`; the builder's output on the raw samples runs the phase 1 contract tests; the real
       dataset passes schema validation and the point-in-time spot check; report in `runs/data-quality/`.)_
-- [ ] Config frozen and tagged before the first real replay.
+- [x] Config frozen and tagged before the first real replay. _(`real-replay-v1`, 2026-12-02: every setting written
+      out; run plan, caps and evaluation rules in `docs/decisions.md` "7c freeze".)_
 - [ ] Real replay run with both orchestrators; `real-eval.md` written, including the sample-size caveat.
 
 ## Phase 7 summary

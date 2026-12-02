@@ -2519,3 +2519,66 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     misaligned.
 - **Options considered:** none needed. The quant code is index-based and was already frequency-free.
 - **Reason:** the spec asks for daily-frequency tests if none existed; there were none.
+
+### 2026-12-02 — 7c freeze: the real replay's run config (`real-replay-v1`)
+- **Phase:** 7c. Plan approved by the user on 2026-12-02 (budget split, baseline yes, stop at caps).
+- **Frozen:** `scenarios/midterms_2026_real.yaml` (status FROZEN) with the signed-off companion files
+  (`.contracts`, `.actors`, `.targets`, `.build`), committed and tagged `real-replay-v1` before any real-LLM run.
+  Every field of `trigger_rules`, `budget`, `research`, `analysis` and `verify` is written out
+  (`venue_of_record` is unset: one venue). A test checks this (`tests/core/test_real_scenario_configs.py`). Any
+  later change is a new, separately reported run.
+- **Model:** `claude-opus-5-5`, fixed in code (`harness/llm/client.py` `DEFAULT_MODEL`; the CLI client has no
+  setting that changes it). The health check lists the model of every call.
+- **Settings that differ from the synthetic eval scenario:**
+  - `analysis.factor_ids` [MKT, SECTOR_TECH, RATES]: few factors, for about 11 daily driver moves. VOL is stamped
+    16:15 and never used.
+  - `event_estimation_bars` 40 (at most 44 daily returns exist before 2026-10-20); `event_window_bars` 1.
+  - `budget`: per event 400k tokens / 40 calls; per day 12M / 1,200 calls (the opening pass for 47 targets is
+    expected near 1,000 calls); run caps 2,000 calls / 20M tokens (stage A).
+  - Everything else (trigger rules 5 pts / PT1H / PT30M / floor 0 / PT24H heartbeat, research shares, bayesian
+    aggregation and its settings, verifier thresholds) is the synthetic eval's value. None was tuned on the
+    recorded data.
+- **Run plan** (all `ORCH=llm` except the baseline; step 1h; `STOP_ON_BUDGET=1`; `HARNESS_LLM_MAX_CONCURRENCY=2`):
+  1. **Plumbing slice:** `make replay SCENARIO=scenarios/midterms_2026_real.yaml START=2026-10-20T01:00:00Z
+     END=2026-10-21T00:00:00Z ORCH=llm STOP_ON_BUDGET=1`: the opening pass plus Oct 20. The only report is
+     `scripts/run_health.py` (errors, empty cells, budget fallbacks, look-ahead signals). Stop for the user's go.
+  2. **Stage A:** if the slice is clean, a fork of it (`FROM_RUN`) to `2026-11-03T00:00:00Z`. Stage A's caps
+     (2,000 calls / 20M tokens) cover the slice and the fork together, so the fork gets
+     `MAX_LLM_CALLS` = 2,000 minus the slice's calls and `MAX_TOKENS` = 20M minus its tokens. If the slice is not
+     clean: the slice is discarded, only code is fixed (no setting), the fix is recorded and tagged
+     `real-replay-v1-fix1` (a pushed tag is never moved), and stage A starts fresh.
+  3. **Stage B:** a fork of stage A to `2026-11-05T00:00:00Z` (both resolutions at about 05:00Z on Nov 4 and the
+     Nov 4 close at 21:00Z), with its own `MAX_LLM_CALLS=1500 MAX_TOKENS=15000000`. Stages A and B total
+     3,500 calls / 35M tokens.
+  4. **Baseline:** a fork of the plumbing slice with `ORCH=rule` to `2026-11-05T00:00:00Z`, with its own
+     `MAX_LLM_CALLS=1200 MAX_TOKENS=12000000`, reported separately. It shares the opening pass with the LLM run,
+     so the two differ only in the orchestrator after Oct 20.
+- **Caps stop the run** (user decision): with `STOP_ON_BUDGET=1` a run that uses up a run or day cap stops (exit 3)
+  at the next event instead of degrading to rules. The user decides whether to raise the cap; that is recorded here
+  as a decision. The run then resumes from its last daily checkpoint (`RESUME=<run_id>`), redoing the partial day.
+  Per-event caps still end a single event's research early, as in every earlier run; the health check counts those
+  as budget fallbacks.
+- **Commits:** a run-log entry here after each stage (run id, commit, digest, usage, degraded days, health counts;
+  no forecasts). Nothing under `data/` or `runs/` is committed.
+- **Evaluation rules, fixed now, before any result** (`harness/eval/recorded.py` comes after stage B, with the
+  user's go-ahead):
+  - **Realized outcome:** D wins House and D wins Senate (both contracts resolved yes). The forecast read is each
+    target's last forecast at or before the result became clear. That is the first time both driver contracts
+    traded at or above 0.95 (`last`), or else `resolved_at`.
+  - **Realized abnormal return:** the target's daily return net of the factor model (MKT, SECTOR_TECH, RATES),
+    fit on the 40 bars before the event bar. It is taken over 1 and 5 trading days from the first close after the
+    result became clear. The forecast is for one trading day (`horizon_days` 1), so the 5-day comparison is
+    reported as a secondary, labelled check against the same forecast.
+  - **Coverage:** the share of targets whose 1-day realized abnormal return falls inside the forecast's 80% and 95%
+    intervals for the realized cell, plus the mean error. Primary set: the 23 original thematic stocks; secondary:
+    all 47, labelled.
+  - **Negative controls:** KO, PEP, PG, MCD should end as "no detectable effect" (null is a result, never 0.0).
+  - **Stability:** forecast changes per target, split by trigger (market move, new document, heartbeat) from the
+    changelog.
+  - **Synthetic vs real:** the same metrics next to the synthetic full-tier runs.
+  - **Sample size:** one election is one draw; the write-up says what this can and cannot show.
+- **Seen at freeze time** (no target data): a no-LLM smoke replay (`HARNESS_LLM_BACKEND=fake`, scratch folder) over
+  the whole window ran without errors: 40 document events, 15 heartbeats, 2 resolutions and only **2 market-move
+  events**. The frozen 5-point / 1-hour rule rarely fires on these quotes, so research in stage A is driven by
+  documents and heartbeats. The rule was kept as frozen (not tuned on the data); this is noted for the write-up.
+- **Reason:** spec §7c (freeze before running) and the user's plan approval.

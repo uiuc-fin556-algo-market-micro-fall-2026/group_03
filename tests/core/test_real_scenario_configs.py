@@ -46,9 +46,52 @@ def test_real_scenario_loads() -> None:
 
 def test_scenario_does_not_reveal_roles() -> None:
     # The planner reads the scenario; which stocks are controls must not be in it.
-    text = SCENARIO.read_text(encoding="utf-8").lower()
+    # (The setting name placebo_windows is a method setting, not a role.)
+    text = SCENARIO.read_text(encoding="utf-8").lower().replace("placebo_windows", "")
     for word in ("negative_control", "negative control", "placebo", "comparison"):
         assert word not in text
+
+
+# ------------------------------------------------------------------ the 7c freeze (real-replay-v1)
+
+
+def test_scenario_is_frozen_with_every_setting_written_out() -> None:
+    """7c: no code default may change underneath the frozen run, so each section lists every field
+    of its model (venue_of_record is unset on purpose: one venue)."""
+    from harness.core.models import Budget, TriggerRules
+    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+
+    text = SCENARIO.read_text(encoding="utf-8")
+    assert "Status: FROZEN for run real-replay-v1" in text
+    raw = _yaml(SCENARIO)
+    sections = {
+        "trigger_rules": TriggerRules,
+        "budget": Budget,
+        "research": ResearchSettings,
+        "analysis": AnalysisSettings,
+        "verify": VerifySettings,
+    }
+    for name, model in sections.items():
+        missing = set(model.model_fields) - set(raw[name]) - {"venue_of_record"}
+        assert not missing, (name, missing)
+
+
+def test_frozen_values_fit_daily_bars_and_the_approved_caps() -> None:
+    cfg = load_scenario(SCENARIO, created_at=T0)
+    a, b = cfg.analysis, cfg.scenario.budget
+    assert a.event_estimation_bars <= 45 and a.event_window_bars == 1
+    assert "VOL" not in a.factor_ids and a.factor_ids == ["MKT", "SECTOR_TECH", "RATES"]
+    assert a.aggregation == "bayesian" and cfg.verify.enabled
+    assert cfg.research.horizon_days == 1.0
+    # Stage A's caps (approved 2026-12-02: 3,500 calls / 35M tokens over stages A and B).
+    assert (b.max_llm_calls_per_run, b.max_tokens_per_run) == (2000, 20_000_000)
+    assert b.max_llm_calls_per_day >= 1000 and b.per_day >= 10_000_000  # the opening pass's day
+
+
+def test_the_replay_model_is_pinned() -> None:
+    from harness.llm.client import DEFAULT_MODEL
+
+    assert DEFAULT_MODEL == "claude-opus-5-5"
 
 
 # ------------------------------------------------------------------ contracts

@@ -1,21 +1,22 @@
 # 2026 US midterms, RECORDED replay (phase 7). Real Kalshi markets and real companies.
-# Status: DRAFT (7b). Drivers and targets are set here for sign-off; every other setting is a model default until
-# the phase 7c freeze, which writes them all out, commits and tags the file (real-replay-v1) before the first real
-# replay (docs/phases/phase-7.md §7c).
+# Status: FROZEN for run real-replay-v1 (phase 7c, 2026-12-02). Every setting is written out below, so no code
+# default can change underneath the run. Changing anything after this tag is a new, separately reported run
+# (docs/phases/phase-7.md §7c; docs/decisions.md "7c freeze").
 #
-# Companion files (same folder):
-# - midterms_2026_real.contracts.yaml: which Kalshi contract is which driver (human sign-off).
-# - midterms_2026_real.actors.yaml: the actors and how documents are tagged (human sign-off).
+# Companion files (same folder; signed off 2026-12-02):
+# - midterms_2026_real.contracts.yaml: which Kalshi contract is which driver.
+# - midterms_2026_real.actors.yaml: the actors and how documents are tagged.
 # - midterms_2026_real.targets.yaml: each target's role and reason, read only by the evaluation. Roles stay out
 #   of this file, because the planner reads the scenario.
 #
-# The dataset is built by `make build-real` (phase 7b) into data/recorded/ (git-ignored).
+# The dataset is built by `make build-real` (phase 7b) into data/recorded/ (git-ignored). Bars are DAILY,
+# stamped 16:00 New York; driver quotes are 1-minute trade buckets with `last` only (docs/decisions.md).
 #
-# For the 7c freeze (not settled here):
-# - The bars are DAILY (docs/decisions.md). The default analysis.event_estimation_bars (70) is more than the
-#   roughly 45 daily bars before the Kalshi data starts on 2026-10-20.
-# - The trigger rules were tuned on hourly synthetic quotes; the recorded quotes are 1-minute buckets.
-# - Proposed factor controls: MKT, SECTOR_TECH, RATES (few, because there are only about 11 daily driver moves).
+# Run plan (docs/decisions.md "7c freeze"): window 2026-10-20T01:00Z -> 2026-11-05T00:00Z, step 1h, LLM
+# orchestrator, model claude-opus-5-5 (harness/llm/client.py DEFAULT_MODEL), STOP_ON_BUDGET=1.
+# Stage A (plumbing slice to 2026-10-21T00:00Z, then a fork to 2026-11-03T00:00Z) runs under the run caps below;
+# stage B (fork to 2026-11-05T00:00Z) has its own 1,500 calls / 15M tokens; the RuleOrchestrator baseline (fork of
+# the plumbing slice to 2026-11-05T00:00Z) has its own 1,200 calls / 12M tokens.
 
 id: scn_midterms_2026_real
 question: >-
@@ -83,5 +84,64 @@ targets:
 
 domain_tags: [us_politics, midterms_2026, recorded]
 
+trigger_rules:
+  min_move_pts: 5.0          # probability points, 0-100 (as in the synthetic eval; not tuned on these quotes)
+  window: PT1H               # ISO 8601 duration
+  debounce: PT30M
+  liquidity_floor: 0.0       # contracts traded in the window; the quality report found no reverting jumps
+  heartbeat: PT24H           # scheduled sweep
+  material_mean_change: 0.5  # sds of the old forecast
+
+budget:
+  per_event: 400000             # tokens (47 targets: about 6x the synthetic eval's 150000)
+  per_day: 12000000             # tokens; holds the opening pass's day
+  max_llm_calls_per_event: 40
+  max_llm_calls_per_day: 1200   # holds the opening pass's day (about 1,000 calls expected)
+  max_llm_calls_per_run: 2000   # stage A cap; stage B and the baseline set their own on the command line
+  max_tokens_per_run: 20000000  # stage A cap
+  max_steps_per_role: 12
+
+research:
+  analyst_group_size: 4      # targets per impact analyst (12 analysts for 47 targets)
+  min_target_score: 0.5      # target discovery only
+  horizon_days: 1            # one horizon for every estimate: one trading day (daily bars)
+  # venue_of_record: unset   # one venue (kalshi)
+  keep_recent_results: 3
+  role_token_shares:
+    planner: 0.05
+    stance_researcher: 0.35
+    impact_analyst: 0.40
+    reporter: 0.05
+    verifier: 0.10
+
 analysis:
-  factor_ids: [MKT, SECTOR_TECH, RATES]  # proposal; final at the 7c freeze
+  factor_ids: [MKT, SECTOR_TECH, RATES]  # few, for about 11 daily driver moves; VOL is stamped 16:15 and never used
+  confound_factor_sd: 3.0
+  placebo_windows: 1000
+  bootstrap_draws: 1000
+  event_estimation_bars: 40   # daily bars: about two months; at most 44 exist before 2026-10-20
+  event_window_bars: 1        # the next daily close
+  hac_lags: null              # the rule floor(4 (n/100)^(2/9))
+  attribution_alpha: 0.05
+  attribution_lookback_days: null  # all history up to as_of
+  multiple_testing: holm
+  aggregation: bayesian
+  mc_draws: 20000
+  band_fallback_spread: 0.10  # no bid/ask in the recorded quotes: this spread is used every time
+  neutral_prior_sd: 0.10
+  min_prior_sd: 0.02
+  copula_lookback_days: 60
+  copula_min_obs: 48
+  forecast_shape: true
+
+verify:
+  enabled: true
+  verify_threshold: 0.25
+  double_estimate_min_change: 1.0
+  double_estimate_sample_rate: 0.2
+  double_estimate_threshold: 2.0
+  min_independent_sources: 2
+  max_revisions: 2
+  escalate_change: 3.0
+  high_confidence: 0.8
+  same_gate_failures: 3
