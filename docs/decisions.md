@@ -2501,3 +2501,21 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Options considered:** the end of the day in New York or UTC for date-only times; stamping a quote at its last
   trade's own time (exact, but a bucket's block-trade volume could then show seconds early).
 - **Reason:** the most conservative choice that is still simple.
+
+### 2026-12-02 — Daily frequency needs config, not code (7b)
+- **Phase:** 7b
+- **Decision:** `tests/tools/test_daily_frequency.py` runs the real tool path (`load_pair`, `factor_regression`,
+  `event_study`, `attribute`) on a small dataset shaped like the recorded one. It passes without any change to
+  phase 4 code. The dataset has:
+  - daily bars at 16:00 New York across the clock change;
+  - quotes with `last` only;
+  - a factor stamped at 16:15;
+  - a planted beta, recovered over three seeds, and a null target that never passes.
+- **What 7c must set in the frozen config:**
+  - `event_estimation_bars`: the default of 70 is more than the roughly 45 daily bars before 2026-10-20 (the test
+    uses 40);
+  - `event_window_bars`: 1 day for the 1-day check;
+  - `factor_ids` without `VOL`: asking for a factor that sits off the bar times is refused, never silently
+    misaligned.
+- **Options considered:** none needed. The quant code is index-based and was already frequency-free.
+- **Reason:** the spec asks for daily-frequency tests if none existed; there were none.
