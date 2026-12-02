@@ -2476,3 +2476,28 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - The universe notes say the descriptions reflect information available by 2026-11-17.
   - Nothing records when the 24 were added, so only the 23 can be argued to be free of post-election selection.
   - Keeping the 47 as a labeled secondary result loses no information.
+
+### 2026-12-02 — Recorded-data builder details (7b)
+- **Phase:** 7b
+- **Decision:** `harness/data/recorded/` (config, kalshi, equity, benchmarks, news, build), driven by
+  `scenarios/midterms_2026_real.build.yaml` and the signed-off contract and actor files.
+  - **EST/EDT:** the 4 documents whose page labelled a daylight-time timestamp "EST" are moved **one hour later**
+    (user decision). The shift applies to the stored `published_at`, whichever time on the page it came from.
+    Shifts may only move a document later; the config refuses a zero or negative shift.
+  - **Time checks:** the build stops if any document is earlier than a time the team recorded for it
+    (`published_at` in the verified TSVs, `available_at` in the detailed TSVs).
+  - **ASSUMPTION — date-only times:** a bare date becomes the end of that day in **Pacific/Honolulu**, the end of
+    the day everywhere in the U.S. None of the provided documents is date-only, because the team already stamped
+    those at 23:59 local. The rule exists for the spec's test and for future files.
+  - **A quote can be stamped up to 59 s after `resolved_at`:** a trade in the last minute before Kalshi's
+    `close_time` lands in a bucket ending after it. That is the price of never stamping early. Such a quote only
+    becomes visible once the result is already public.
+  - **Strict mapping check:** the build stops if `markets.json` disagrees with the signed-off mapping on result,
+    close time, title or rule text, or if any trade falls before `opens_at` or after `close_time`.
+  - **`inputs_sha256`:** a sha256 over the path and content hash of every raw file read plus the three config
+    files.
+  - **The raw-sample dataset** (`tests/fixtures/raw_samples/`, made up) is a second case in the phase 1 contract
+    tests.
+- **Options considered:** the end of the day in New York or UTC for date-only times; stamping a quote at its last
+  trade's own time (exact, but a bucket's block-trade volume could then show seconds early).
+- **Reason:** the most conservative choice that is still simple.

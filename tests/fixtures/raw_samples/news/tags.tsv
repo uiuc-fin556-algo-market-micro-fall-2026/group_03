@@ -1,0 +1,4 @@
+published_at	publisher	kind	url	title	timestamp_source	candidates	note
+2026-11-02T10:00:00-05:00	Fake Daily	news	https://example.org/a1	Pat Doe visits the factory	visible byline	Pat Doe (Y, Seat A)	
+2026-11-03T07:00:00-05:00	Fake Daily	news	https://example.org/a3	Debate night	visible byline	Alex Roe (X, Seat A); Pat Doe (Y, Seat A)	page labels time EST; recorded as EDT
+2026-11-03T23:59:00-05:00	Fake Daily	news	https://example.org/a2	A date-only page	date only; set to end of day

@@ -1,0 +1,5 @@
+[
+  {"ticker": "FAKEC-2026-A", "event_ticker": "FAKEC-2026", "title": "Will Team A win the chamber?", "yes_sub_title": "Team A", "result": "yes", "close_time": "2026-11-04T05:00:00Z", "rules_primary": "If Team A has won the chamber, then the market resolves to Yes."},
+  {"ticker": "FAKEC-2026-B", "event_ticker": "FAKEC-2026", "title": "Will Team B win the chamber?", "yes_sub_title": "Team B", "result": "no", "close_time": "2026-11-04T05:00:00Z", "rules_primary": "If Team B has won the chamber, then the market resolves to Yes."},
+  {"ticker": "OTHER-1", "event_ticker": "OTHER", "title": "Unmapped market", "yes_sub_title": "x", "result": "no", "close_time": "2026-11-04T05:00:00Z", "rules_primary": "Not used."}
+]

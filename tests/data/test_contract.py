@@ -23,6 +23,7 @@ import pytest
 from fixture import END, MINI, START, MiniSpec, boundaries
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from recorded_sample import build_sample
 
 from harness.data import filestore
 from harness.data.filestore import FileStoreAdapter
@@ -54,13 +55,36 @@ class Case:
     scope="session",
     params=[
         "filestore",
+        "recorded_sample",  # phase 7b: the recorded-data builder's output on the raw samples
         pytest.param(
             "live",
             marks=pytest.mark.skip(reason="no live adapter until a later phase (design §11)"),
         ),
     ],
 )
-def case(request: pytest.FixtureRequest, mini: MiniSpec) -> Case:
+def case(
+    request: pytest.FixtureRequest, mini: MiniSpec, tmp_path_factory: pytest.TempPathFactory
+) -> Case:
+    if request.param == "recorded_sample":
+        root = build_sample(tmp_path_factory.mktemp("recorded")).dataset_dir
+        return Case(
+            source=FileStoreAdapter(root),
+            tickers=["AAA", "BBB"],
+            factor_ids=["MKT", "SECTOR_TECH", "VOL"],
+            sealed_dir=None,
+            make_fresh=lambda: FileStoreAdapter(root),
+            actor_ids=[
+                "act_alex_roe",
+                "act_group_x",
+                "act_group_y",
+                "act_pat_doe",
+                "act_quinn_lead",
+            ],
+            entity_id="CO_AAA",
+            doc_id="doc_s1",
+            contract_word="win",
+            text_word="widgets",
+        )
     if request.param == "filestore":
         return Case(
             source=FileStoreAdapter(mini.root),

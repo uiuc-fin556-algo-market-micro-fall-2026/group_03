@@ -1,0 +1,25 @@
+venue: kalshi
+raw_archive: kalshi.zip
+trades_member: trades_all.csv
+markets_member: markets.json
+contracts:
+  - contract_id: CHAMBER_A
+    role: driver
+    ticker: FAKEC-2026-A
+    event_ticker: FAKEC-2026
+    title: Will Team A win the chamber?
+    outcome_label: Team A wins the chamber
+    rules_primary: If Team A has won the chamber, then the market resolves to Yes.
+    opens_at: "2026-11-02T00:00:10Z"
+    close_time: "2026-11-04T05:00:00Z"
+    resolution: "yes"
+  - contract_id: CHAMBER_B
+    role: reference
+    ticker: FAKEC-2026-B
+    event_ticker: FAKEC-2026
+    title: Will Team B win the chamber?
+    outcome_label: Team B wins the chamber
+    rules_primary: If Team B has won the chamber, then the market resolves to Yes.
+    opens_at: "2026-11-02T00:00:10Z"
+    close_time: "2026-11-04T05:00:00Z"
+    resolution: "no"

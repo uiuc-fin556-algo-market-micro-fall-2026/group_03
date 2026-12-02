@@ -160,3 +160,25 @@ def test_primary_set_is_the_23_original_thematic_stocks() -> None:
     assert all(
         t["primary"] == (t["group"] == "thematic" and not t["manifest_added"]) for t in targets
     )
+
+
+# ------------------------------------------------------------------ the builder's own loaders
+
+
+def test_real_build_files_parse_with_the_builders_loaders() -> None:
+    from harness.data.recorded.config import load_actors, load_build_config, load_contracts
+
+    build = load_build_config(SCENARIOS / "midterms_2026_real.build.yaml")
+    assert build.dataset_id == "midterms_2026_real_v1"
+    assert (SCENARIOS / build.contracts_file) == CONTRACTS
+    assert (SCENARIOS / build.actors_file) == ACTORS
+    contracts = load_contracts(CONTRACTS)
+    assert [c.contract_id for c in contracts.contracts if c.role == "driver"] == [
+        "HOUSE_D",
+        "SENATE_D",
+    ]
+    actors = load_actors(ACTORS)
+    assert len(actors.actors) == 36
+    assert {f.factor_id for f in build.benchmarks.factors} >= {"MKT", "SECTOR_TECH", "RATES"}
+    shifts = {s.note_contains for s in build.news.time_shifts}
+    assert shifts == {"page labels time EST; recorded as EDT"}

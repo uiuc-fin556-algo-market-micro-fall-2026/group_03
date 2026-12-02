@@ -1,0 +1,8 @@
+tag_sources:
+  - {file: tags.tsv, url_column: url, names_column: candidates}
+actors:
+  - {actor_id: act_group_x, name: Group X, attributes: {role: group, abbrev: X}}
+  - {actor_id: act_group_y, name: Group Y, attributes: {role: group, abbrev: Y}}
+  - {actor_id: act_alex_roe, name: Alex Roe, attributes: {role: contender, group: X}, implies: [act_group_x]}
+  - {actor_id: act_pat_doe, name: Pat Doe, attributes: {role: contender, group: Y}, implies: [act_group_y]}
+  - {actor_id: act_quinn_lead, name: Quinn Lead, attributes: {role: leader}, match: [Quinn Lead, Quinn]}

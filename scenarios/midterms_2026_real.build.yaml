@@ -1,0 +1,60 @@
+# Build config for the recorded 2026 midterm dataset (phase 7b): `make build-real`.
+# harness/data/recorded/build.py reads it. Raw paths are relative to the working directory (the repo root); the
+# raw data is git-ignored (docs/data-sources.md). Decisions behind each setting: docs/decisions.md, 7b entries.
+
+dataset_id: midterms_2026_real_v1
+contracts_file: midterms_2026_real.contracts.yaml   # signed off 2026-12-02
+actors_file: midterms_2026_real.actors.yaml         # signed off 2026-12-02
+
+equity:
+  archive: data/raw/equity/equity_minutes_2026-08-17_to_2026-11-16.zip
+  bars_member: stock_universe_1min_regular_hours.csv   # 1-minute bars, stamped at the minute's start
+  manifest_member: stock_universe_manifest.csv
+  exchange_tz: America/New_York
+  session_open: "09:30"
+  close_time: "16:00"            # daily bars are stamped at the close, exchange time (20:00/21:00 UTC)
+  # Company facts only. sample_group, added and explanation describe the research design and would tell an
+  # agent which stocks are controls; they stay out.
+  entity_attributes: [category, subcategory]
+
+benchmarks:
+  folder: data/raw/benchmarks
+  exchange_tz: America/New_York
+  factors:                       # daily close-to-close price returns
+    - {factor_id: MKT, symbol: SPY, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: SECTOR_TECH, symbol: XLK, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: SECTOR_UTIL, symbol: XLU, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: SECTOR_HEALTH, symbol: XLV, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: SECTOR_FIN, symbol: XLF, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: RATES, symbol: IEF, file: rates_vol_daily.csv, stamp_time: "16:00"}
+    - {factor_id: RATES_LONG, symbol: TLT, file: rates_vol_daily.csv, stamp_time: "16:00"}
+    # ^VIX settles at 16:15, so it is stamped there and never lines up with the 16:00 bars (on purpose).
+    - {factor_id: VOL, symbol: ^VIX, file: rates_vol_daily.csv, stamp_time: "16:15"}
+  drop_rows:
+    - {symbol: ^VIX, date: "2026-09-07", reason: Labor Day (market closed); row present in the Yahoo data}
+
+news:
+  folder: data/raw/news
+  documents_file: documents_summaries.jsonl
+  # A date-only time becomes the end of that day here: the latest U.S. time zone, so it is the end of the day
+  # everywhere in the U.S. (none of the provided documents is date-only: the team already stamped those).
+  date_only_tz: Pacific/Honolulu
+  time_shifts:                   # user decision 2026-12-02: the conservative (later) reading
+    - {file: verified_articles_2026-12-01.tsv, url_column: url, column: note,
+       note_contains: "page labels time EST; recorded as EDT", hours: 1}
+    - {file: verified_candidates_2026-12-01.tsv, url_column: url, column: note,
+       note_contains: "page labels time EST; recorded as EDT", hours: 1}
+  time_checks:                   # a document may never be earlier than the team's own recorded times
+    - {file: verified_articles_2026-12-01.tsv, url_column: url, column: published_at}
+    - {file: verified_candidates_2026-12-01.tsv, url_column: url, column: published_at}
+    - {file: detailed_part1.tsv, url_column: url, column: available_at}
+    - {file: detailed_part2.tsv, url_column: url, column: available_at}
+
+notes:
+  - "Kalshi quotes are trades grouped into 1-minute buckets stamped at the bucket's end; last = the last non-block trade's yes price; volume includes block trades; no bid/ask in the source."
+  - "Contract opens_at is a stand-in: the event's first trade in the export (the pull window began 2026-10-20 00:00 UTC), not the market's real open."
+  - "Contract resolves_at and resolved_at are Kalshi close_time."
+  - "Bars are daily, from regular-session 1-minute bars (split-adjusted, not dividend-adjusted), stamped at 16:00 America/New_York."
+  - "Factors are daily close-to-close price returns of Yahoo Finance daily bars, stamped at each series' close (VOL at 16:15)."
+  - "Documents are team-written summaries of real articles, not article text; published_at is the later of publish and update time, and date-only pages are stamped at the end of that day."
+  - "Four documents whose page labelled a daylight-time timestamp 'EST' were shifted one hour later (the conservative reading)."

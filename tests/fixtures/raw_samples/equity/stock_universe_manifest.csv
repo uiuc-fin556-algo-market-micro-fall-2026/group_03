@@ -1,0 +1,3 @@
+sample_group,category,subcategory,company,ticker,added,explanation
+thematic,Widgets,Small widgets,Alpha Widgets,AAA,No,A design note that must not reach the dataset.
+comparison,Gadgets,Big gadgets,Beta Gadgets,BBB,Yes,A comparison label that must not reach the dataset.

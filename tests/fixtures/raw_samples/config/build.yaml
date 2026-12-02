@@ -1,0 +1,31 @@
+# Build config for the raw-sample test dataset. Raw paths are relative to the temp root the tests build.
+dataset_id: raw_sample_v1
+contracts_file: contracts.yaml
+actors_file: actors.yaml
+equity:
+  archive: equity.zip
+  bars_member: stock_universe_1min_regular_hours.csv
+  manifest_member: stock_universe_manifest.csv
+  exchange_tz: America/New_York
+  session_open: "09:30"
+  close_time: "16:00"
+  entity_attributes: [category, subcategory]
+benchmarks:
+  folder: benchmarks
+  factors:
+    - {factor_id: MKT, symbol: SPY, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: SECTOR_TECH, symbol: XLK, file: benchmarks_daily.csv, stamp_time: "16:00"}
+    - {factor_id: VOL, symbol: ^VIX, file: rates_vol_daily.csv, stamp_time: "16:15"}
+  drop_rows:
+    - {symbol: ^VIX, date: "2026-11-01", reason: a closed day that has a row}
+news:
+  folder: news
+  documents_file: documents_summaries.jsonl
+  date_only_tz: Pacific/Honolulu
+  time_shifts:
+    - {file: tags.tsv, url_column: url, column: note, note_contains: "page labels time EST; recorded as EDT", hours: 1}
+  time_checks:
+    - {file: tags.tsv, url_column: url, column: published_at}
+    - {file: checks.tsv, url_column: url, column: available_at}
+notes:
+  - "Raw-sample test dataset."
