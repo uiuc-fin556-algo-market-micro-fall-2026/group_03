@@ -334,7 +334,7 @@ def test_unknown_major_or_malformed_version_refused(version: str) -> None:
 def test_manifest_refuses_unknown_major_version(tmp_path: Path) -> None:
     write_manifest(tmp_path, manifest())
     path = tmp_path / MANIFEST_PATH
-    path.write_text(path.read_text().replace('"1.0"', '"2.0"'))
+    path.write_text(path.read_text().replace(f'"{DATASET_SCHEMA_VERSION}"', '"2.0"'))
     with pytest.raises((DatasetError, ValidationError)):
         read_manifest(tmp_path)
 
@@ -351,8 +351,59 @@ def test_manifest_seed_rules() -> None:
     with pytest.raises(ValidationError, match="seed"):
         manifest(seed=None)
     with pytest.raises(ValidationError, match="seed"):
-        manifest(source="recorded", seed=3)
-    assert manifest(source="recorded", seed=None).seed is None
+        manifest(source="recorded", seed=3, inputs_sha256=HASH)
+    assert manifest(source="recorded", seed=None, inputs_sha256=HASH).seed is None
+
+
+HASH = "ab" * 32
+
+
+def test_schema_version_is_1_1() -> None:
+    # 1.1 added the optional manifest fields inputs_sha256 and notes (docs/decisions.md, 7b).
+    assert DATASET_SCHEMA_VERSION == "1.1"
+
+
+def test_manifest_new_fields_default_empty() -> None:
+    m = manifest()
+    assert m.inputs_sha256 is None
+    assert m.notes == []
+
+
+def test_manifest_1_0_file_still_loads(tmp_path: Path) -> None:
+    data = manifest().model_dump(mode="json")
+    del data["inputs_sha256"], data["notes"]
+    data["schema_version"] = "1.0"
+    (tmp_path / MANIFEST_PATH).write_text(json.dumps(data))
+    loaded = read_manifest(tmp_path)
+    assert loaded.schema_version == "1.0"
+    assert loaded.inputs_sha256 is None and loaded.notes == []
+
+
+def test_manifest_recorded_fields_round_trip(tmp_path: Path) -> None:
+    m = manifest(
+        source="recorded",
+        seed=None,
+        inputs_sha256=HASH,
+        notes=["date-only documents are stamped at the end of that day (UTC)"],
+    )
+    write_manifest(tmp_path, m)
+    assert read_manifest(tmp_path) == m
+
+
+def test_manifest_recorded_needs_inputs_hash() -> None:
+    with pytest.raises(ValidationError, match="inputs_sha256"):
+        manifest(source="recorded", seed=None)
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "AB" * 32, "g" * 64, "ab" * 33])
+def test_manifest_inputs_hash_must_be_sha256_hex(bad: str) -> None:
+    with pytest.raises(ValidationError, match="inputs_sha256"):
+        manifest(source="recorded", seed=None, inputs_sha256=bad)
+
+
+def test_manifest_notes_not_blank() -> None:
+    with pytest.raises(ValidationError, match="notes"):
+        manifest(notes=["ok", "  "])
 
 
 def test_manifest_coverage_order() -> None:

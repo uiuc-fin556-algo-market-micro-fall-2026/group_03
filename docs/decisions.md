@@ -2353,3 +2353,17 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   2026-11-03, `real-eval.md` must say so and report those stocks separately.
 - **Negative controls:** chosen by the user from reasoning, after the host-side check above. The record says so; see
   "Negative controls for the recorded replay" (7b).
+
+### 2026-12-02 — Dataset schema 1.1: `inputs_sha256` and `notes` in the manifest (7b)
+- **Phase:** 7b (approved by the user)
+- **Decision:** `DATASET_SCHEMA_VERSION` goes from 1.0 to 1.1. `Manifest` gains two optional fields:
+  - `inputs_sha256`: a sha256 hex digest over the raw inputs. **Required when `source` is `recorded`**; may be null
+    for synthetic data.
+  - `notes`: a list of non-blank strings, empty by default. A recorded dataset uses it for statements the spec wants
+    in the manifest, e.g. "date-only documents are stamped at the end of that day".
+  - 1.0 manifests still load, and the new fields default to null and empty.
+  - The committed fixture's `manifest.json` was regenerated: only its version and the two new keys changed.
+- **Options considered:** a sidecar `build_info.json` beside the manifest (no schema change); the two optional
+  fields.
+- **Reason:** phase 7b asks for the raw-input hash and the date-only note *in* `manifest.json`, and `Manifest`
+  forbids unknown fields. Both fields are optional, so this is a minor bump and every reader of 1.x still works.

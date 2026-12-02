@@ -26,11 +26,11 @@ from typing import Any, Literal, Self
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from harness.core.timeutils import UtcDatetime, ensure_utc
 
-DATASET_SCHEMA_VERSION = "1.0"
+DATASET_SCHEMA_VERSION = "1.1"  # 1.1: optional manifest fields inputs_sha256, notes
 SUPPORTED_MAJOR = 1
 MANIFEST_PATH = "manifest.json"
 
@@ -171,6 +171,10 @@ class Manifest(BaseModel):
     producer: str  # the generator or downloader that wrote the dataset
     producer_version: str
     seed: int | None = None  # synthetic only
+    # 1.1: sha256 over the raw inputs a recorded dataset was built from (required when recorded).
+    inputs_sha256: str | None = None
+    # 1.1: plain-language notes on how the data was made (e.g. how date-only times were stamped).
+    notes: list[str] = Field(default_factory=list)
 
     @field_validator("schema_version")
     @classmethod
@@ -184,6 +188,20 @@ class Manifest(BaseModel):
             raise ValueError("must not be empty or whitespace")
         return value
 
+    @field_validator("inputs_sha256")
+    @classmethod
+    def _sha256_hex(cls, value: str | None) -> str | None:
+        if value is not None and re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError("must be 64 lowercase hex characters (a sha256 digest)")
+        return value
+
+    @field_validator("notes")
+    @classmethod
+    def _notes_not_blank(cls, value: list[str]) -> list[str]:
+        if any(not note.strip() for note in value):
+            raise ValueError("notes must not be empty or whitespace")
+        return value
+
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         if self.coverage_start > self.coverage_end:
@@ -192,6 +210,8 @@ class Manifest(BaseModel):
             raise ValueError("synthetic datasets must record their seed")
         if self.source == "recorded" and self.seed is not None:
             raise ValueError("recorded datasets have no seed")
+        if self.source == "recorded" and self.inputs_sha256 is None:
+            raise ValueError("recorded datasets must record inputs_sha256 (raw-input hash)")
         return self
 
 
