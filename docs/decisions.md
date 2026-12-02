@@ -2310,3 +2310,46 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - It needs the run's dataset to re-forecast.
   - It needs a rule for verdicts on a run that is resumed later.
 - **Before building:** decide whether a reviewed copy (a fork) is better than changing the run itself.
+
+### 2026-12-02 — Phase 7 runs on data the team provided; no downloaders, no firewall change (7a)
+- **Phase:** 7a
+- **Decision:** the raw data (Kalshi trades, equity minute bars, Yahoo Finance benchmarks, team-written news
+  summaries) was pulled and checked on the host and copied to `data/raw/`.
+  - Phase 7a writes `docs/data-sources.md` describing these sources as provided, in place of the API survey.
+  - No `scripts/download_*.py`, no `init-firewall.sh` change, no new API key.
+- **Options considered:** follow the spec's survey → firewall → downloader path; use the provided data.
+- **Reason:** the data already exists and has been validated. Sources may limit history, and the user ruled out
+  fetching anything from the container. The two checklist items for the firewall and the downloaders are N/A.
+
+### 2026-12-02 — Recorded data: what was seen, and when (point-in-time record, 7a)
+- **Phase:** 7a (record for 7b target selection and the 7c evaluation)
+- **The replay model:**
+  - The model is `claude-opus-5-5`, pinned in `harness/llm/client.py` (`DEFAULT_MODEL`), with a **June 2026 training
+    cutoff**. That is before the campaign's final months and the 2026-11-03 election, so the model does not know the
+    result or the post-election moves.
+  - `ClaudeCLIClient` runs it with every built-in tool disabled (no web), so it cannot look anything up either.
+  - What it may know is public information from before June 2026 about the races, parties and companies. That was in
+    the world at every replay time after June, so it is not look-ahead.
+- **What the host session saw before 7a**, to validate the data:
+  - stock moves from 2026-11-03 to 2026-11-04, compared against CNBC to 0.1 pt;
+  - Kalshi odds against news reports (e.g. 64% for a Democratic sweep on Oct 27);
+  - S&P 500 closes against Kalshi's winning brackets, 20 of 20.
+
+  So the people choosing the negative controls had seen the post-election moves of the target stocks.
+- **What this Claude Code session (7a) saw:**
+  - **Contract results** in `markets.json`: Democrats won both chambers. They go into the dataset anyway as
+    `resolution`.
+  - **Two incidental items:** SPY's latest price and pre-window close in the Yahoo raw JSON metadata, and, while
+    searching the news files for "blocked", one sentence of a post-election CNBC market summary about defense stocks,
+    which are not in the universe.
+  - **No target-stock price data.**
+- **Target universe:** the 47 stocks come whole from another team project's manifest. We don't select among them, so
+  no choice of ours could have been driven by results. Two facts weaken the "chosen before the election" claim and
+  must be cleared up before 7c:
+  - the universe notes in the equity zip say the descriptions "reflect information available by November 17, 2026";
+  - the manifest's `added` column marks about 25 stocks "Yes", including all 10 comparison stocks.
+
+  **OPEN: the team must record what `added` means and when those stocks were added.** If any were added after
+  2026-11-03, `real-eval.md` must say so and report those stocks separately.
+- **Negative controls:** chosen by the user from reasoning, after the host-side check above. The record says so; see
+  "Negative controls for the recorded replay" (7b).
