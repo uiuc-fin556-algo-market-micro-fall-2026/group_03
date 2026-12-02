@@ -2618,3 +2618,26 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - 970 calls answered by `claude-opus-5-5`;
   - 4 CLI timeouts, all in the slice and each recovered by its retry;
   - 3 tool refusals: `voting_record` not available (2), and a `propose_estimate` with no source cited (1).
+
+### 2026-12-03 — 7c run log: stage B finished (no forecasts here)
+- **Run:** `runs/replay_20261202T233632Z_133258`, a fork of stage A `replay_20261202T220743Z_338b79`. Store run id
+  `replay_20261202T182707Z_d45772`, commit `3499eba` (`real-replay-v1`), `ORCH=llm`, `STOP_ON_BUDGET=1`,
+  concurrency 2. Window to 2026-11-05T00:00Z, 17 days in total, finished. Store digest
+  `b312c214d49ce29609ee70835f9dc37d520f3f818cda8e2729eebd867813edb0`.
+- **Usage:** 186 calls / 2,706,862 tokens in the fork, under its own 1,500 / 15M cap. The run's total is now
+  1,160 calls / 11,962,627 tokens. No degraded days.
+- **Events from 2026-11-03T00:00Z:**
+  - 21 new documents and 2 heartbeats;
+  - **2 market-move events**, both SENATE_D (2026-11-04T00:00Z and 02:00Z); the House contract never triggered;
+  - 2 resolutions (SENATE_D 05:00Z, HOUSE_D 06:00Z on 2026-11-04).
+- **Busiest hour:** by LLM calls, 2026-11-03T19:00Z (24 calls, 402,490 tokens, 1 event); by events,
+  2026-11-04T05:00Z (3).
+- **Health check:**
+  - no empty cells, no budget fallbacks, no `point_in_time` failures, no clipped `as_of` requests;
+  - no look-ahead escalations;
+  - 1,156 calls answered by `claude-opus-5-5`;
+  - the same 4 slice timeouts, all recovered; no new failed LLM call;
+  - tool refusals unchanged (3).
+- **Escalations:** 4 went to human review, none about look-ahead. Three are the verifier's same-gate rule
+  (`overconfidence` flagged 3 reviews in a row). One is a reasoning-review objection that a rationale misstated a
+  stored claim's confidence. They are open in the store; the evaluation reports them.
