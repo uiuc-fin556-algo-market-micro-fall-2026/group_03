@@ -2582,3 +2582,23 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   events**. The frozen 5-point / 1-hour rule rarely fires on these quotes, so research in stage A is driven by
   documents and heartbeats. The rule was kept as frozen (not tuned on the data); this is noted for the write-up.
 - **Reason:** spec §7c (freeze before running) and the user's plan approval.
+
+### 2026-12-02 — Stage A cap raised to 3,000 calls / 30M tokens (7c, budget only, before any result)
+- **Phase:** 7c. User decision after the plumbing slice's health check, before stage A ran and before any forecast
+  was reported or read.
+- **Plumbing slice** `runs/replay_20261202T182707Z_d45772` (commit `3499eba`, `real-replay-v1`): finished,
+  2026-10-20T01:00Z → 2026-10-21T00:00Z, 760 calls, 6,330,630 tokens. No degraded days, no empty cells, no budget
+  fallbacks and no look-ahead signals. All 756 answered calls came from `claude-opus-5-5`. There were 4 CLI
+  timeouts (300 s), each recovered by the role's one retry. There were 2 tool refusals (`voting_record` not
+  available for this dataset; a `propose_estimate` with no source cited). A first attempt, stopped by the user during
+  its opening pass (`runs/replay_20261202T044538Z_c110d3`, 279 calls, 2,591,191 tokens), is not counted in any stage.
+- **Decision:** stage A's total cap (the slice plus its fork) is **3,000 calls / 30M tokens**, up from 2,000 / 20M.
+  The fork to 2026-11-03T00:00Z gets `MAX_LLM_CALLS=2240 MAX_TOKENS=23669370`.
+  - Stage B (1,500 / 15M) and the baseline (1,200 / 12M) are unchanged.
+  - `STOP_ON_BUDGET=1` stays.
+  - Stages A and B now total 4,500 calls / 45M tokens.
+- **What is unchanged:** the frozen scenario file. Its `max_llm_calls_per_run` / `max_tokens_per_run` stay at
+  2,000 / 20M, and the stage caps are set on the command line, as planned. The per-event and per-day caps,
+  `role_token_shares` and every other setting are unchanged.
+- **Reason:** the opening pass alone used 38% of the old stage A calls, leaving about 1,240 calls for 13 simulated
+  days. A budget change is not a tuning of methods, and no result had been seen.
