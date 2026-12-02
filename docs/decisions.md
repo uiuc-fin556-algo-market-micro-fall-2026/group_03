@@ -2602,3 +2602,19 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   `role_token_shares` and every other setting are unchanged.
 - **Reason:** the opening pass alone used 38% of the old stage A calls, leaving about 1,240 calls for 13 simulated
   days. A budget change is not a tuning of methods, and no result had been seen.
+
+### 2026-12-03 — 7c run log: stage A finished (no forecasts here)
+- **Run:** `runs/replay_20261202T220743Z_338b79`, a fork of the plumbing slice `replay_20261202T182707Z_d45772`
+  (store run id), commit `3499eba` (`real-replay-v1`), `ORCH=llm`, `STOP_ON_BUDGET=1`, concurrency 2.
+  Window 2026-10-20T01:00Z → 2026-11-03T00:00Z, 15 days, finished. Store digest
+  `13107f71c7f1747526351557155bcfe27ede195394f5ab788afb59b0b267b28e`.
+- **Usage:** 974 calls / 9,255,765 tokens in total, under the 3,000 / 30M stage A cap. The slice used 760 / 6,330,630
+  of those and the fork 214 / 2,925,135. No degraded days.
+- **Events after the opening pass:** 19 new documents and 13 heartbeats, and **no market-move events**, as the
+  no-LLM smoke run foresaw.
+- **Health check:**
+  - no empty cells, no budget fallbacks, no `point_in_time` failures, no clipped `as_of` requests and no
+    escalations;
+  - 970 calls answered by `claude-opus-5-5`;
+  - 4 CLI timeouts, all in the slice and each recovered by its retry;
+  - 3 tool refusals: `voting_record` not available (2), and a `propose_estimate` with no source cited (1).
