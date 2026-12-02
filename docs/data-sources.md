@@ -116,10 +116,8 @@ numeric market data. There is no free text apart from contract titles and rules.
 
 ## 4. Benchmarks — `data/raw/benchmarks/`
 
-- **Provenance:** **Yahoo Finance daily bars** (the chart API; the raw responses are in `raw/*.json`, with
-  `dataGranularity: 1d`).
-  - **Retrieval date:** not recorded. The files were copied into the container on 2026-12-02. The team should add the
-    retrieval date if known.
+- **Provenance:** **Yahoo Finance daily bars**, retrieved 2026-12-01 (US time) from Yahoo Finance's public chart
+  endpoint (v8 chart API, interval `1d`, 2026-08-17 → 2026-11-16). The raw responses are in `raw/*.json`.
 - **What it holds:** daily `open, high, low, close, adj_close, volume` over the same 65 sessions as the equity file.
   - **`benchmarks_daily.csv`:** `^GSPC`, `SPY`, `XLK`, `XLU`, `XLV`, `XLF`.
   - **`rates_vol_daily.csv`:** `^VIX`, `^TNX` (the 10-year yield in percent, not a price), `IEF`, `TLT`.
@@ -179,15 +177,23 @@ numeric market data. There is no free text apart from contract titles and rules.
 - **Things a reader should know** (from the TSV notes):
   - **CNBC and Kalshi:** 4 CNBC pieces disclose a commercial relationship with Kalshi.
   - **EST vs EDT:** 4 pages label a time "EST" during daylight time, and the team recorded them as EDT. If the label
-    was right, the true time is 1 hour later, so the recorded time is not the conservative one. The builder will
-    shift those 4 to the later reading unless the team objects (7b, to be confirmed).
+    was right, the true time is 1 hour later, so the recorded time is not the conservative one. The builder shifts
+    those 4 one hour later (user decision, 7b).
   - **Not read verbatim:** 2 articles were read only through a page reader's own extraction.
   - **Corrections and updates:** some pieces carry corrections or were updated as results came in. `available_at` is
     then the update time.
 - **`actor_ids`:** empty in the provided file. Phase 7b tags documents with actors in code, from the team's
   `candidates` column and exact name matches; see `docs/decisions.md`.
-- **Outlets that blocked automated access:** **not recorded in the provided files.** _The team needs to fill this
-  in: which outlets refused automated access, and whether any were then read by hand or left out._ This matters
-  because it shapes which outlets the corpus over- and under-represents.
+- **Outlets that blocked automated access** (reported by the team, 2026-12-02). They are missing from the corpus
+  or under-represented in it, which is why it leans toward CNBC, NBC, CBS, PBS and public radio:
+
+| How access failed | Outlets |
+|---|---|
+| Refused at search | AP, Reuters, The New York Times, The Wall Street Journal, Politico, BBC, The Guardian, USA Today |
+| Blocked on fetch, HTTP 451 | CNN |
+| Blocked on fetch, HTTP 403 | Washington Post, Bloomberg, The Hill, Axios, Stateline, Maine Morning Star, Iowa Capital Dispatch, Ohio Capital Journal, Kansas Reflector, Alaska Beacon, Mississippi Today, WABE, Houston Public Media |
+| Partial | One Post and Courier page was rate-limited (HTTP 429); NPR pages timed out |
+
+  AP stories still appear through PBS NewsHour, and NPR through Ideastream.
 - **Terms:** we store our own summaries and the public URL, not the publishers' text, so publisher licensing limits
   on storing full text don't bite.

@@ -119,13 +119,44 @@ def test_negative_controls_are_the_users_choice() -> None:
 
 
 def test_actors_are_well_formed() -> None:
-    doc = _yaml(ACTORS)
-    parties = {p["abbrev"]: p["actor_id"] for p in doc["parties"]}
-    actors = doc["parties"] + doc["candidates"]
+    actors = _yaml(ACTORS)["actors"]
     ids = [a["actor_id"] for a in actors]
     names = [a["name"] for a in actors]
     assert len(set(ids)) == len(ids) and len(set(names)) == len(names)
     assert all(re.fullmatch(r"act_[a-z0-9_]+", i) for i in ids), ids
-    for c in doc["candidates"]:
-        assert c["party"] in parties, c
-        assert c["race"].strip(), c
+    for a in actors:
+        assert set(a) <= {"actor_id", "name", "attributes", "match", "implies"}, a
+        assert isinstance(a["attributes"], dict) and a["attributes"].get("role"), a
+        assert set(a.get("implies", [])) <= set(ids), a
+        assert all(isinstance(m, str) and m.strip() for m in a.get("match", [])), a
+
+
+def test_candidates_imply_their_party_and_nobody_else_does() -> None:
+    actors = _yaml(ACTORS)["actors"]
+    party = {
+        a["attributes"]["abbrev"]: a["actor_id"]
+        for a in actors
+        if a["attributes"]["role"] == "party"
+    }
+    for a in actors:
+        if a["attributes"]["role"] == "candidate":
+            assert a["implies"] == [party[a["attributes"]["party"]]], a
+        else:
+            assert "implies" not in a, a
+
+
+def test_actor_counts_match_the_sign_off() -> None:
+    roles = [a["attributes"]["role"] for a in _yaml(ACTORS)["actors"]]
+    assert roles.count("party") == 3
+    assert roles.count("candidate") == 27
+    assert roles.count("national_leader") + roles.count("donor") == 6
+
+
+def test_primary_set_is_the_23_original_thematic_stocks() -> None:
+    targets = _yaml(TARGETS)["targets"]
+    primary = [t for t in targets if t["primary"]]
+    assert len(primary) == 23
+    assert all(t["group"] == "thematic" and not t["manifest_added"] for t in primary)
+    assert all(
+        t["primary"] == (t["group"] == "thematic" and not t["manifest_added"]) for t in targets
+    )

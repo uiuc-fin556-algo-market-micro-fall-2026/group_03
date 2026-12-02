@@ -1,5 +1,5 @@
-# Actors for the recorded 2026 midterm replay (phase 7b). HUMAN SIGN-OFF REQUIRED before the builder uses this
-# file. Status: DRAFT, awaiting sign-off.
+# Actors for the recorded 2026 midterm replay (phase 7b). Signed off by the user on 2026-12-02 (candidates and
+# parties as drafted, plus the six non-candidate actors at the end).
 #
 # Where the list comes from:
 # - Candidates: exactly the people in the `candidates` column of the team's
@@ -7,53 +7,172 @@
 #   in that file. (In this data, Darline Graham was appointed to the South Carolina seat after Sen. Lindsey Graham
 #   died in July 2026; he is not an actor.)
 # - Parties: one actor per party that appears in that column.
+# - Non-candidates (added by the user at sign-off): Trump, Vance, Jeffries, Schumer, Mike Johnson, and Elon Musk
+#   (a major election spender, linked to TSLA).
 #
-# How the builder turns them into entities and tags documents (code only, no LLM; deterministic):
-# - Each actor becomes an entities row: kind "actor", attributes {role, party, race}.
-# - A document gets a candidate's actor_id when the team's `candidates` column lists that candidate for the
-#   document's URL. For documents not in that file (verified_articles_*.tsv), it is an exact, case-sensitive
-#   full-name match on the title or the summary text.
-# - A document gets a party's actor_id when it is tagged with any candidate of that party.
-# - Documents that name no candidate get no actor (e.g. national House-control and market pieces). The quality
-#   report counts documents per actor per week, so how many documents have no actor is visible.
+# The file is generic on purpose: the builder (harness/data/recorded/) holds no domain words, so all of them live
+# here, in `attributes`, which is free-form and becomes the entity's attributes_json.
 #
-# FOR THE REVIEWER: national figures are NOT included, because the team's column does not list them. Mention counts
-# in the summaries: Trump 144, Hakeem Jeffries 4, Chuck Schumer 3, Mike Johnson 3 (no John Thune). The drivers are
-# about party control of Congress, so congressional leaders may matter more than any single race. Add them here if
-# wanted (role: leader); they would then be tagged by exact full-name match.
+# How the builder turns this into entities and tags documents (code only, no LLM; deterministic):
+# - Each actor becomes an entities row: kind "actor", name, attributes.
+# - tag_sources: a document gets an actor's id when the listed TSV row for its URL names the actor in
+#   `names_column`. Entries are separated by ";", and the name is the text before "(".
+# - Otherwise, a document gets the actor's id when any string in `match` (default: [name]) appears in its title or
+#   summary as an exact, case-sensitive whole word or phrase.
+# - `implies`: tagging an actor also tags these actor ids. Candidates imply their party. Non-candidates do NOT imply
+#   a party: "Trump" appears in most documents, and implying the Republican Party from it would tag nearly all of
+#   them with one party only.
+# - Documents that match no actor get none. The quality report counts documents per actor per week.
 
-parties:
-  - {actor_id: act_party_d, name: Democratic Party, abbrev: D}
-  - {actor_id: act_party_r, name: Republican Party, abbrev: R}
-  - {actor_id: act_party_l, name: Libertarian Party, abbrev: L}
+tag_sources:
+  - file: verified_candidates_2026-12-01.tsv   # in the news folder
+    url_column: url
+    names_column: candidates
 
-candidates:
-  # US Senate
-  - {actor_id: act_scott_colom, name: Scott Colom, party: D, race: US Senate MS}
-  - {actor_id: act_cindy_hyde_smith, name: Cindy Hyde-Smith, party: R, race: US Senate MS}
-  - {actor_id: act_darline_graham, name: Darline Graham, party: R, race: US Senate SC}
-  - {actor_id: act_ralph_norman, name: Ralph Norman, party: R, race: US Senate SC}   # GOP primary runoff only
-  - {actor_id: act_annie_andrews, name: Annie Andrews, party: D, race: US Senate SC}
-  - {actor_id: act_kasie_whitener, name: Kasie Whitener, party: L, race: US Senate SC}
-  - {actor_id: act_roy_cooper, name: Roy Cooper, party: D, race: US Senate NC}
-  - {actor_id: act_michael_whatley, name: Michael Whatley, party: R, race: US Senate NC}
-  - {actor_id: act_roger_marshall, name: Roger Marshall, party: R, race: US Senate KS}
-  - {actor_id: act_adam_hamilton, name: Adam Hamilton, party: D, race: US Senate KS}
-  - {actor_id: act_dan_sullivan, name: Dan Sullivan, party: R, race: US Senate AK}
-  - {actor_id: act_mary_peltola, name: Mary Peltola, party: D, race: US Senate AK}
-  - {actor_id: act_sherrod_brown, name: Sherrod Brown, party: D, race: US Senate OH}
-  - {actor_id: act_jon_husted, name: Jon Husted, party: R, race: US Senate OH}
-  - {actor_id: act_susan_collins, name: Susan Collins, party: R, race: US Senate ME}
-  - {actor_id: act_troy_jackson, name: Troy Jackson, party: D, race: US Senate ME}
-  - {actor_id: act_ken_paxton, name: Ken Paxton, party: R, race: US Senate TX}
-  - {actor_id: act_james_talarico, name: James Talarico, party: D, race: US Senate TX}
-  - {actor_id: act_ted_brown, name: Ted Brown, party: L, race: US Senate TX}
-  - {actor_id: act_ashley_hinson, name: Ashley Hinson, party: R, race: US Senate IA}
-  - {actor_id: act_josh_turek, name: Josh Turek, party: D, race: US Senate IA}
-  # Governor
-  - {actor_id: act_keisha_lance_bottoms, name: Keisha Lance Bottoms, party: D, race: GA governor}
-  - {actor_id: act_rick_jackson, name: Rick Jackson, party: R, race: GA governor}
-  - {actor_id: act_greg_abbott, name: Greg Abbott, party: R, race: TX governor}
-  - {actor_id: act_gina_hinojosa, name: Gina Hinojosa, party: D, race: TX governor}
-  - {actor_id: act_amy_acton, name: Amy Acton, party: D, race: OH governor}
-  - {actor_id: act_vivek_ramaswamy, name: Vivek Ramaswamy, party: R, race: OH governor}
+actors:
+  # ---------------------------------------------------------------- parties
+  - actor_id: act_party_d
+    name: Democratic Party
+    attributes: {role: party, abbrev: D}
+  - actor_id: act_party_r
+    name: Republican Party
+    attributes: {role: party, abbrev: R}
+  - actor_id: act_party_l
+    name: Libertarian Party
+    attributes: {role: party, abbrev: L}
+  # ---------------------------------------------------------------- candidates (team column)
+  - actor_id: act_scott_colom
+    name: Scott Colom
+    attributes: {role: candidate, party: D, race: US Senate MS}
+    implies: [act_party_d]
+  - actor_id: act_cindy_hyde_smith
+    name: Cindy Hyde-Smith
+    attributes: {role: candidate, party: R, race: US Senate MS}
+    implies: [act_party_r]
+  - actor_id: act_darline_graham
+    name: Darline Graham
+    attributes: {role: candidate, party: R, race: US Senate SC}
+    implies: [act_party_r]
+  - actor_id: act_ralph_norman
+    name: Ralph Norman
+    attributes: {role: candidate, party: R, race: US Senate SC}   # GOP primary runoff only
+    implies: [act_party_r]
+  - actor_id: act_annie_andrews
+    name: Annie Andrews
+    attributes: {role: candidate, party: D, race: US Senate SC}
+    implies: [act_party_d]
+  - actor_id: act_kasie_whitener
+    name: Kasie Whitener
+    attributes: {role: candidate, party: L, race: US Senate SC}
+    implies: [act_party_l]
+  - actor_id: act_roy_cooper
+    name: Roy Cooper
+    attributes: {role: candidate, party: D, race: US Senate NC}
+    implies: [act_party_d]
+  - actor_id: act_michael_whatley
+    name: Michael Whatley
+    attributes: {role: candidate, party: R, race: US Senate NC}
+    implies: [act_party_r]
+  - actor_id: act_roger_marshall
+    name: Roger Marshall
+    attributes: {role: candidate, party: R, race: US Senate KS}
+    implies: [act_party_r]
+  - actor_id: act_adam_hamilton
+    name: Adam Hamilton
+    attributes: {role: candidate, party: D, race: US Senate KS}
+    implies: [act_party_d]
+  - actor_id: act_dan_sullivan
+    name: Dan Sullivan
+    attributes: {role: candidate, party: R, race: US Senate AK}
+    implies: [act_party_r]
+  - actor_id: act_mary_peltola
+    name: Mary Peltola
+    attributes: {role: candidate, party: D, race: US Senate AK}
+    implies: [act_party_d]
+  - actor_id: act_sherrod_brown
+    name: Sherrod Brown
+    attributes: {role: candidate, party: D, race: US Senate OH}
+    implies: [act_party_d]
+  - actor_id: act_jon_husted
+    name: Jon Husted
+    attributes: {role: candidate, party: R, race: US Senate OH}
+    implies: [act_party_r]
+  - actor_id: act_susan_collins
+    name: Susan Collins
+    attributes: {role: candidate, party: R, race: US Senate ME}
+    implies: [act_party_r]
+  - actor_id: act_troy_jackson
+    name: Troy Jackson
+    attributes: {role: candidate, party: D, race: US Senate ME}
+    implies: [act_party_d]
+  - actor_id: act_ken_paxton
+    name: Ken Paxton
+    attributes: {role: candidate, party: R, race: US Senate TX}
+    implies: [act_party_r]
+  - actor_id: act_james_talarico
+    name: James Talarico
+    attributes: {role: candidate, party: D, race: US Senate TX}
+    implies: [act_party_d]
+  - actor_id: act_ted_brown
+    name: Ted Brown
+    attributes: {role: candidate, party: L, race: US Senate TX}
+    implies: [act_party_l]
+  - actor_id: act_ashley_hinson
+    name: Ashley Hinson
+    attributes: {role: candidate, party: R, race: US Senate IA}
+    implies: [act_party_r]
+  - actor_id: act_josh_turek
+    name: Josh Turek
+    attributes: {role: candidate, party: D, race: US Senate IA}
+    implies: [act_party_d]
+  - actor_id: act_keisha_lance_bottoms
+    name: Keisha Lance Bottoms
+    attributes: {role: candidate, party: D, race: GA governor}
+    implies: [act_party_d]
+  - actor_id: act_rick_jackson
+    name: Rick Jackson
+    attributes: {role: candidate, party: R, race: GA governor}
+    implies: [act_party_r]
+  - actor_id: act_greg_abbott
+    name: Greg Abbott
+    attributes: {role: candidate, party: R, race: TX governor}
+    implies: [act_party_r]
+  - actor_id: act_gina_hinojosa
+    name: Gina Hinojosa
+    attributes: {role: candidate, party: D, race: TX governor}
+    implies: [act_party_d]
+  - actor_id: act_amy_acton
+    name: Amy Acton
+    attributes: {role: candidate, party: D, race: OH governor}
+    implies: [act_party_d]
+  - actor_id: act_vivek_ramaswamy
+    name: Vivek Ramaswamy
+    attributes: {role: candidate, party: R, race: OH governor}
+    implies: [act_party_r]
+  # ---------------------------------------------------------------- non-candidates (added at sign-off)
+  # `match` lists the forms found in the summaries. Bare surnames are used only where no other actor shares them
+  # ("Johnson" is NOT used: it is too common).
+  - actor_id: act_donald_trump
+    name: Donald Trump
+    attributes: {role: national_leader, party: R, office: President}
+    match: [Donald Trump, President Trump, Trump]
+  - actor_id: act_jd_vance
+    name: JD Vance
+    attributes: {role: national_leader, party: R, office: Vice President}
+    match: [JD Vance, J.D. Vance, Vance]
+  - actor_id: act_hakeem_jeffries
+    name: Hakeem Jeffries
+    attributes: {role: national_leader, party: D, office: House Democratic Leader}
+    match: [Hakeem Jeffries, Jeffries]
+  - actor_id: act_chuck_schumer
+    name: Chuck Schumer
+    attributes: {role: national_leader, party: D, office: Senate Democratic Leader}
+    match: [Chuck Schumer, Schumer]
+  - actor_id: act_mike_johnson
+    name: Mike Johnson
+    attributes: {role: national_leader, party: R, office: Speaker of the House}
+    match: [Mike Johnson, Speaker Johnson]
+  - actor_id: act_elon_musk
+    name: Elon Musk
+    attributes: {role: donor, note: major election spender, linked_tickers: [TSLA]}
+    match: [Elon Musk, Musk]

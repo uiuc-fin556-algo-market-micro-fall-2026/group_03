@@ -2352,8 +2352,7 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     ALAB, LRCX, KLAC, MSFT, AMZN, GOOGL, META) and all 10 comparison stocks. The notes call the 37 the "original
     expanded" universe, which suggests 23 original thematic stocks plus 14 added ones.
 
-  **OPEN: the team must record what `added` means and when those stocks were added.** If any were added after
-  2026-11-03, `real-eval.md` must say so and report those stocks separately.
+  Resolved by the user on 2026-12-02: see "Primary and secondary target sets".
 - **Negative controls:** chosen by the user from reasoning, after the host-side check above. The record says so; see
   "Negative controls for the recorded replay" (7b).
 
@@ -2421,14 +2420,21 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Decision:**
   - **Companies:** name, category and subcategory from the equity manifest. Its `sample_group`, `added` and
     `explanation` columns are left out.
-  - **Actors** (`scenarios/midterms_2026_real.actors.yaml`): the three parties and the 29 candidates in the team's
-    `candidates` column.
+  - **Actors** (`scenarios/midterms_2026_real.actors.yaml`): the three parties and the 27 candidates in the team's
+    `candidates` column. At sign-off the user added six non-candidates: Trump, Vance, Jeffries, Schumer,
+    Mike Johnson, and Elon Musk (a major election spender, linked to TSLA).
   - **Document tags, by code:**
     - candidates the team listed for that URL;
     - otherwise an exact full-name match on title or summary;
-    - the party is tagged through its candidates.
+    - for an actor with a `match` list, any of its forms as an exact whole word (e.g. "Trump", "Schumer"); never
+      "Johnson" alone;
+    - the party is tagged through its candidates only. Non-candidates imply no party: "Trump" is in most documents,
+      and implying the Republican Party from it would tag nearly all of them with one party only.
 
     The provided `actor_ids` lists are empty.
+  - **The file is generic:** `actors` with `attributes`, `match` and `implies`, plus `tag_sources` naming the TSV
+    column. CLAUDE.md bans domain words (party, candidate, …) from `harness/data`, and that is where the builder
+    lives.
 - **Options considered:**
   - **Tagging:** LLM tagging, keyword (party-word) tagging, the team's column plus name match.
   - **Actors:** national leaders as actors (not in the team's column; offered for review).
@@ -2453,3 +2459,20 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   the weakest link. With only one control, a single noisy draw would decide the test.
 - **Caveat:** the controls were chosen after the host session had seen the post-election moves ("Recorded data:
   what was seen, and when").
+
+### 2026-12-02 — Primary and secondary target sets (7b)
+- **Phase:** 7b (decided by the user; for the 7c evaluation)
+- **Decision:**
+  - **The `added` stocks:** we don't know when the 24 stocks marked `added` in the equity manifest were added, so
+    they are treated as **possibly added after the election**.
+  - **Primary result:** the **23 original thematic stocks** (`primary: true` in
+    `scenarios/midterms_2026_real.targets.yaml`).
+  - **Secondary result:** all 47 targets, reported separately and clearly labeled as such.
+  - **Controls:** KO, PEP, PG and MCD stay the negative controls. They are added stocks, but they were chosen as
+    controls by reasoning about policy exposure, not by their moves.
+  - **The replay:** it still runs on all 47 targets; the split is applied in the evaluation.
+- **Options considered:** treat the universe as pre-registered; drop the added stocks; primary/secondary split.
+- **Reason:**
+  - The universe notes say the descriptions reflect information available by 2026-11-17.
+  - Nothing records when the 24 were added, so only the 23 can be argued to be free of post-election selection.
+  - Keeping the 47 as a labeled secondary result loses no information.

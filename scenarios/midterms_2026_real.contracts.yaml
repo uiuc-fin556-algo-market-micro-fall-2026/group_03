@@ -1,5 +1,5 @@
 # Contract mapping for the recorded 2026 midterm replay (phase 7b). HUMAN SIGN-OFF REQUIRED before the builder
-# (harness/data/recorded/) uses this file. Status: DRAFT, awaiting sign-off.
+# (harness/data/recorded/) uses this file. Status: SIGNED OFF by the user on 2026-12-02, as written.
 #
 # Source: data/raw/kalshi/kalshi_midterms_2026_4w.zip, Kalshi trades pulled 2026-11-18 (docs/data-sources.md §1).
 # Kalshi only: no Polymarket and no governor market in the provided data.
