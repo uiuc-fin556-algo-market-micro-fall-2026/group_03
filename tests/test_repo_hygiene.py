@@ -40,6 +40,41 @@ def test_no_data_or_output_dirs_tracked() -> None:
     assert not bad, f"data/output files tracked by git: {bad}"
 
 
+# Data file types that may only be committed as small synthetic fixtures under tests/fixtures/.
+DATA_SUFFIXES = (
+    ".db",
+    ".sqlite",
+    ".sqlite3",
+    ".parquet",
+    ".csv",
+    ".tsv",
+    ".jsonl",
+    ".ndjson",
+    ".feather",
+    ".arrow",
+    ".h5",
+    ".hdf5",
+    ".xlsx",
+    ".xls",
+    ".pkl",
+    ".pickle",
+    ".zip",
+    ".gz",
+    ".zst",
+    ".tar",
+    ".7z",
+)
+
+
+def test_no_data_files_outside_fixtures() -> None:
+    bad = [
+        p
+        for p in _tracked_files()
+        if PurePosixPath(p).suffix.lower() in DATA_SUFFIXES and not p.startswith("tests/fixtures/")
+    ]
+    assert not bad, f"data file(s) tracked outside tests/fixtures/: {bad}"
+
+
 def test_no_local_files_tracked() -> None:
     bad = [p for p in _tracked_files() if fnmatch.fnmatch(PurePosixPath(p).name, "*.local.*")]
     assert not bad, f"personal *.local.* file(s) tracked by git: {bad}"

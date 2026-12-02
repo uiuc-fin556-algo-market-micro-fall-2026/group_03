@@ -29,6 +29,25 @@ CLAUDE.local.md
 *.db
 *.sqlite*
 *.parquet
+#     Raw downloads (phase 7: market prices, stock prices, news) in any folder, not only /data/.
+#     Licensed data must never reach GitHub; keep it under /data/ and commit only the code that fetches it.
+*.csv
+*.tsv
+*.jsonl
+*.ndjson
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.xlsx
+*.xls
+*.pkl
+*.pickle
+*.zip
+*.gz
+*.zst
+*.tar
+*.7z
 !tests/fixtures/**
 
 # --- Python and tool caches
