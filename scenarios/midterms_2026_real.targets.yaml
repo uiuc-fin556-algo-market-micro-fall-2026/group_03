@@ -1,0 +1,447 @@
+# Target list for the recorded 2026 midterm replay (phase 7b). HUMAN SIGN-OFF REQUIRED. Status: DRAFT, awaiting
+# sign-off. The negative controls (KO, PEP, PG, MCD) were decided by the user on 2026-12-02.
+#
+# READ ONLY BY THE EVALUATION (phase 7c, harness/eval/recorded.py). It is NEVER read by agents, the builder or any
+# tool. Roles and reasons stay out of the dataset, so an agent cannot tell which stocks are the controls.
+# midterms_2026_real.yaml lists the same tickers in the same order, and a test checks that.
+#
+# Universe: all 47 stocks of the equity manifest (data/raw/equity/.../stock_universe_manifest.csv), taken whole
+# from another team project. We do not select among them. company / category / subcategory are copied from the
+# manifest. manifest_added copies its `added` column (24 stocks: 14 thematic and all 10 comparison).
+# OPEN: what `added` means and when those stocks were added (docs/decisions.md, "Recorded data: what was seen,
+# and when").
+#
+# Roles:
+# - exposure: a plausible way control of the House and Senate could move the stock. `mechanism` is written from
+#   reasoning only, with no price data seen. Context for every mechanism: the President is a Republican until
+#   January 2029, so a Democratic House or Senate mostly means gridlock (no new party-line laws, more oversight,
+#   harder budget and debt-limit fights), not new Democratic laws. Draft wording by Claude Code; the team reviews it.
+# - negative_control: no plausible political exposure through control of Congress (the role planted nulls play
+#   in the synthetic data). These should end as "no detectable effect". The four are consumer names; PG is the
+#   cleanest. KO, PEP and MCD carry a small congressional link through SNAP (cuts in the 2025 budget law that
+#   Democrats campaigned to reverse), recorded in each reason.
+# The other comparison stocks (WMT, COST, JPM, BAC, UNH, JNJ) have plausible policy exposure and count as exposure.
+
+targets:
+  - ticker: EQIX
+    company: "Equinix"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Data-center real estate"
+    manifest_added: false
+    role: exposure
+    mechanism: "Federal link weak: power availability and grid-connection permitting (energy policy, transmission permitting reform) set how fast data-center capacity can grow; most siting rules are state and local."
+
+  - ticker: DLR
+    company: "Digital Realty"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Data-center real estate"
+    manifest_added: false
+    role: exposure
+    mechanism: "Federal link weak: power availability and grid-connection permitting (energy policy, transmission permitting reform) set how fast data-center capacity can grow; most siting rules are state and local."
+
+  - ticker: IRM
+    company: "Iron Mountain"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Data-center real estate"
+    manifest_added: false
+    role: exposure
+    mechanism: "Federal link weak: power availability and grid-connection permitting (energy policy, transmission permitting reform) set how fast data-center capacity can grow; most siting rules are state and local."
+
+  - ticker: CRWV
+    company: "CoreWeave"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "AI cloud"
+    manifest_added: false
+    role: exposure
+    mechanism: "AI policy (federal preemption of state AI rules, export controls on accelerators), power and permitting for new capacity, and the financing climate for AI capital spending."
+
+  - ticker: NBIS
+    company: "Nebius Group"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "AI cloud"
+    manifest_added: true
+    role: exposure
+    mechanism: "AI policy (federal preemption of state AI rules, export controls on accelerators), power and permitting for new capacity, and the financing climate for AI capital spending."
+
+  - ticker: ORCL
+    company: "Oracle"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Cloud infrastructure"
+    manifest_added: false
+    role: exposure
+    mechanism: "AI policy (federal preemption of state AI rules, export controls on accelerators), power and permitting for new capacity, and the financing climate for AI capital spending. Government cloud contracts."
+
+  - ticker: VRT
+    company: "Vertiv"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Cooling and power equipment"
+    manifest_added: false
+    role: exposure
+    mechanism: "Grid and electrical build-out: transmission permitting reform, energy tax credits (changed by the 2025 budget law) and infrastructure spending all need Congress; divided government blocks further changes."
+
+  - ticker: ETN
+    company: "Eaton"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Electrical infrastructure"
+    manifest_added: false
+    role: exposure
+    mechanism: "Grid and electrical build-out: transmission permitting reform, energy tax credits (changed by the 2025 budget law) and infrastructure spending all need Congress; divided government blocks further changes."
+
+  - ticker: PWR
+    company: "Quanta Services"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Grid construction"
+    manifest_added: false
+    role: exposure
+    mechanism: "Grid and electrical build-out: transmission permitting reform, energy tax credits (changed by the 2025 budget law) and infrastructure spending all need Congress; divided government blocks further changes."
+
+  - ticker: NVT
+    company: "nVent Electric"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Electrical and thermal infrastructure"
+    manifest_added: true
+    role: exposure
+    mechanism: "Grid and electrical build-out: transmission permitting reform, energy tax credits (changed by the 2025 budget law) and infrastructure spending all need Congress; divided government blocks further changes."
+
+  - ticker: DELL
+    company: "Dell Technologies"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Servers and systems"
+    manifest_added: true
+    role: exposure
+    mechanism: "Tariffs and trade rules on imported components and finished servers, export-control enforcement, and AI capital-spending sentiment."
+
+  - ticker: SMCI
+    company: "Super Micro Computer"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Servers and systems"
+    manifest_added: true
+    role: exposure
+    mechanism: "Tariffs and trade rules on imported components and finished servers, export-control enforcement, and AI capital-spending sentiment."
+
+  - ticker: ANET
+    company: "Arista Networks"
+    group: thematic
+    category: "Data Centers and Infrastructure"
+    subcategory: "Networking equipment"
+    manifest_added: true
+    role: exposure
+    mechanism: "Tariffs and trade rules on imported components and finished servers, export-control enforcement, and AI capital-spending sentiment."
+
+  - ticker: TSLA
+    company: "Tesla"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Battery storage"
+    manifest_added: false
+    role: exposure
+    mechanism: "EV credits were ended by the 2025 budget law; storage credits continue with restrictions. A Congress able or unable to change energy credits and EV rules; heavy company-specific news."
+
+  - ticker: FLNC
+    company: "Fluence Energy"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Battery storage"
+    manifest_added: false
+    role: exposure
+    mechanism: "Energy-storage investment credit and its foreign-content restrictions; tariffs on imported battery cells. Concentrated exposure to energy tax policy."
+
+  - ticker: NEE
+    company: "NextEra Energy"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Renewable generation and storage"
+    manifest_added: false
+    role: exposure
+    mechanism: "Renewable tax credits (wind and solar phased out faster under the 2025 budget law), regulated utility returns, and transmission permitting."
+
+  - ticker: BE
+    company: "Bloom Energy"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "On-site fuel cells"
+    manifest_added: false
+    role: exposure
+    mechanism: "Fuel-cell investment credit, natural-gas policy and on-site generation permitting."
+
+  - ticker: GEV
+    company: "GE Vernova"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Turbines and grid equipment"
+    manifest_added: false
+    role: exposure
+    mechanism: "Gas-turbine and grid-equipment demand from power policy; wind credits (2025 budget law); transmission permitting reform."
+
+  - ticker: CEG
+    company: "Constellation Energy"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Electricity generation"
+    manifest_added: false
+    role: exposure
+    mechanism: "Nuclear production credit, federal support for new nuclear, and power-market rules; demand from data-center power deals."
+
+  - ticker: VST
+    company: "Vistra"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Electricity generation"
+    manifest_added: false
+    role: exposure
+    mechanism: "Nuclear production credit, power-market rules and gas-generation policy."
+
+  - ticker: CAT
+    company: "Caterpillar"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Generation equipment"
+    manifest_added: true
+    role: exposure
+    mechanism: "Infrastructure and energy spending, tariffs on steel and on exports, and generator demand."
+
+  - ticker: CMI
+    company: "Cummins"
+    group: thematic
+    category: "Energy Storage and Power Supply"
+    subcategory: "Generation equipment"
+    manifest_added: true
+    role: exposure
+    mechanism: "Emissions rules for engines, tariffs, and backup-generator demand from data centers."
+
+  - ticker: NVDA
+    company: "NVIDIA"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "AI processors"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: AVGO
+    company: "Broadcom"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Custom processors and networking"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: AMD
+    company: "Advanced Micro Devices"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "CPUs and AI accelerators"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: MRVL
+    company: "Marvell Technology"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Custom silicon and connectivity"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: MU
+    company: "Micron Technology"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Memory"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: TSM
+    company: "Taiwan Semiconductor Manufacturing Company"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Semiconductor foundry"
+    manifest_added: false
+    role: exposure
+    mechanism: "Foreign-listed: U.S. export controls on China sales, tariffs on semiconductors and equipment, and CHIPS Act subsidies for U.S. fabs."
+
+  - ticker: AMAT
+    company: "Applied Materials"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Manufacturing equipment"
+    manifest_added: false
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: ASML
+    company: "ASML Holding"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Lithography equipment"
+    manifest_added: false
+    role: exposure
+    mechanism: "Foreign-listed: U.S. export controls on China sales, tariffs on semiconductors and equipment, and CHIPS Act subsidies for U.S. fabs."
+
+  - ticker: ALAB
+    company: "Astera Labs"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Chip connectivity"
+    manifest_added: true
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: LRCX
+    company: "Lam Research"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Manufacturing equipment"
+    manifest_added: true
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: KLAC
+    company: "KLA"
+    group: thematic
+    category: "Semiconductors and Computing Connectivity"
+    subcategory: "Process control"
+    manifest_added: true
+    role: exposure
+    mechanism: "Chip export controls to China (several bills in Congress), CHIPS Act grants and the advanced-manufacturing investment credit, and tariffs on semiconductors."
+
+  - ticker: MSFT
+    company: "Microsoft"
+    group: thematic
+    category: "Cloud Customers and AI Infrastructure Investors"
+    subcategory: "Cloud and software"
+    manifest_added: true
+    role: exposure
+    mechanism: "Antitrust enforcement and tech regulation (AI rules, state-law preemption, platform liability), congressional oversight, and AI data-center power and permitting."
+
+  - ticker: AMZN
+    company: "Amazon"
+    group: thematic
+    category: "Cloud Customers and AI Infrastructure Investors"
+    subcategory: "Cloud and retail"
+    manifest_added: true
+    role: exposure
+    mechanism: "Antitrust enforcement and tech regulation (AI rules, state-law preemption, platform liability), congressional oversight, and AI data-center power and permitting."
+
+  - ticker: GOOGL
+    company: "Alphabet"
+    group: thematic
+    category: "Cloud Customers and AI Infrastructure Investors"
+    subcategory: "Cloud and advertising"
+    manifest_added: true
+    role: exposure
+    mechanism: "Antitrust enforcement and tech regulation (AI rules, state-law preemption, platform liability), congressional oversight, and AI data-center power and permitting."
+
+  - ticker: META
+    company: "Meta Platforms"
+    group: thematic
+    category: "Cloud Customers and AI Infrastructure Investors"
+    subcategory: "AI infrastructure customer"
+    manifest_added: true
+    role: exposure
+    mechanism: "Antitrust enforcement and tech regulation (AI rules, state-law preemption, platform liability), congressional oversight, and AI data-center power and permitting."
+
+  - ticker: WMT
+    company: "Walmart"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Consumer retail"
+    manifest_added: true
+    role: exposure
+    mechanism: "Tariffs on imported goods; SNAP cuts in the 2025 budget law (Democrats campaigned to reverse them) affect a large share of its grocery sales."
+
+  - ticker: COST
+    company: "Costco Wholesale"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Consumer retail"
+    manifest_added: true
+    role: exposure
+    mechanism: "Tariffs on imported goods and consumer spending; little direct exposure to Congress beyond that."
+
+  - ticker: PG
+    company: "Procter & Gamble"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Household products"
+    manifest_added: true
+    role: negative_control
+    reason: "Cleanest control. Household products with no specific congressional policy link; tariffs on inputs are set by the executive, whoever controls Congress."
+
+  - ticker: KO
+    company: "Coca-Cola"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Beverages"
+    manifest_added: true
+    role: negative_control
+    reason: "Small congressional link: SNAP cuts were in the 2025 budget law Congress passed and Democrats campaigned to reverse them, and SNAP soda restrictions are in play. Otherwise no plausible exposure."
+
+  - ticker: PEP
+    company: "PepsiCo"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Food and beverages"
+    manifest_added: true
+    role: negative_control
+    reason: "Small congressional link: SNAP cuts in the 2025 budget law (Democrats campaigned to reverse them) touch snacks and beverages. Otherwise no plausible exposure."
+
+  - ticker: MCD
+    company: "McDonald's"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Restaurants"
+    manifest_added: true
+    role: negative_control
+    reason: "Small link: SNAP and low-income consumer spending (2025 budget law); minimum-wage rules are mostly state-level. Otherwise no plausible exposure."
+
+  - ticker: JPM
+    company: "JPMorgan Chase"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Banking"
+    manifest_added: true
+    role: exposure
+    mechanism: "Bank capital and consumer-finance regulation; divided government blocks deregulation by statute but regulators can still act."
+
+  - ticker: BAC
+    company: "Bank of America"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Banking"
+    manifest_added: true
+    role: exposure
+    mechanism: "Bank capital and consumer-finance regulation; rate-sensitive deposit franchise (fiscal policy, rates)."
+
+  - ticker: UNH
+    company: "UnitedHealth Group"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Healthcare"
+    manifest_added: true
+    role: exposure
+    mechanism: "Medicare Advantage payment rates, Medicaid cuts in the 2025 budget law, ACA subsidies, PBM reform and congressional oversight."
+
+  - ticker: JNJ
+    company: "Johnson & Johnson"
+    group: comparison
+    category: "Non-theme Comparison Stocks"
+    subcategory: "Healthcare"
+    manifest_added: true
+    role: exposure
+    mechanism: "Drug-price negotiation, pharmaceutical tariffs and congressional health-care legislation."

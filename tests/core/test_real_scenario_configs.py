@@ -1,0 +1,131 @@
+"""The recorded 2026 midterm scenario and its companion files agree with each other (phase 7b).
+
+Pure config checks: no dataset and no raw data is read (the real data is never in git).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from harness.core.scenario_config import load_scenario
+
+ROOT = Path(__file__).resolve().parents[2]
+SCENARIOS = ROOT / "scenarios"
+SCENARIO = SCENARIOS / "midterms_2026_real.yaml"
+CONTRACTS = SCENARIOS / "midterms_2026_real.contracts.yaml"
+ACTORS = SCENARIOS / "midterms_2026_real.actors.yaml"
+TARGETS = SCENARIOS / "midterms_2026_real.targets.yaml"
+T0 = datetime(2026, 12, 2, tzinfo=UTC)
+UTC_Z = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z")
+
+
+def _yaml(path: Path) -> Any:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _utc(text: str) -> datetime:
+    assert isinstance(text, str) and UTC_Z.fullmatch(text), f"not a quoted UTC 'Z' time: {text!r}"
+    return datetime.fromisoformat(text)
+
+
+# ------------------------------------------------------------------ the scenario
+
+
+def test_real_scenario_loads() -> None:
+    cfg = load_scenario(SCENARIO, created_at=T0)
+    assert cfg.scenario.id == "scn_midterms_2026_real"
+    assert cfg.dataset == Path("data/recorded/midterms_2026_real_v1")
+    assert cfg.driver_contract_ids == ("HOUSE_D", "SENATE_D")
+    assert len(cfg.target_tickers) == 47
+
+
+def test_scenario_does_not_reveal_roles() -> None:
+    # The planner reads the scenario; which stocks are controls must not be in it.
+    text = SCENARIO.read_text(encoding="utf-8").lower()
+    for word in ("negative_control", "negative control", "placebo", "comparison"):
+        assert word not in text
+
+
+# ------------------------------------------------------------------ contracts
+
+
+def test_contracts_drivers_match_the_scenario() -> None:
+    contracts = _yaml(CONTRACTS)["contracts"]
+    drivers = tuple(c["contract_id"] for c in contracts if c["role"] == "driver")
+    assert drivers == load_scenario(SCENARIO, created_at=T0).driver_contract_ids
+
+
+def test_contracts_are_well_formed() -> None:
+    doc = _yaml(CONTRACTS)
+    assert doc["venue"] == "kalshi"
+    contracts = doc["contracts"]
+    ids = [c["contract_id"] for c in contracts]
+    tickers = [c["ticker"] for c in contracts]
+    assert len(set(ids)) == len(ids) and len(set(tickers)) == len(tickers)
+    for c in contracts:
+        assert c["role"] in ("driver", "reference"), c
+        assert c["resolution"] in ("yes", "no"), c
+        assert c["ticker"].startswith(c["event_ticker"] + "-"), c
+        for key in ("title", "outcome_label", "rules_primary"):
+            assert isinstance(c[key], str) and c[key].strip(), (c["contract_id"], key)
+        assert _utc(c["opens_at"]) < _utc(c["close_time"]), c
+
+
+def test_each_event_has_exactly_one_yes() -> None:
+    by_event: dict[str, list[str]] = {}
+    for c in _yaml(CONTRACTS)["contracts"]:
+        by_event.setdefault(c["event_ticker"], []).append(c["resolution"])
+    for event, results in by_event.items():
+        assert results.count("yes") == 1, event
+
+
+def test_contracts_of_one_event_share_times() -> None:
+    by_event: dict[str, set[tuple[str, str]]] = {}
+    for c in _yaml(CONTRACTS)["contracts"]:
+        by_event.setdefault(c["event_ticker"], set()).add((c["opens_at"], c["close_time"]))
+    assert all(len(times) == 1 for times in by_event.values()), by_event
+
+
+# ------------------------------------------------------------------ targets
+
+
+def test_targets_match_the_scenario_in_order() -> None:
+    targets = [t["ticker"] for t in _yaml(TARGETS)["targets"]]
+    assert tuple(targets) == load_scenario(SCENARIO, created_at=T0).target_tickers
+
+
+def test_targets_have_a_role_and_a_reason() -> None:
+    for t in _yaml(TARGETS)["targets"]:
+        assert t["group"] in ("thematic", "comparison"), t
+        assert isinstance(t["manifest_added"], bool), t
+        if t["role"] == "negative_control":
+            assert t["reason"].strip() and "mechanism" not in t, t
+        else:
+            assert t["role"] == "exposure", t
+            assert t["mechanism"].strip() and "reason" not in t, t
+
+
+def test_negative_controls_are_the_users_choice() -> None:
+    controls = {t["ticker"] for t in _yaml(TARGETS)["targets"] if t["role"] == "negative_control"}
+    assert controls == {"KO", "PEP", "PG", "MCD"}
+
+
+# ------------------------------------------------------------------ actors
+
+
+def test_actors_are_well_formed() -> None:
+    doc = _yaml(ACTORS)
+    parties = {p["abbrev"]: p["actor_id"] for p in doc["parties"]}
+    actors = doc["parties"] + doc["candidates"]
+    ids = [a["actor_id"] for a in actors]
+    names = [a["name"] for a in actors]
+    assert len(set(ids)) == len(ids) and len(set(names)) == len(names)
+    assert all(re.fullmatch(r"act_[a-z0-9_]+", i) for i in ids), ids
+    for c in doc["candidates"]:
+        assert c["party"] in parties, c
+        assert c["race"].strip(), c

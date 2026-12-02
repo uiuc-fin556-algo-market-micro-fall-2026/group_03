@@ -1,0 +1,140 @@
+# Contract mapping for the recorded 2026 midterm replay (phase 7b). HUMAN SIGN-OFF REQUIRED before the builder
+# (harness/data/recorded/) uses this file. Status: DRAFT, awaiting sign-off.
+#
+# Source: data/raw/kalshi/kalshi_midterms_2026_4w.zip, Kalshi trades pulled 2026-11-18 (docs/data-sources.md §1).
+# Kalshi only: no Polymarket and no governor market in the provided data.
+#
+# How the builder uses each contract:
+# - contract_id is the scenario's name for the event. It is shared across venues, so a later Polymarket contract on
+#   the same event would get the same id with venue "polymarket".
+# - Quotes come from trades, grouped into 1-minute buckets and stamped at the bucket's end (never early):
+#     last   = yes_price of the bucket's last non-block trade (empty if the bucket has only block trades)
+#     volume = sum of size over all trades in the bucket, block trades included
+#     bid/ask are empty: the export has no order book.
+# - opens_at: STAND-IN. The export has no market open time. We use the earliest trade of the event in the export,
+#   which is the start of our data (the pull window began 2026-10-20 00:00 UTC), NOT the market's real open: these
+#   markets traded long before. Before this time there are no probabilities anyway.
+# - resolves_at = resolved_at = Kalshi close_time. The markets closed when the result was determined, which is no
+#   earlier than when news reported it, so this cannot leak the result early.
+# - resolution = markets.json "result". The builder stops with an error if markets.json disagrees with this file.
+# - role: driver = a scenario driver. reference = in the dataset but not a driver; the data quality report uses
+#   reference contracts to check D + R ~ 1 and to compare the combo's DD price with the House and Senate prices.
+#   Using the combo directly as the joint distribution would be new code (open question 16.5); not done.
+#
+# FOR THE REVIEWER: points where "the same event" needs checking.
+# 1. Senate control: the export holds only rules_primary ("won control of the U.S. Senate"). Kalshi's fuller rules,
+#    which say how a 50-50 Senate counts (the Vice President breaks ties), are NOT in the export. A 50-50 result
+#    did not happen (the Senate D contract resolved yes), but the wording was not checked against the full rules.
+# 2. The combo contracts say "for Feb 2027" in the title, but they closed and resolved on 2026-11-04 with the
+#    chamber markets. As reference contracts this only matters for the quality report.
+# 3. The House D and R contracts are separate order books. D + R is not forced to equal 1; the quality report
+#    measures the gap.
+
+venue: kalshi
+raw_archive: data/raw/kalshi/kalshi_midterms_2026_4w.zip
+trades_member: trades_all.csv
+markets_member: markets.json
+
+contracts:
+  # ---------------------------------------------------------------- drivers
+  - contract_id: HOUSE_D
+    role: driver
+    ticker: CONTROLH-2026-D
+    event_ticker: CONTROLH-2026
+    title: Will Democrats win the House in 2026?
+    outcome_label: Democrats win the House
+    rules_primary: >-
+      If the Democratic Party has won control of the House in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:00.228279Z"   # stand-in: first CONTROLH-2026 trade in the export
+    close_time: "2026-11-04T05:02:53Z"        # = resolves_at = resolved_at
+    resolution: "yes"
+
+  - contract_id: SENATE_D
+    role: driver
+    ticker: CONTROLS-2026-D
+    event_ticker: CONTROLS-2026
+    title: Will Democrats win the U.S. Senate in 2026?
+    outcome_label: Democrats win the Senate
+    rules_primary: >-
+      If the Democratic Party has won control of the U.S. Senate in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:13.229234Z"   # stand-in: first CONTROLS-2026 trade in the export
+    close_time: "2026-11-04T04:46:52Z"
+    resolution: "yes"
+
+  # ---------------------------------------------------------------- reference: the other side of each chamber
+  - contract_id: HOUSE_R
+    role: reference
+    ticker: CONTROLH-2026-R
+    event_ticker: CONTROLH-2026
+    title: Will Republicans win the House in 2026?
+    outcome_label: Republicans win the House
+    rules_primary: >-
+      If the Republican Party has won control of the House in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:00.228279Z"
+    close_time: "2026-11-04T05:02:53Z"
+    resolution: "no"
+
+  - contract_id: SENATE_R
+    role: reference
+    ticker: CONTROLS-2026-R
+    event_ticker: CONTROLS-2026
+    title: Will Republicans win the U.S. Senate in 2026?
+    outcome_label: Republicans win the Senate
+    rules_primary: >-
+      If the Republican Party has won control of the U.S. Senate in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:13.229234Z"
+    close_time: "2026-11-04T04:46:52Z"
+    resolution: "no"
+
+  # ---------------------------------------------------------------- reference: balance-of-power combo
+  - contract_id: CONTROL_DD
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-DD
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Democratic AND Senate Control be Democratic for Feb 2027?
+    outcome_label: Democrats win the House and the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Democratic, Senate Control: Democratic,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"   # stand-in: first KXBALANCEPOWERCOMBO-27FEB trade in the export
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "yes"
+
+  - contract_id: CONTROL_DR
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-DR
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Democratic AND Senate Control be Republican for Feb 2027?
+    outcome_label: Democrats win the House, Republicans win the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Democratic, Senate Control: Republican,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"
+
+  - contract_id: CONTROL_RD
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-RD
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Republican AND Senate Control be Democratic for Feb 2027?
+    outcome_label: Republicans win the House, Democrats win the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Republican, Senate Control: Democratic,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"
+
+  - contract_id: CONTROL_RR
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-RR
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Republican AND Senate Control be Republican for Feb 2027?
+    outcome_label: Republicans win the House and the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Republican, Senate Control: Republican,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"

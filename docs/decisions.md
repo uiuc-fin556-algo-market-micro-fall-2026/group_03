@@ -2341,13 +2341,16 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     `resolution`.
   - **Two incidental items:** SPY's latest price and pre-window close in the Yahoo raw JSON metadata, and, while
     searching the news files for "blocked", one sentence of a post-election CNBC market summary about defense stocks,
-    which are not in the universe.
+    which are not in the universe. In 7b, while checking how a candidate's name is spelled, it also saw one line of a
+    2026-11-04 summary of Senate race winners.
   - **No target-stock price data.**
 - **Target universe:** the 47 stocks come whole from another team project's manifest. We don't select among them, so
   no choice of ours could have been driven by results. Two facts weaken the "chosen before the election" claim and
   must be cleared up before 7c:
   - the universe notes in the equity zip say the descriptions "reflect information available by November 17, 2026";
-  - the manifest's `added` column marks about 25 stocks "Yes", including all 10 comparison stocks.
+  - the manifest's `added` column marks 24 stocks "Yes": 14 thematic (NBIS, NVT, DELL, SMCI, ANET, CAT, CMI,
+    ALAB, LRCX, KLAC, MSFT, AMZN, GOOGL, META) and all 10 comparison stocks. The notes call the 37 the "original
+    expanded" universe, which suggests 23 original thematic stocks plus 14 added ones.
 
   **OPEN: the team must record what `added` means and when those stocks were added.** If any were added after
   2026-11-03, `real-eval.md` must say so and report those stocks separately.
@@ -2367,3 +2370,86 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   fields.
 - **Reason:** phase 7b asks for the raw-input hash and the date-only note *in* `manifest.json`, and `Manifest`
   forbids unknown fields. Both fields are optional, so this is a minor bump and every reader of 1.x still works.
+
+### 2026-12-02 — Recorded dataset: daily bars and daily factors (7b)
+- **Phase:** 7b (approved by the user)
+- **Decision:** the canonical `prices/bars.parquet` holds **daily** bars built from the regular-hours minute file.
+  - Open = the first minute's open, high/low = the extremes, close = the last minute's close (15:59 bar), volume =
+    the sum.
+  - Each bar is stamped at 16:00 America/New_York in UTC: 20:00 before 2026-11-01, 21:00 after.
+  - Factors are daily close-to-close price returns from the Yahoo benchmarks, at the same 16:00 New York stamp:
+    `MKT`=SPY, `SECTOR_TECH`=XLK, `SECTOR_UTIL`=XLU, `SECTOR_HEALTH`=XLV, `SECTOR_FIN`=XLF, `RATES`=IEF,
+    `RATES_LONG`=TLT.
+  - `VOL` (% change in ^VIX) is stamped at 16:15, its real close, so it never lines up with the bars. That is
+    deliberate: it is stored for reading, not for the regression.
+  - ^TNX (a yield, not a return) and ^GSPC (covered by SPY) are not stored.
+  - The ^VIX row on 2026-09-07 (Labor Day) is dropped and listed in the quality report.
+- **Options considered:** minute bars; hourly bars; daily bars.
+- **Reason:**
+  - Attribution matches target returns to factor returns by exact timestamp, at the bars' own frequency
+    (`harness/tools/analysis.py` uses `freq="bar"`; `harness/quant/attribution.py` keeps only common timestamps).
+    The only factor data is daily, so hourly or minute bars would share no timestamps with it. Intraday factors
+    would need a new download, which is ruled out.
+  - Minute data is dominated by trading noise.
+  - Price returns rather than `adj_close` for the factors, because the stocks are split- but not
+    dividend-adjusted. Both sides then miss dividends the same way.
+- **Consequence (for the 7c write-up):** the Kalshi data covers about 11 trading days, so there are about 11 daily
+  driver moves. Market attribution will very likely end at "no detectable effect" for every target. The
+  realized-outcome check over 1 and 5 days after the result is the main real-data test.
+
+### 2026-12-02 — Recorded dataset: Kalshi contracts and quotes (7b)
+- **Phase:** 7b (approved by the user; the mapping file awaits sign-off)
+- **Decision:** `scenarios/midterms_2026_real.contracts.yaml`, Kalshi only.
+  - **Drivers:** `HOUSE_D` ← `CONTROLH-2026-D` and `SENATE_D` ← `CONTROLS-2026-D`.
+  - **Reference contracts** (in the dataset, not drivers): `HOUSE_R`, `SENATE_R` and the combo `CONTROL_DD/DR/RD/RR`.
+  - **Quotes:** trades grouped into 1-minute buckets, stamped at the bucket's end. `last` = the last non-block trade's
+    `yes_price`. `volume` = all trades' `size`, block trades included. `bid`/`ask` are empty.
+  - **`opens_at`:** the event's earliest trade in the export, a stand-in for the unknown real open.
+  - **`resolves_at`:** `resolved_at` = Kalshi `close_time`.
+- **Options considered:**
+  - **Quotes:** trade-level rows (they collide on the quote key `(ts, venue, contract_id)`) vs 1-minute buckets.
+  - **`opens_at`:** coverage start vs first trade.
+  - **Combo:** as the joint distribution (new code; open question 16.5) vs reference only.
+- **Reason:**
+  - Stamping at the bucket's end makes a price at most 59 s late and never early.
+  - Block trades are negotiated off the order book (there is one in the data).
+  - The first trade is when our data starts. Before it there is no probability to show.
+  - `close_time` is no earlier than when the result was public.
+
+### 2026-12-02 — Recorded dataset: entities, actors and document tags (7b)
+- **Phase:** 7b (the actors file awaits sign-off)
+- **Decision:**
+  - **Companies:** name, category and subcategory from the equity manifest. Its `sample_group`, `added` and
+    `explanation` columns are left out.
+  - **Actors** (`scenarios/midterms_2026_real.actors.yaml`): the three parties and the 29 candidates in the team's
+    `candidates` column.
+  - **Document tags, by code:**
+    - candidates the team listed for that URL;
+    - otherwise an exact full-name match on title or summary;
+    - the party is tagged through its candidates.
+
+    The provided `actor_ids` lists are empty.
+- **Options considered:**
+  - **Tagging:** LLM tagging, keyword (party-word) tagging, the team's column plus name match.
+  - **Actors:** national leaders as actors (not in the team's column; offered for review).
+- **Reason:**
+  - Tagging is determinism, so it belongs to code (rule 6).
+  - Matching on party words would tag nearly every document.
+  - `explanation` and `sample_group` describe the research design ("a consumer staples comparison"), so they would
+    tell an agent which stocks are controls.
+
+### 2026-12-02 — Negative controls for the recorded replay (7b)
+- **Phase:** 7b (decided by the user)
+- **Decision:** the negative controls are **KO, PEP, PG and MCD**; PG is the cleanest.
+  - **KO, PEP and MCD carry a small congressional link:** the SNAP cuts in the 2025 budget law that Congress passed,
+    which Democrats campaigned to reverse, touch food, beverage and low-income restaurant spending. Each control's
+    reason in `scenarios/midterms_2026_real.targets.yaml` records this.
+  - **The other comparison stocks** (WMT, COST, JPM, BAC, UNH, JNJ) have plausible policy exposure and are targets
+    with a mechanism, not controls.
+  - **All 47 manifest stocks are targets.** Roles and reasons live in the targets file, which only the evaluation
+    reads.
+- **Options considered:** all 10 comparison stocks as controls; the four consumer names; PG alone.
+- **Reason:** banks, health care and big retailers have direct policy channels. Among the consumer names, PG has
+  the weakest link. With only one control, a single noisy draw would decide the test.
+- **Caveat:** the controls were chosen after the host session had seen the post-election moves ("Recorded data:
+  what was seen, and when").
