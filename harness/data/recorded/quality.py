@@ -114,7 +114,7 @@ def quality_report(result: BuildResult) -> str:
             if contracts["venue"].nunique() == 1
             else "Cross-venue gaps: see the table below."
         ),
-        f"- Trades mapped: {qs.trades:,} ({qs.block_trades} block trades, kept in volume, never "
+        f"- Trades mapped: {qs.trades:,} (block trades: {qs.block_trades}, kept in volume, never "
         f"in `last`); trades on unmapped tickers ignored: {qs.unmapped_trades:,}.",
         f"- 1-minute quote buckets: {qs.buckets:,}; buckets with only block trades (no `last`): "
         f"{qs.block_only_buckets}.",
@@ -222,7 +222,8 @@ def quality_report(result: BuildResult) -> str:
             target = hourly[chk.equals] if isinstance(chk.equals, str) else float(chk.equals)
             s = total - target
             crows.append([chk.label, *_gap_stats(s), int(s.notna().sum())])
-        lines += _md_table(["check", "median |gap|", "p95 |gap|", "max |gap|", "hours"], crows)
+        header = ["check", "median abs gap", "p95 abs gap", "max abs gap", "hours"]
+        lines += _md_table(header, crows)
         lines += ["", "Gaps are in probability units (0.01 = 1 point)."]
         if q_cfg.dependence_checks:
             lines += ["", "### Joint contract vs product of marginals (hourly)", ""]

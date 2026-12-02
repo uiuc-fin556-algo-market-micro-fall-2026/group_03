@@ -58,3 +58,22 @@ notes:
   - "Factors are daily close-to-close price returns of Yahoo Finance daily bars, stamped at each series' close (VOL at 16:15)."
   - "Documents are team-written summaries of real articles, not article text; published_at is the later of publish and update time, and date-only pages are stamped at the end of that day."
   - "Four documents whose page labelled a daylight-time timestamp 'EST' were shifted one hour later (the conservative reading)."
+
+quality:
+  known_gaps:
+    - "Kalshi data starts 2026-10-20 00:00 UTC (the pull window), about two weeks before the election: about 11 trading days of driver moves. The markets traded long before; that history was not pulled."
+    - "No governor market and no Polymarket: one venue, two drivers (House and Senate control)."
+    - "No bid/ask or order book: quotes are trade prices only, so spreads are unknown."
+    - "No market open time in the export: opens_at is a stand-in (first trade in the export)."
+    - "Kalshi's full Senate-control rules (how a 50-50 Senate counts) are not in the export; only rules_primary."
+    - "Stocks are split-adjusted, not dividend-adjusted; factors are price returns too. Ex-dividend days are not marked."
+    - "Bars are daily: there is no intraday factor data, so intraday attribution is not possible."
+    - "Documents are team-written summaries, not article text; there is no hash of the originals. Many outlets blocked automated access (docs/data-sources.md)."
+    - "Few documents are about the target companies; most cover the races."
+    - "Actors come from the team's candidates column plus six national figures; documents that name none get no actor."
+    - "The 24 manifest stocks marked 'added' may have been added after the election: primary results use the 23 original thematic stocks."
+  sum_checks:
+    - {label: "CONTROL_DD + CONTROL_DR vs HOUSE_D", sum_of: [CONTROL_DD, CONTROL_DR], equals: HOUSE_D}
+    - {label: "CONTROL_DD + CONTROL_RD vs SENATE_D", sum_of: [CONTROL_DD, CONTROL_RD], equals: SENATE_D}
+  dependence_checks:
+    - {label: "CONTROL_DD vs HOUSE_D x SENATE_D", joint: CONTROL_DD, marginals: [HOUSE_D, SENATE_D]}

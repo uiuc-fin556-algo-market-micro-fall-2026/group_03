@@ -36,7 +36,7 @@ def test_report_has_every_section(report: str) -> None:
 def test_report_states_gaps_and_fixes(report: str) -> None:
     assert "- Only three days of sample trades." in report
     assert "One venue only, so there is no cross-venue gap to measure." in report
-    assert "2 block trades" in report and "trades on unmapped tickers ignored: 1" in report
+    assert "block trades: 2," in report and "trades on unmapped tickers ignored: 1" in report
     assert "buckets with only block trades (no `last`): 1" in report
     assert (
         "Dropped before computing returns: ^VIX 2026-11-01: a closed day that has a row" in report

@@ -263,6 +263,27 @@ and commit it with your change. Each dataset has a `truth/` folder with the plan
 scoring code and tests may read it (CLAUDE.md rule 3), so never point anything else at it.
 `.claude/settings.json` also blocks Claude Code from reading any `truth/` folder; for an authorised truth comparison, add a temporary `Read` allow rule to your `.claude/settings.local.json` and remove it afterwards.
 
+### Recorded 2026 midterm data (phase 7b)
+
+The real data is **not in git** and is not downloaded by this repo. A teammate gives you the raw files; put them
+under `data/raw/` exactly as `docs/data-sources.md` lists them (`kalshi/`, `equity/`, `benchmarks/`, `news/`).
+Then:
+
+```
+make build-real
+```
+
+builds `data/recorded/midterms_2026_real_v1/` and writes the data quality report to
+`runs/data-quality/midterms_2026_real_v1.md` (both git-ignored). It needs no network and no API key and takes
+about ten seconds. **You should see** `wrote midterms_2026_real_v1 … contracts 8, quotes 88,009, bars 3,055,
+factors 512, entities 83, documents 86` and `point-in-time spot check: ok`. If a raw file differs from the one the
+team signed off on, the build stops with an error naming it; the manifest's `inputs_sha256` changes with any input.
+
+What the build follows is set in `scenarios/midterms_2026_real.build.yaml` and in the two signed-off files
+`scenarios/midterms_2026_real.contracts.yaml` and `scenarios/midterms_2026_real.actors.yaml`. Change those only
+with the team's agreement and a `docs/decisions.md` entry. `scenarios/midterms_2026_real.targets.yaml` holds the
+target roles (including the negative controls); only the evaluation reads it.
+
 ### A static research run (phase 2)
 
 ```

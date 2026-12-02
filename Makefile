@@ -1,7 +1,7 @@
 # Targets are exactly the ones listed in CLAUDE.md ("Commands").
 # Run them inside the dev container (see SETUP.md).
 
-.PHONY: install test lint typecheck check doctor synth run-static replay score score-math eval api app test-js
+.PHONY: install test lint typecheck check doctor synth build-real run-static replay score score-math eval api app test-js
 
 # Install dependencies (uv sync) and the git pre-commit hook.
 install:
@@ -35,6 +35,11 @@ synth:
 	uv run python scripts/generate_synthetic.py --config midterms_v1 --out data/synthetic/midterms_v1$(if $(SEED),_s$(SEED)) --overwrite $(if $(SEED),--seed $(SEED))
 
 # One static research run (phase 2). Writes runs/<run_id>/report.md, report.json, store.sqlite.
+# Phase 7b: build the recorded 2026 midterm dataset from the raw files in data/raw/ (git-ignored) into
+# data/recorded/midterms_2026_real_v1, and its data quality report into runs/data-quality/. No network.
+build-real:
+	uv run python scripts/build_recorded.py --config scenarios/midterms_2026_real.build.yaml --overwrite
+
 # Example: make run-static SCENARIO=scenarios/midterms_2026_synthetic.yaml AS_OF=2026-10-15T00:00:00Z
 # Optional: MAX_LLM_CALLS=60 (override the scenario's max_llm_calls_per_run for this run).
 run-static:

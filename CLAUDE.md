@@ -94,6 +94,7 @@ make typecheck   # mypy harness
 make check       # lint + typecheck + test + secret scan (run before committing)
 make doctor      # checks this machine's setup (container, tools, .env set, firewall, git hooks); prints no secrets
 make synth [SEED=n]   # generate the synthetic midterm dataset into data/synthetic/midterms_v1[_s<n>]
+make build-real  # build the recorded 2026 midterm dataset from data/raw/ -> data/recorded/midterms_2026_real_v1 + runs/data-quality/ report (no network)
 make run-static SCENARIO=... AS_OF=...   # one static research run -> runs/<run_id>/report.md (real LLM)
 make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run_id]   # event-loop replay -> runs/<run_id>/
              # [DATASET=path] another dataset folder; [FROM_RUN=run_id] fork from that run's checkpoint
@@ -113,7 +114,7 @@ harness/
   core/        # [1] core objects (models.py), replay clock (clock.py)
                # [2] scenario config loader (scenario_config.py), per-run budget meter (budget.py)
   data/        # [1] interfaces.py, canonical schema (schema.py), file-store adapter (filestore.py)
-               # [7] recorded-data downloaders write the canonical format; optional live adapter
+               # [7] recorded/: builder from provided raw files -> canonical format (no downloaders); optional live adapter
   llm/         # [1] LLMClient interface, FakeLLM, ClaudeCLIClient, ClaudeAPIClient
   synthetic/   # [1] synthetic generator + its config
   store/       # [2] SQLite object store (append-only, versioned), repositories
@@ -131,7 +132,7 @@ app/           # [5] web frontend: index.html, styles/, js/, vendor/ (served by 
 scenarios/     # [2] scenario config files (YAML): domain words allowed here
 scripts/       # CLI entry points (generate_synthetic.py, run_static.py, replay.py, download_*.py, ...)
 tests/         # mirrors harness/; fixtures in tests/fixtures/
-data/          # generated/downloaded datasets (gitignored, except tests/fixtures)
+data/          # generated/downloaded datasets: synthetic/, raw/ (provided real data), recorded/ (gitignored)
 runs/          # run outputs: reports, logs, checkpoints (gitignored)
 docs/          # design.md, phases/ (README.md is the phase index), decisions.md
 ```
