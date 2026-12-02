@@ -29,3 +29,10 @@ news:
     - {file: checks.tsv, url_column: url, column: available_at}
 notes:
   - "Raw-sample test dataset."
+quality:
+  known_gaps:
+    - "Only three days of sample trades."
+  sum_checks:
+    - {label: "A + B vs 1", sum_of: [CHAMBER_A, CHAMBER_B], equals: 1.0}
+  dependence_checks:
+    - {label: "A vs A x B (exercises the code only)", joint: CHAMBER_A, marginals: [CHAMBER_A, CHAMBER_B]}

@@ -201,6 +201,32 @@ class NewsConfig(_Strict):
     _tz = field_validator("date_only_tz")(_zone)
 
 
+class SumCheck(_Strict):
+    """Hourly: the prices of ``sum_of`` should add up to ``equals`` (a contract id, or 1.0)."""
+
+    label: str = Field(min_length=1)
+    sum_of: list[str] = Field(min_length=1)
+    equals: str | float = 1.0
+
+
+class DependenceCheck(_Strict):
+    """Hourly: a joint contract's price vs the product of its marginals' prices."""
+
+    label: str = Field(min_length=1)
+    joint: str = Field(min_length=1)
+    marginals: list[str] = Field(min_length=2)
+
+
+class QualityConfig(_Strict):
+    known_gaps: list[str] = Field(default_factory=list)
+    sum_checks: list[SumCheck] = Field(default_factory=list)
+    dependence_checks: list[DependenceCheck] = Field(default_factory=list)
+    jump_pts: float = Field(default=10.0, gt=0)  # a quote-to-quote move this large (points) ...
+    revert_pts: float = Field(default=3.0, gt=0)  # ... that comes back within this is flagged
+    low_volume_share: float = Field(default=0.1, gt=0, lt=1)  # hour volume < share x median hour
+    outlier_mads: float = Field(default=6.0, gt=0)  # daily returns beyond this many robust sds
+
+
 class BuildConfig(_Strict):
     dataset_id: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     contracts_file: str = Field(min_length=1)  # relative to this config file
@@ -209,6 +235,7 @@ class BuildConfig(_Strict):
     benchmarks: BenchmarksConfig
     news: NewsConfig
     notes: list[str] = Field(default_factory=list)  # copied into manifest.json
+    quality: QualityConfig = Field(default_factory=QualityConfig)
 
 
 # ------------------------------------------------------------------ loading
