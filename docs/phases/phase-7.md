@@ -100,13 +100,53 @@ APIs, records everything it reads into the archive in the canonical format, and 
 Trading, order placement, live ingestion beyond the optional 7d, sentiment-indicator work (phase 8).
 
 ## Acceptance checklist
-- [ ] `docs/data-sources.md` reviewed by the team, including licensing per source.
-- [ ] Firewall changes approved by the user and logged.
-- [ ] Raw data saved locally with `retrieved_at`; nothing licensed in git.
-- [ ] Contract mapping and target list (with negative controls) reviewed and committed before running.
-- [ ] Canonical recorded dataset built; it passes the contract tests; data quality report written.
+- [x] `docs/data-sources.md` reviewed by the team, including licensing per source. _(7a: written for the provided
+      data; the user filled the blocked-outlet and benchmark gaps. Licensing terms could not be re-checked offline:
+      stated per source.)_
+- [x] Firewall changes approved by the user and logged. _(N/A: the data was provided; no firewall change.)_
+- [x] Raw data saved locally with `retrieved_at`; nothing licensed in git. _(Provided under `data/raw/`; retrieval
+      dates in `docs/data-sources.md`; test fixtures are made up.)_
+- [x] Contract mapping and target list (with negative controls) reviewed and committed before running.
+      _(Signed off 2026-12-02: contracts as written; KO, PEP, PG, MCD as controls; primary set = 23 original
+      thematic stocks; actors plus six national figures.)_
+- [x] Canonical recorded dataset built; it passes the contract tests; data quality report written.
+      _(`make build-real`; the builder's output on the raw samples runs the phase 1 contract tests; the real
+      dataset passes schema validation and the point-in-time spot check; report in `runs/data-quality/`.)_
 - [ ] Config frozen and tagged before the first real replay.
 - [ ] Real replay run with both orchestrators; `real-eval.md` written, including the sample-size caveat.
 
 ## Phase 7 summary
 _(Claude Code fills this in when the phase is done.)_
+
+### Status after 7a and 7b (2026-12-02; the phase summary follows after 7c)
+
+**Built**
+- `docs/data-sources.md`: the provided sources, with what each holds, lacks and may store.
+- Dataset schema 1.1: the manifest gains `inputs_sha256` and `notes`.
+- The scenario and its signed-off companion files: `scenarios/midterms_2026_real{,.contracts,.actors,.targets,.build}.yaml`.
+- The generic builder `harness/data/recorded/`:
+  - Kalshi trades → 1-minute quotes;
+  - minute bars → daily bars at 16:00 New York;
+  - Yahoo closes → daily factor returns;
+  - team summaries → documents with code-only actor tags.
+- The data quality report.
+- `make build-real`.
+- Daily-frequency tests for the phase 4 tool path.
+- `data/recorded/midterms_2026_real_v1`, built locally: 8 contracts, 88,009 quotes, 3,055 bars, 512 factor rows,
+  83 entities, 86 documents.
+
+**Deviations from the spec (all in `docs/decisions.md`)**
+- No survey, downloaders or firewall change: the data was provided.
+- Bars are daily, because the factors are daily.
+- Kalshi is the only venue: no governor market, no Polymarket.
+- `opens_at` is a stand-in.
+- Documents are summaries with no hash of the original.
+
+**Known gaps (detail in the quality report)**
+- Only about 11 trading days of driver data, so market attribution will very likely find nothing.
+- The 24 manifest stocks marked "added" may postdate the election: primary results use the 23 original thematic stocks.
+- The host session had seen post-election moves before the controls were chosen.
+
+**For 7c**
+- Freeze `event_estimation_bars` (≤ 45), `event_window_bars`, `factor_ids` (not `VOL`) and the trigger rules for
+  1-minute quotes.
