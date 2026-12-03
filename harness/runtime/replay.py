@@ -355,7 +355,7 @@ class ReplayRunner:
     async def _loop(self, store: RunStore, manifest: dict[str, Any], resume: bool) -> ReplayResult:
         s, cfg = self.settings, self.cfg
         budget = cfg.scenario.budget
-        registry = default_registry()
+        registry = default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
         if resume:
             rows = store.logs.replay_days(run_id=self.run_id)
             if not rows:
@@ -727,6 +727,8 @@ class ReplayRunner:
         else:
             setup = set_up(cfg, data=self.data, store=store.objects, as_of=s.start)
             targets = setup.targets
+        if cfg.research.opening_market_evidence:  # 7c v2
+            self._opening_market_evidence(store, meter, executor, setup)
         if panel is not None:  # phase 4d: the setup pass is verified before its first forecast
             if launcher is not None:
                 launcher.setup = setup
@@ -744,6 +746,59 @@ class ReplayRunner:
         )
         forecaster.update([t.id for t in targets], s.start)
         return setup
+
+    def _opening_market_evidence(
+        self,
+        store: RunStore,
+        meter: LayeredBudgetMeter,
+        executor: DirectiveExecutor,
+        setup: SetupResult,
+    ) -> None:
+        """7c v2: the market attributor once per driver at the start, on the history before it.
+
+        Each run is adopted as a setup instance (like the opening pass's roles), so a later
+        market move reruns it. Its evidence follows the attributor's frozen rules unchanged,
+        including the move condition (docs/decisions.md "7c v2: opening-pass market evidence").
+        """
+        from harness.agents.attributor import run_market_attributor
+        from harness.tools import ToolContext
+
+        s, cfg = self.settings, self.cfg
+        registry = default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
+        for m in setup.driver_markets:
+            agent_id = executor.registry.next_id("market_attributor")
+            ctx = ToolContext(
+                as_of=s.start,
+                run_id=self.run_id,
+                scenario_id=cfg.scenario.id,
+                agent_id=agent_id,
+                data=self.data,
+                store=store,
+                budget=meter,
+                clock=ReplayClock(start=s.start, end=s.start),
+                analysis=cfg.analysis,
+                research=cfg.research,
+            )
+            result = run_market_attributor(
+                m.contract_id,
+                scenario=scenario_block(cfg, setup),
+                llm=self.llm,
+                registry=registry,
+                ctx=ctx,
+                max_role_tokens=cfg.scenario.budget.per_event,
+                keep_recent_results=cfg.research.keep_recent_results,
+                notes=["Opening pass: attribution on the history before the start."],
+            )
+            executor.adopt(
+                agent_id,
+                Spawn(
+                    role="market_attributor",
+                    contract_id=m.contract_id,
+                    reason="opening market evidence",
+                ),
+                run=run_summary(result),
+                at=s.start,
+            )
 
     def _sources(self, setup: SetupResult) -> list[EventSource]:
         s, rules = self.settings, self.cfg.scenario.trigger_rules

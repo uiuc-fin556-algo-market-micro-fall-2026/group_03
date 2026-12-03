@@ -66,6 +66,7 @@ WRITTEN_ID_KEYS: dict[str, str] = {
     "write_market_claim": "claim_id",  # phase 4b
     "update_actor_profile": "actor_id",
     "propose_estimate": "estimate_id",
+    "propose_exposure_estimate": "estimate_id",  # 7c v2
     "declare_no_effect": "estimate_id",
 }
 

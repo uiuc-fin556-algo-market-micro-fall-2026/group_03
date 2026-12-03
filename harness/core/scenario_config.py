@@ -107,6 +107,21 @@ class ResearchSettings(BaseModel):
     venue_of_record: NonBlankStr | None = None
     keep_recent_results: int = Field(default=3, ge=1)  # tool-result turns sent in full (2e)
     role_token_shares: RoleTokenShares = Field(default_factory=RoleTokenShares)
+    # Phase 7c v2 (docs/decisions.md "7c v2: exposure reasoning"). Off by default: a config
+    # without them behaves exactly as before (real-replay-v1).
+    # Analysts and independent analysts may combine a sourced claim with a labelled exposure fact
+    # (tool propose_exposure_estimate), with sd >= max(exposure_min_sd_multiple * min_prior_sd,
+    # |mean|).
+    exposure_reasoning: bool = False
+    exposure_min_sd_multiple: float = Field(default=2.0, gt=0.0)
+    # Run the market attributor's code step once per driver in a replay's opening pass.
+    opening_market_evidence: bool = False
+
+
+# Fields added after real-replay-v1; their defaults reproduce v1's behaviour.
+POST_V1_RESEARCH_FIELDS = frozenset(
+    {"exposure_reasoning", "exposure_min_sd_multiple", "opening_market_evidence"}
+)
 
 
 class AnalysisSettings(BaseModel):

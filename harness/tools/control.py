@@ -14,12 +14,14 @@ proposal or null from the same agent is its next version. See docs/decisions.md.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
 from harness.core.models import (
+    ExposureFact,
     ImpactEstimate,
     ImpactTarget,
     NonBlankStr,
@@ -27,7 +29,7 @@ from harness.core.models import (
     PriceRef,
     VersionedModel,
 )
-from harness.core.timeutils import UtcDatetime
+from harness.core.timeutils import UtcDatetime, later_dates
 from harness.store import StoreError, StoreView
 from harness.tools.context import ToolContext
 from harness.tools.knowledge import EstimateRow, agent_slug, check_claims_visible
@@ -78,6 +80,35 @@ class ProposeIn(_EstimateBase):
         return self
 
 
+class ExposureFactIn(ToolInput):
+    kind: Literal["model_background", "entity_record"] = Field(
+        description=(
+            "model_background: general knowledge from before your training cutoff; "
+            "entity_record: what the target's entity record says (give entity_id)."
+        )
+    )
+    text: NonBlankStr = Field(description="The exposure fact, in one sentence.")
+    entity_id: str | None = Field(default=None, description="Only for entity_record.")
+
+
+class ExposureEstimateIn(_EstimateBase):
+    mean: float = Field(description="Expected effect.")
+    sd: float = Field(gt=0, description="Its spread: wider than for a directly sourced number.")
+    method: NonBlankStr = Field(description="How the number was reached, in a few words.")
+    rationale: NonBlankStr = Field(
+        description="The chain: sourced claim -> exposure fact -> effect on the target."
+    )
+    exposure_basis: list[ExposureFactIn] = Field(
+        min_length=1, description="The labelled exposure facts the chain uses. Never sources."
+    )
+
+    @model_validator(mode="after")
+    def _sourced(self) -> Self:
+        if not self.claim_ids:
+            raise ValueError("cite at least one sourced claim for the mechanism (claim_ids)")
+        return self
+
+
 class NoEffectIn(_EstimateBase):
     reason: NonBlankStr = Field(description="Why no effect can be detected, in one sentence.")
 
@@ -99,6 +130,7 @@ def _store_estimate(
     sd: float | None,
     method: str,
     rationale: str | None,
+    exposure_basis: Sequence[ExposureFact] = (),
 ) -> EstimateRow:
     view = ctx.store.objects.as_of(as_of)
     if not _visible(view, args.outcome_id, Outcome):
@@ -126,6 +158,7 @@ def _store_estimate(
         method=method,
         rationale=rationale,
         created_by=ctx.agent_id,
+        exposure_basis=list(exposure_basis),
     )
     previous = ctx.store.objects.get(est_id)
     if isinstance(previous, ImpactEstimate):
@@ -146,6 +179,48 @@ def propose_estimate(args: ProposeIn, ctx: ToolContext, as_of: datetime) -> Esti
         sd=args.sd,
         method=args.method,
         rationale=args.rationale,
+    )
+
+
+def exposure_floor(ctx: ToolContext, mean: float) -> float:
+    """The smallest sd an exposure-based estimate may have (7c v2)."""
+    floor = ctx.analysis.min_prior_sd or 0.0
+    return max(ctx.research.exposure_min_sd_multiple * floor, abs(mean))
+
+
+def propose_exposure_estimate(
+    args: ExposureEstimateIn, ctx: ToolContext, as_of: datetime
+) -> EstimateRow:
+    if not ctx.research.exposure_reasoning:
+        raise ToolRejected("rejected", "exposure reasoning is not enabled for this scenario")
+    floor = exposure_floor(ctx, args.mean)
+    if args.sd < floor - 1e-12:
+        raise ToolRejected(
+            "rejected",
+            f"sd {args.sd:g} is too narrow for an estimate that rests on an exposure fact: "
+            f"use at least {floor:g}",
+        )
+    facts = []
+    for f in args.exposure_basis:
+        later = later_dates(f.text, as_of)
+        if later:
+            raise ToolRejected("rejected", f"an exposure fact names a later time: {later}")
+        if f.kind == "entity_record":
+            if not f.entity_id or ctx.data.entities.lookup(f.entity_id, as_of=as_of) is None:
+                raise ToolRejected("rejected", f"no entity record {f.entity_id!r} at {as_of}")
+        elif f.entity_id:
+            raise ToolRejected("rejected", "entity_id is only for an entity_record fact")
+        facts.append(ExposureFact(kind=f.kind, text=f.text, entity_id=f.entity_id))
+    return _store_estimate(
+        ctx,
+        as_of,
+        args,
+        status="estimated",
+        mean=args.mean,
+        sd=args.sd,
+        method=args.method,
+        rationale=args.rationale,
+        exposure_basis=facts,
     )
 
 
@@ -221,6 +296,16 @@ TOOLS = [
         ProposeIn,
         EstimateRow,
         propose_estimate,
+    ),
+    Tool(
+        "propose_exposure_estimate",
+        "Propose an estimated effect whose chain joins a SOURCED claim (the mechanism, cited in "
+        "claim_ids) with a labelled exposure fact about the target (exposure_basis; never a "
+        "source). Its sd must be wider than for a directly sourced number. Prefer "
+        "declare_no_effect when the link is a guess.",
+        ExposureEstimateIn,
+        EstimateRow,
+        propose_exposure_estimate,
     ),
     Tool(
         "declare_no_effect",

@@ -2834,3 +2834,40 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
       v1's window, and HOUSE_D has none.
   - **So:** the attributor's regression and placebo will have enough rows, but its event windows still need moves
     at the frozen trigger size, and those are no more frequent. The trigger is not tuned.
+
+### 2026-12-03 — 7c v2: exposure reasoning and opening-pass market evidence (code, off by default)
+- **Phase:** 7c v2 (step 2). There are three new `research` settings, all off by default:
+  - `exposure_reasoning`;
+  - `exposure_min_sd_multiple` (2.0);
+  - `opening_market_evidence`.
+
+  `POST_V1_RESEARCH_FIELDS` lists them, so the v1 freeze test still holds.
+- **Exposure reasoning:**
+  - **Data model:** `ExposureFact` (`kind` `model_background` | `entity_record`, `text`, `entity_id` for an entity
+    record). `ImpactEstimate.exposure_basis` holds these facts. They are **not Claims and never count as a
+    source**: the `overconfidence` gate counts only claims and price windows, and `min_independent_sources` stays 2.
+    The model refuses an exposure basis without a number and a cited claim.
+  - **Tool:** `propose_exposure_estimate` is a new tool. It is granted to the impact analyst and the independent
+    analyst only when the setting is on (`default_registry(exposure_reasoning=...)`). It refuses:
+    - when the setting is off;
+    - without a sourced claim;
+    - with `sd < max(exposure_min_sd_multiple x min_prior_sd, |mean|)`;
+    - when a fact names a later date than `as_of` (`harness.core.timeutils.later_dates`: ISO dates, "Month
+      [day,] year", bare years);
+    - when an entity record is missing.
+  - **Gate:** `exposure_basis` repeats these checks at review time. It runs only on estimates that carry an
+    exposure basis.
+  - **Prompts:** two sections, `prompts/addenda/exposure_reasoning.md` (both analysts) and `exposure_review.md` (the
+    reasoning reviewer). They are appended only when the setting is on. A test checks they are sector-neutral and
+    generic: no ticker, company, category or subcategory from the targets file, no sector word, no domain word.
+  - **Display:** the lineage panel shows the facts as "Background knowledge, not sourced" or "From the entity
+    record, not a source", never as claims.
+- **Opening-pass market evidence:** `ReplayRunner._opening_market_evidence` runs the attributor once per driver at
+  the start, on the history before it, and adopts it as a setup instance, so a later market move reruns it.
+  **The attributor's frozen rules are unchanged, including its condition that the driver moved past the trigger.**
+  At the start there is no market move, so this evidence **cannot be "passed" and cannot enter a forecast.** It is
+  written and visible, but changes no number. This is put to the user before the synthetic A/B.
+- **Off means v1:** checked by running the FakeLLM mini replays (rule orchestrator, LLM orchestrator, and verifier
+  panel on) at tag `real-replay-v1` and on the new code. The three store digests are identical. Plain estimates,
+  tool rows and reviews serialize exactly as before (empty exposure fields are left out), and analysts list the
+  same tools.

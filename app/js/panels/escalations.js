@@ -17,6 +17,7 @@ const GATE_NAMES = {
   overconfidence: "Overconfidence",
   placebo: "Placebo",
   honest_null: "Honest null",
+  exposure_basis: "Exposure basis",
   operator_flag: "Operator flag",
   escalation: "Why escalated",
 };

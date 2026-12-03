@@ -47,6 +47,7 @@ PHASE_2_TOOLS: tuple[str, ...] = (
     "submit_verdict",
     # control
     "propose_estimate",
+    "propose_exposure_estimate",  # 7c v2: granted only when research.exposure_reasoning is on
     "declare_no_effect",
     "declare_done",
     "report_to_orchestrator",
@@ -133,3 +134,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     "reasoning_reviewer": frozenset({"query_claims", "submit_verdict"}),
 }
+# 7c v2: roles that get propose_exposure_estimate when the scenario's research.exposure_reasoning
+# is on (harness.tools.default_registry). Never in ROLE_PERMISSIONS, so a scenario without it
+# lists exactly the tools it did before.
+EXPOSURE_TOOL = "propose_exposure_estimate"
+EXPOSURE_ROLES: tuple[str, ...] = ("impact_analyst", "independent_analyst")

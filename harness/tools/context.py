@@ -7,7 +7,7 @@ from datetime import datetime
 
 from harness.core.budget import BudgetMeter
 from harness.core.clock import Clock
-from harness.core.scenario_config import AnalysisSettings
+from harness.core.scenario_config import AnalysisSettings, ResearchSettings
 from harness.core.timeutils import ensure_utc
 from harness.data.interfaces import DataSource
 from harness.store import RunStore
@@ -31,6 +31,7 @@ class ToolContext:
     budget: BudgetMeter
     clock: Clock
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)  # analysis tools (4a)
+    research: ResearchSettings = field(default_factory=ResearchSettings)  # 7c v2: exposure rules
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "as_of", ensure_utc(self.as_of))

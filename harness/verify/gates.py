@@ -26,7 +26,8 @@ from harness.core.models import (
     MarketEvidence,
     VersionedModel,
 )
-from harness.core.scenario_config import AnalysisSettings, VerifySettings
+from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+from harness.core.timeutils import later_dates
 from harness.data.interfaces import DataSource
 from harness.store import StoreView
 from harness.store.objects import StoreError
@@ -234,6 +235,41 @@ def placebo(evidence: Sequence[MarketEvidence], analysis: AnalysisSettings) -> G
                 f"{analysis.attribution_alpha}"
             )
     return _gate("placebo", fails)
+
+
+def exposure_basis(
+    view: StoreView,
+    data: DataSource,
+    est: ImpactEstimate,
+    at: datetime,
+    analysis: AnalysisSettings,
+    research: ResearchSettings,
+) -> GateResult:
+    """7c v2: an estimate that rests on labelled exposure facts. Fails when the scenario does not
+    allow them, when no sourced claim states the mechanism, when an exposure fact names a time
+    after ``at`` or an entity record not visible at ``at``, or when the sd is under the floor
+    (``exposure_min_sd_multiple`` x ``min_prior_sd``, and at least ``|mean|``). The facts never
+    count as sources: ``overconfidence`` counts only claims and price windows."""
+    fails: list[str] = []
+    if not research.exposure_reasoning:
+        fails.append("exposure reasoning is not enabled for this scenario")
+    if not [c for c in cited_claims(view, est).values() if c is not None]:
+        fails.append("no visible sourced claim states the mechanism")
+    for f in est.exposure_basis:
+        later = later_dates(f.text, at)
+        if later:
+            fails.append(f"an exposure fact names a later time: {later}")
+        if f.kind == "entity_record" and (
+            not f.entity_id or data.entities.lookup(f.entity_id, as_of=at) is None
+        ):
+            fails.append(f"no entity record {f.entity_id!r} at {at.isoformat()}")
+    if est.mean is not None and est.sd is not None:
+        floor = max(
+            research.exposure_min_sd_multiple * (analysis.min_prior_sd or 0.0), abs(est.mean)
+        )
+        if est.sd < floor - 1e-12:
+            fails.append(f"sd {est.sd:g} is under the exposure floor {floor:g}")
+    return _gate("exposure_basis", fails)
 
 
 def honest_null(est: ImpactEstimate) -> GateResult:

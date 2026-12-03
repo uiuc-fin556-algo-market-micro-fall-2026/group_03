@@ -122,6 +122,10 @@ def review_context(
         "rationale": est.rationale,
         "price_refs": [r.model_dump(mode="json") for r in est.price_refs],
     }
+    if est.exposure_basis:  # 7c v2: labelled, unsourced; left out otherwise (prompt unchanged)
+        estimate["exposure_basis"] = [
+            f.model_dump(mode="json", exclude_none=True) for f in est.exposure_basis
+        ]
     market = [
         {
             "evidence_id": f"{m.id}@v{m.version}",
@@ -163,6 +167,7 @@ def run_reasoning_review(
         "reasoning_reviewer",
         scenario=scenario_block(cfg, setup),
         context=review_context(view, est, evidence, trail, at),
+        addenda=("exposure_review",) if cfg.research.exposure_reasoning else (),
     )
     ids: list[str] = []
     calls = 0

@@ -265,6 +265,7 @@ class VerifierPanel:
                 budget=self._budget,
                 clock=ReplayClock(start=at, end=at),
                 analysis=self.cfg.analysis,
+                research=self.cfg.research,
             )
 
         return make
@@ -403,6 +404,8 @@ class VerifierPanel:
             g.placebo(evidence, an),
             g.honest_null(est),
         ]
+        if est.exposure_basis:  # 7c v2; absent otherwise, so other reviews are stored as before
+            rows.append(g.exposure_basis(view, self._data, est, at, an, self.cfg.research))
         reasons: list[str] = []
         calls = 0
         is_sampled = False

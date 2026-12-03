@@ -59,7 +59,12 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
     """7c: no code default may change underneath the frozen run, so each section lists every field
     of its model (venue_of_record is unset on purpose: one venue)."""
     from harness.core.models import Budget, TriggerRules
-    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+    from harness.core.scenario_config import (
+        POST_V1_RESEARCH_FIELDS,
+        AnalysisSettings,
+        ResearchSettings,
+        VerifySettings,
+    )
 
     text = SCENARIO.read_text(encoding="utf-8")
     assert "Status: FROZEN for run real-replay-v1" in text
@@ -72,8 +77,12 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
         "verify": VerifySettings,
     }
     for name, model in sections.items():
-        missing = set(model.model_fields) - set(raw[name]) - {"venue_of_record"}
+        added_later = POST_V1_RESEARCH_FIELDS if name == "research" else frozenset()
+        missing = set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - added_later
         assert not missing, (name, missing)
+    # fields added after v1 default to v1's behaviour (off)
+    research = ResearchSettings()
+    assert not research.exposure_reasoning and not research.opening_market_evidence
 
 
 def test_frozen_values_fit_daily_bars_and_the_approved_caps() -> None:

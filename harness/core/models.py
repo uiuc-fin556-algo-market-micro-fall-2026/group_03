@@ -15,7 +15,16 @@ from datetime import timedelta
 from typing import Annotated, Any, ClassVar, Literal, Self
 from uuid import uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from harness.core.timeutils import UtcDatetime
 
@@ -287,6 +296,26 @@ def _check_numbers(status: str, values: dict[str, float | None]) -> None:
             raise ValueError(f"{name} must be empty when status is {status!r}")
 
 
+class ExposureFact(_Frozen):
+    """A stated fact about how a target is exposed to a mechanism (phase 7c v2).
+
+    It is NOT a Claim and never counts as a source: ``model_background`` is the model's general
+    knowledge from before its training cutoff, labelled as such; ``entity_record`` restates the
+    target's entity record (``entity_id``) in the dataset. An estimate that uses one must still
+    cite a sourced claim for the mechanism (docs/decisions.md "7c v2: exposure reasoning").
+    """
+
+    kind: Literal["model_background", "entity_record"]
+    text: NonBlankStr
+    entity_id: str | None = None
+
+    @model_validator(mode="after")
+    def _entity(self) -> Self:
+        if (self.kind == "entity_record") != bool(self.entity_id):
+            raise ValueError("entity_id is required for entity_record and only for it")
+        return self
+
+
 class ImpactEstimate(VersionedModel):
     """The conditional effect of an outcome on a target, as a distribution."""
 
@@ -303,6 +332,16 @@ class ImpactEstimate(VersionedModel):
     method: NonBlankStr
     rationale: str | None = None  # why: the reason for a null, or the analyst's note
     created_by: NonBlankStr | None = None
+    # Phase 7c v2: labelled, unsourced exposure facts the number also rests on. Left out of the
+    # serialized form when empty, so estimates without them are stored exactly as before.
+    exposure_basis: list[ExposureFact] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _drop_empty_exposure(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.exposure_basis:
+            data.pop("exposure_basis", None)
+        return data
 
     @field_validator("horizon")
     @classmethod
@@ -314,6 +353,8 @@ class ImpactEstimate(VersionedModel):
     @model_validator(mode="after")
     def _numbers_match_status(self) -> Self:
         _check_numbers(self.status, {"mean": self.mean, "sd": self.sd})
+        if self.exposure_basis and (self.status != "estimated" or not self.claim_ids):
+            raise ValueError("an exposure basis needs an estimated number and a cited claim")
         return self
 
 
@@ -538,6 +579,7 @@ GateName = Literal[
     "double_estimate",
     "escalation",
     "human_review",  # phase 5g: a person's verdict on an escalation
+    "exposure_basis",  # 7c v2: an estimate that rests on labelled exposure facts
 ]
 GateStatus = Literal["pass", "fail", "flag", "skipped"]
 # "rejected" (phase 5g): a person rejected the escalated version; final, never in the forecast

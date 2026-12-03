@@ -48,7 +48,7 @@ from harness.data.interfaces import DataSource, Document
 from harness.store import DirectiveRecord, LLMCallRecord, StoreView, ToolCallRecord
 
 _CLAIM_IN_REASON = re.compile(r"\bclaim (clm_\S+?):")
-_ESTIMATE_TOOLS = frozenset({"propose_estimate", "declare_no_effect"})
+_ESTIMATE_TOOLS = frozenset({"propose_estimate", "propose_exposure_estimate", "declare_no_effect"})
 
 
 # ------------------------------------------------------------------ spans

@@ -14,7 +14,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from harness.core.footnotes import numbers_in
 from harness.core.models import (
@@ -107,6 +107,14 @@ class EstimateRow(ToolOutput):
     method: str
     rationale: str | None
     created_by: str | None
+    exposure_basis: list[dict[str, Any]] | None = None  # 7c v2; left out when there is none
+
+    @model_serializer(mode="wrap")
+    def _drop_empty_exposure(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and self.exposure_basis is None:
+            data.pop("exposure_basis", None)
+        return data
 
     @classmethod
     def of(cls, e: ImpactEstimate) -> EstimateRow:
@@ -124,6 +132,11 @@ class EstimateRow(ToolOutput):
             method=e.method,
             rationale=e.rationale,
             created_by=e.created_by,
+            exposure_basis=(
+                [f.model_dump(mode="json", exclude_none=True) for f in e.exposure_basis]
+                if e.exposure_basis
+                else None
+            ),
         )
 
 

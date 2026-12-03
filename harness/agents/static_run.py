@@ -151,7 +151,7 @@ def _verify(
     at: datetime,
 ) -> None:
     """Run the verifier panel on the research pass; a revision reruns the proposing analyst."""
-    registry = default_registry()
+    registry = default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
     n_analysts = max(len(pr.analysts), 1)
 
     def rerun(
@@ -171,6 +171,7 @@ def _verify(
             budget=budget,
             clock=ReplayClock(start=when, end=when),
             analysis=cfg.analysis,
+            research=cfg.research,
         )
         r = run_impact_analyst(
             cfg,

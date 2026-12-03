@@ -16,7 +16,7 @@ from harness.tools import (
     verify,
 )
 from harness.tools.context import ToolContext
-from harness.tools.permissions import ROLE_PERMISSIONS
+from harness.tools.permissions import EXPOSURE_ROLES, EXPOSURE_TOOL, ROLE_PERMISSIONS
 from harness.tools.registry import DEFAULT_MAX_RESULT_CHARS, Registry, Tool, ToolResult
 
 ALL_TOOLS: tuple[Tool, ...] = (
@@ -33,12 +33,17 @@ ALL_TOOLS: tuple[Tool, ...] = (
 
 
 def default_registry(
-    *, replace: Sequence[Tool] = (), max_result_chars: int = DEFAULT_MAX_RESULT_CHARS
+    *,
+    replace: Sequence[Tool] = (),
+    max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
+    exposure_reasoning: bool = False,
 ) -> Registry:
     """Every phase-2 tool with the phase-2 role permissions.
 
     ``replace`` swaps in run-bound variants of registered tools by name (e.g. ``submit_report``
     bound to one draft's footnote ids). A name that is not registered is an error.
+    ``exposure_reasoning`` (7c v2, the scenario's ``research.exposure_reasoning``) also grants
+    ``propose_exposure_estimate`` to the analyst roles.
     """
     names = {t.name for t in ALL_TOOLS}
     unknown = sorted({t.name for t in replace} - names)
@@ -46,7 +51,11 @@ def default_registry(
         raise ValueError(f"cannot replace unregistered tool(s) {unknown}")
     swap = {t.name: t for t in replace}
     tools = [swap.get(t.name, t) for t in ALL_TOOLS]
-    return Registry(tools, ROLE_PERMISSIONS, max_result_chars=max_result_chars)
+    perms = dict(ROLE_PERMISSIONS)
+    if exposure_reasoning:
+        for role in EXPOSURE_ROLES:
+            perms[role] = perms[role] | {EXPOSURE_TOOL}
+    return Registry(tools, perms, max_result_chars=max_result_chars)
 
 
 __all__ = ["ALL_TOOLS", "Registry", "Tool", "ToolContext", "ToolResult", "default_registry"]

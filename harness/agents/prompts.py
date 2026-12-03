@@ -8,9 +8,11 @@ never interpreted.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
+ADDENDA_DIR = PROMPT_DIR / "addenda"  # 7c v2: optional sections appended to a prompt
 ROLES: tuple[str, ...] = (
     "planner",
     "stance_researcher",
@@ -37,11 +39,26 @@ def load_template(role: str) -> str:
     return text
 
 
-def render(role: str, *, scenario: str, context: str) -> str:
-    """The role's system prompt with both blocks filled. Empty blocks are an error."""
+def load_addendum(name: str) -> str:
+    path = ADDENDA_DIR / f"{name}.md"
+    if not path.is_file():
+        raise ValueError(f"no prompt addendum {name!r}")
+    text = path.read_text(encoding="utf-8")
+    if _PLACEHOLDER.search(text):
+        raise ValueError(f"{path.name}: an addendum has no placeholders")
+    return text
+
+
+def render(role: str, *, scenario: str, context: str, addenda: Sequence[str] = ()) -> str:
+    """The role's system prompt with both blocks filled. Empty blocks are an error.
+
+    ``addenda`` names sections of ``prompts/addenda/`` appended after the filled template (7c
+    v2); with none, the prompt is exactly the template's.
+    """
     values = {"scenario": scenario, "context": context}
     for name, value in values.items():
         if not value.strip():
             raise ValueError(f"{name} block is empty")
     template = load_template(role)
-    return _PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
+    text = _PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
+    return text + "".join(load_addendum(a) for a in addenda)

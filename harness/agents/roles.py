@@ -130,6 +130,11 @@ def analyst_context(
     return "\n".join(lines)
 
 
+def exposure_addenda(cfg: ScenarioConfig) -> tuple[str, ...]:
+    """The analysts' prompt section for exposure reasoning, when the scenario allows it (7c v2)."""
+    return ("exposure_reasoning",) if cfg.research.exposure_reasoning else ()
+
+
 def run_impact_analyst(
     cfg: ScenarioConfig,
     s: SetupResult,
@@ -149,6 +154,7 @@ def run_impact_analyst(
         "impact_analyst",
         scenario=scenario_block(cfg, s),
         context=context + notes_block(notes),
+        addenda=exposure_addenda(cfg),
     )
     return run_role(
         role="impact_analyst",
@@ -186,6 +192,7 @@ def run_independent_analyst(
         "independent_analyst",
         scenario=scenario_block(cfg, s),
         context=analyst_context(outcome, [target], profiles, cfg.research.horizon_days),
+        addenda=exposure_addenda(cfg),
     )
     return run_role(
         role="independent_analyst",

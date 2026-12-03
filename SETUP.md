@@ -312,6 +312,14 @@ How a run spends its budget is set in the scenario's `research:` section: `role_
 role always gets some budget), and `keep_recent_results` sets how many recent tool results each role sees in full
 (older ones are shortened). The scenario YAML files in `scenarios/` explain each setting in a comment.
 
+Three `research:` settings were added in phase 7c v2; all are off by default, so a scenario without them runs
+exactly as before:
+- `exposure_reasoning: true` lets the impact and independent analysts use `propose_exposure_estimate`. It joins a
+  sourced claim with a labelled exposure fact (`model_background` or `entity_record`), which is never a source.
+- `exposure_min_sd_multiple` (default 2.0) sets the minimum interval for such an estimate:
+  `sd >= max(multiple x min_prior_sd, |mean|)`.
+- `opening_market_evidence: true` runs the market attributor's code step once per driver at a replay's start.
+
 The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
 `analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse
 to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,

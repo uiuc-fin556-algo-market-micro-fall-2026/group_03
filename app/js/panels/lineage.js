@@ -12,6 +12,7 @@ const GATE_NAMES = {
   overconfidence: "Overconfidence",
   placebo: "Placebo",
   honest_null: "Honest null",
+  exposure_basis: "Exposure basis",
   reasoning_review: "Reasoning review",
   double_estimate: "Double estimate",
   escalation: "Escalation",
@@ -63,6 +64,21 @@ function methodText(cell) {
   return "Research estimate (no market evidence combined).";
 }
 
+// 7c v2: labelled exposure facts are not sources and are never shown as claims.
+const EXPOSURE_LABEL = {
+  model_background: "Background knowledge, not sourced",
+  entity_record: "From the entity record, not a source",
+};
+
+export function exposureBlock(e) {
+  const facts = e.exposure_basis || [];
+  if (!facts.length) return null;
+  return [h("h3", {}, "Exposure facts (not sources)"), facts.map((f) =>
+    h("div", { class: "claim-line" },
+      h("span", { class: "tag" }, EXPOSURE_LABEL[f.kind] || f.kind), " ", f.text,
+      f.entity_id ? h("span", { class: "muted" }, ` — ${f.entity_id}`) : null))];
+}
+
 export function estimateBlock(l, ctx) {
   const e = l.estimate;
   const last = l.verifications[l.verifications.length - 1];
@@ -74,6 +90,7 @@ export function estimateBlock(l, ctx) {
         h("span", { class: "muted" }, `— ${c.source && c.source.title ? c.source.title : c.claim.source_id}, ${day(c.claim.published_at)}`),
         c.status === "rejected" ? h("div", {}, `Rejected: ${(c.rejected_because || []).join("; ")}`) : null))
       : h("p", { class: "small muted" }, e.status === "no_detectable_effect" ? `No detectable effect: ${e.rationale || "no sourced mechanism"}` : "No claims cited."),
+    exposureBlock(e),
     l.market_evidence.length ? [h("h3", {}, "Market evidence"), l.market_evidence.map(evidenceKv)] : null,
     h("h3", {}, "Verifier gates"),
     last ? [gateList(last.gates), h("p", { class: "small muted", style: { marginTop: "6px" } },

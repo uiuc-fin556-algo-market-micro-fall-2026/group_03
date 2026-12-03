@@ -69,9 +69,12 @@ def test_tool_texts_are_generic() -> None:
 
 
 def test_tools_held_by_no_role() -> None:
-    """Every registered tool is held by some role since 4b (the attributor took the rest)."""
+    """Every registered tool is held by some role since 4b (the attributor took the rest), except
+    the 7c v2 exposure tool, which a scenario grants only with research.exposure_reasoning."""
+    from harness.tools.permissions import EXPOSURE_TOOL
+
     held = set().union(*ROLE_PERMISSIONS.values())
-    assert set(PHASE_2_TOOLS) - held == set()
+    assert set(PHASE_2_TOOLS) - held == {EXPOSURE_TOOL}
 
 
 def test_forbidden_tool_on_the_default_registry_is_denied_and_logged(
