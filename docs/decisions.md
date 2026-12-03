@@ -2932,3 +2932,31 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   equals the 4g run on the same seeds (`runs/eval_math_20261118T024458Z_midterms_v1/`) in every number. Only the
   timings and two settings that later code records differ. The overall verdict is the same FAIL as 4g (recovery,
   combined coverage), as recorded in 4g: unchanged, as the criterion asks.
+
+### 2026-12-03 — 7c v2: synthetic A/B, seed 101 — stopped: arm B fails null control on the decoy
+- **Runs:** `ab_A_s101` (code `real-replay-v1`, from a worktree, no `uv run`) and `ab_B_s101` (code 29edd31).
+  Both stopped at the 6M-token run cap on Oct 28 (A: 563 calls; B: 522 calls), about halfway through the window.
+  Scored as they stand with `make score` (state up to Oct 28). Spent: 1,085 calls / 12.0M of the approved 2,400 /
+  24M. Seed 102 was not run: the criteria say stop and report when one fails.
+- **Criterion 1 (null control): FAIL in arm B.** The decoy SYN_DRIL ends `estimated`, out of the
+  `out_SENATE_D_yes` cell (mean -0.8%, sd 4%; true effect 0). Arm A passes (0 of 4 null targets).
+  - **The path:** the impact analyst first declared no effect. The reasoning reviewer (the unchanged v1 prompt)
+    asked for "a small, wide-sd estimate" instead, because "weak or vague evidence ... does not by itself
+    establish that no effect is detectable". The analyst then used `propose_exposure_estimate`, citing two sourced
+    Senate drilling pledges, the entity record (`federal_land_production_share` 0.4) and a background fact. The
+    reviewer accepted it. The analyst's own pledge-date event study had shown no reaction (p 0.87).
+  - **Reading:** on everything except prices, the decoy is built to be indistinguishable from SYN_ENRG, so
+    exposure reasoning alone cannot separate them. In arm A the reviewer's push had no tool to turn into a number.
+- **Criterion 2 (recovery):** the same in both arms. 5 planted cells: 2 within 1 se, 2 outside, 1 missed; no
+  wrong sign. Arm B is not below arm A (met, but not better).
+- **Criterion 3 (not moot):** met, in the worst way. Arm B wrote 2 exposure estimates. The one accepted is the
+  decoy's; the other (SYN_HLTH, independent analyst) was not accepted.
+- **Criterion 4 (math tier):** met (entry above).
+- **Criterion 5 (health):** both runs are flagged only for "not finished" and the budget stop. Each had one CLI
+  timeout and routine tool rejections; no look-ahead signal; no pending cells. The exposure floor refused 4
+  intervals that were too narrow.
+- **Opening-pass market evidence (arm B):** 27 records, all with the move condition waived. **3 passed, all
+  planted effects** (SYN_ENRG/SENATE_D, SYN_HLTH/SENATE_D, SYN_XXUT/GOV_XX); no null target and not the decoy.
+- **Cost:** a full window needs about 11-12M tokens per run at this rate, so the approved 6M run cap covers half
+  of it.
+- **Next:** the user decides. No fix has been made, and the decoy and the criteria are unchanged.
