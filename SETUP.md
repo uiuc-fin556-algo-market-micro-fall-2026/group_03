@@ -379,6 +379,21 @@ signals (point-in-time gate failures, clipped `as_of` requests, escalations that
 models that answered, and never a forecast value. **You should see** the run line, the LLM line, the four sections
 and `result: clean` (exit 0) or `result: to look at: …` (exit 1).
 
+### Evaluating a replay on recorded data (phase 7c)
+
+```
+uv run python scripts/eval_recorded.py --llm-run <run_id> --baseline-run <run_id> \
+    [--synthetic-run <run_id> ...] [--notes findings.md]
+```
+
+scores a finished LLM-orchestrator replay and its RuleOrchestrator baseline side by side, with no ground truth
+and no LLM call, using the rules fixed before the run (`docs/decisions.md` "7c freeze" and "7c evaluation
+reading"). It reads each run's store and dataset and the scenario's `.targets.yaml` (roles and the primary set;
+`--targets` overrides it). It writes `real-eval.md` and `real-eval.json` into both run folders (git-ignored).
+`--synthetic-run` adds a synthetic full-tier run (one with a `score.json`) to the comparison; `--notes` adds a
+written findings section. **You should see** one coverage line per set and orchestrator and `wrote real-eval.md
+…` (exit 0); exit 2 when a driver is unresolved, a target is missing from the targets file or a run is missing.
+
 ### Scoring against the synthetic truth (phase 4)
 
 ```

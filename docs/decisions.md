@@ -2674,3 +2674,95 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - 2 cite a real claim the estimate does not list; 1 is a scope objection; 1 is an overstated premise.
   - Finding for after the evaluation, not fixed now (the config is frozen): the analyst prompt or the gate could
     resolve unambiguous short claim ids.
+
+### 2026-12-03 — 7c evaluation reading: how the frozen rules are applied (written before any result)
+- **Phase:** 7c. Written with `harness/eval/recorded.py`, before it was run on the real runs. The only real-data
+  value seen first was the clear time (from Kalshi trades, no target data).
+- **The rules are the "7c freeze" ones, unchanged.** Where they leave a detail open, this is the reading:
+  - **Clear time:** the first quote time at which both driver contracts' latest `last` is ≥ 0.95, both counted
+    at once (the latest trade of each, carried forward). Result: **2026-11-04T01:16Z** (from trades). Both
+    contracts resolved yes (SENATE_D 04:46:52Z, HOUSE_D 05:02:53Z).
+  - **Forecast read:** the run's evidence as stored at the clear time, conditioned on the realized outcome through
+    `Forecaster.compute(..., fixed={HOUSE_D: yes, SENATE_D: yes})`. This is the "what if" path, which treats each
+    driver exactly as a resolved one, so it reads the realized row of the conditional matrix. The stored forecast
+    is a mix over outcomes at the market odds, so it is not the row; its version at the clear time is still
+    listed.
+  - **Event bar:** the first daily bar stamped strictly after the clear time (the Nov 4 close). The window is that
+    bar for 1 day, and it plus the next 4 for 5 days. The factor model is fitted on the 40 bars before it, using
+    `harness/quant/event_study.py`, the phase 4 tool code.
+  - **Coverage:** over targets whose realized-outcome forecast has a number, as in the synthetic tier
+    (`forecast_hits`). Null and pending targets are counted next to it, not as misses.
+  - **Negative controls:** the realized-outcome forecast's status, with the stored forecast's status at the run's
+    end shown beside it.
+  - **Stability:** forecast versions after the first, by the changelog entry's trigger kind, before and after the
+    clear time.
+  - **Synthetic vs real:** the synthetic full-tier runs that have a score are `replay_20261123T162457Z_814a42`
+    (stage 1) and `replay_20261123T171244Z_1b9f14` (stage 2a). Neither reaches a resolution, so only the metrics
+    both sides have are shown. `replay_20261119T201208Z_862fff` did not finish.
+- **Added after the freeze, before any result, and labelled in the report as context:**
+  - the mean absolute error, against that of a zero-effect forecast;
+  - whether the forecast mean had the right sign;
+  - the event-study p-value of each realized abnormal return.
+- **Short claim id escalations** (user request): escalations from the `rationale_ids` gate's refusal of a short id
+  ("mentions clm_<digits>, which does not exist").
+  - The estimates they touch are taken from the escalation links.
+  - Only escalations at or before the clear time can affect the read.
+  - The set-aside comparison drops every target touched in any cell, from both runs.
+- **Changed after the first output was seen.** That output showed every forecast null. None of these changes
+  touches a frozen rule.
+  - **Escalation pattern:** the first pattern (any `clm_<digits>`) also caught 2 reviewer objections that quote
+    short ids in their own words. It is now the gate's wording, and matches the run log's 28.
+  - **1- and 5-day windows:** these are now constants, as the rule states them. They were read from
+    `event_window_bars` (1 in the frozen config), so no real result changed; only the mini test fixture differs.
+  - **Stability:** a "status or numbers" count was added, since most new versions re-record the same null forecast.
+  - **"The realized moves on their own":** a new section, added once it was clear no interval could be scored. It
+    gives the share of significant 1-day and 5-day abnormal returns per set, with Holm. The first output had
+    already shown the controls' abnormal returns and the per-target table.
+
+### 2026-12-03 — 7c evaluation results: the system gave no usable forecast on real data
+- **Phase:** 7c. `harness/eval/recorded.py` and `scripts/eval_recorded.py`, run on:
+  - the LLM run, stages A+B: `runs/replay_20261202T233632Z_133258`;
+  - the rule baseline: `runs/replay_20261202T235547Z_ddf3a9`.
+
+  Both are at commit `3499eba` (`real-replay-v1`). The report, `real-eval.md` (with `real-eval.json`), is in both
+  run folders (git-ignored). Per-target numbers stay there; only the summary is here.
+- **Result:** in both runs, all 47 targets are "no detectable effect" in the realized row (D House, D Senate) at the
+  clear time (2026-11-04T01:16Z). No forecast had a number at any point before it. The frozen primary metrics
+  (coverage at 80% and 95%, mean error) have **0 intervals to score** in either run, for the primary 23 and for all
+  47.
+- **Why:**
+  - Every market-evidence check is `insufficient_data`. 9 aligned daily rows remain, and the placebo needs 20. This
+    was known at 7b and at the freeze.
+  - Analysts declared no effect for 218 of 222 estimates in the LLM run and 221 of 221 in the baseline. The reason
+    given: no sourced claim links House or Senate control to the company.
+  - The LLM run's only proposed numbers (JPM and BAC under a Democratic Senate) were escalated by the overconfidence
+    same-gate rule and never reached a forecast.
+- **The realized moves were not quiet** (a section added after the freeze; see "7c evaluation reading"):
+  - **Primary set:** 10 of 23 primary stocks had a significant 1-day abnormal return at 5%, 3 after Holm. The mean
+    was −4.5%, concentrated in power and grid names.
+  - **5 days:** the move had reversed (+0.1%).
+  - **All 47:** 17 were significant, 5 after Holm.
+  - **Caveats:** the moves are correlated (one day, one sector), and the frozen factors include no power or utility
+    factor.
+  - **So:** the all-null answer cannot be read as a correct "nothing happened".
+- **Negative controls:** all four are null in both runs, which passes, but trivially, since every target is null.
+- **LLM vs rule:**
+  - The forecasts are identical, so there is no accuracy difference to report.
+  - After Oct 20, the rule baseline used 918 calls / 12.0M tokens, against 400 calls / 5.6M for the LLM run.
+  - It raised 32 escalations, against 4.
+  - It wrote 22.8 forecast versions per target before the clear time, against 16.2. No version in either run
+    changed a status or number before the clear time.
+- **Shortened claim ids:**
+  - The 28 baseline escalations touch 26 estimates. 10 were escalated before the clear time, 6 of them in a
+    realized cell (AMAT, CAT, CMI, COST, PWR, WMT).
+  - All of those estimates were themselves null.
+  - Setting aside the 8 touched targets in both runs leaves both all null: the comparison is unchanged.
+- **Sample size:** one election is one draw. Even a scored result would have been close to one observation, given
+  the common shock.
+- **For later (not done; the config is frozen):**
+  - Any rerun with changed settings is a new, separately reported run. Candidates:
+    - a market attributor that can run on few daily rows (or intraday target bars);
+    - a power or utility factor;
+    - a research corpus with company-specific policy claims;
+    - resolving unambiguous short claim ids.
+  - None of these may be tuned on this election's result and then reported as out of sample.

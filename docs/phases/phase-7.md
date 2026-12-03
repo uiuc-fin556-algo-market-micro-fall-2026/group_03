@@ -114,10 +114,40 @@ Trading, order placement, live ingestion beyond the optional 7d, sentiment-indic
       dataset passes schema validation and the point-in-time spot check; report in `runs/data-quality/`.)_
 - [x] Config frozen and tagged before the first real replay. _(`real-replay-v1`, 2026-12-02: every setting written
       out; run plan, caps and evaluation rules in `docs/decisions.md` "7c freeze".)_
-- [ ] Real replay run with both orchestrators; `real-eval.md` written, including the sample-size caveat.
+- [x] Real replay run with both orchestrators; `real-eval.md` written, including the sample-size caveat.
+      _(LLM run stages A+B and the rule baseline, both at `real-replay-v1`; `scripts/eval_recorded.py` writes
+      `real-eval.md` into both run folders. Result: every forecast null, nothing to score; see the summary.)_
 
 ## Phase 7 summary
-_(Claude Code fills this in when the phase is done.)_
+_(7a–7c done, 2026-12-03; 7d, the optional live adapter, was not built.)_
+
+**Built in 7c**
+- The frozen config and tag `real-replay-v1`.
+- `STOP_ON_BUDGET`: a replay stops at a run or day cap instead of degrading.
+- `scripts/run_health.py`: a health check with no forecast values.
+- `harness/eval/recorded.py` and `scripts/eval_recorded.py`.
+- The runs: a plumbing slice, then LLM stages A and B, then a rule baseline, all finished with clean health checks.
+  Run logs and the evaluation are in `docs/decisions.md`.
+
+**Result (honest version)**
+- The pipeline ran on real data end to end, with no look-ahead signal, no empty cell and no budget fallback.
+- But it produced **no usable forecast**: all 47 targets are "no detectable effect" in both runs, so coverage could
+  not be measured.
+  - The market attributor had too few daily rows to run.
+  - The analysts found no sourced claim tying control of Congress to most companies.
+- On the first close after the result, the primary thematic stocks fell sharply against the factor model (10 of 23
+  significant at 5%), so the null answer missed a large, if possibly coincident, sector move.
+- The LLM orchestrator matched the rule baseline's answer at less than half the calls after the opening pass, with
+  far fewer escalations.
+
+**Deferred / known gaps**
+- 7d (live adapter).
+- Fixes for the gaps above. Each needs a new, separately reported run:
+  - attribution on few daily rows;
+  - a power or utility factor;
+  - company-specific policy sources;
+  - short claim ids that the gate could resolve.
+- One election is one draw, so nothing here speaks to calibration.
 
 ### Status after 7a and 7b (2026-12-02; the phase summary follows after 7c)
 

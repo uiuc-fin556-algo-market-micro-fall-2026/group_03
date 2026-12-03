@@ -1,0 +1,869 @@
+"""Evaluation of replays on recorded data, without ground truth (phase-7.md §7c).
+
+The rules were fixed before any result (docs/decisions.md "7c freeze"), and this module applies
+them as written:
+
+- **Realized outcome:** each driver contract's resolution in the dataset.
+- **Clear time** ``T``: the first time every driver contract's ``last`` trade was at or past
+  ``CLEAR_LEVEL`` toward its realized side (``last`` >= 0.95 for a yes, <= 0.05 for a no), with
+  every contract's latest trade counted; else the latest ``resolved_at``.
+- **Forecast read:** the run's evidence as stored at ``T``. It is conditioned on the realized
+  outcome through :meth:`Forecaster.compute` with ``fixed`` (the "what if" path, which treats each
+  driver exactly as a resolved one). That gives "the forecast's conditional mean and interval
+  for that outcome", read from the realized row of the conditional matrix. The stored forecast
+  version current at ``T`` is listed as well.
+- **Realized abnormal return:** :func:`harness.quant.event_study.event_study`, with the frozen
+  scenario's ``factor_ids``, fitted on ``event_estimation_bars`` bars before the event bar. The
+  event bar is the first bar stamped after ``T``. The window is ``PRIMARY_BARS`` (1) bar,
+  plus ``SECONDARY_BARS`` (5) as the labelled secondary check against the same forecast.
+- **Coverage:** the share of targets with a number whose 1-day realized abnormal return lies in
+  the 80% and 95% intervals, as in the synthetic tier (``forecast_hits``). The mean error is
+  realized minus forecast mean. Targets with no number (null or pending) are counted beside it.
+  Primary set: ``primary: true`` in the targets file. Secondary set: every target.
+- **Negative controls:** ``role: negative_control`` should be "no detectable effect".
+- **Stability:** forecast versions per target from the changelog, split by trigger kind.
+
+Also shown, and labelled as added after the freeze (before any result was computed): the mean
+absolute error against that of a zero-effect forecast, the event-study p-value of each realized
+abnormal return, and the escalation analysis the user asked for (estimates whose review was
+escalated by a given reason, and the comparison with their targets set aside).
+
+The targets file (roles, primary flag) is read only here, never by agents or tools. No LLM call.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import statistics
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import yaml
+
+from harness.agents.setup import outcome_id
+from harness.core.models import DriverMarket, Forecast, ImpactEstimate, ImpactTarget
+from harness.core.scenario_config import ScenarioConfig, load_scenario
+from harness.data.filestore import FileStoreAdapter
+from harness.data.interfaces import DataSource
+from harness.eval.math_tier import to_jsonable
+from harness.eval.records import parse_time
+from harness.quant.event_study import event_study
+from harness.quant.holm import holm
+from harness.quant.regression import InsufficientData
+from harness.runtime.forecasting import Forecaster
+from harness.store import RunStore
+
+CLEAR_LEVEL = 0.95
+PRIMARY_BARS = 1  # trading days (the frozen rule; equals horizon_days and event_window_bars)
+SECONDARY_BARS = 5
+LEVELS = (0.8, 0.95)
+HISTORY = timedelta(days=200)  # enough daily bars for the estimation window
+# The rationale_ids gate refusing a claim id in its short form ("clm_017"), not the stored id
+# ("rationale mentions clm_017, which does not exist at ..."). Reviewer objections that quote
+# short ids in their own words do not match.
+SHORT_CLAIM_ID = re.compile(r"mentions clm_\d+, which does not exist")
+
+
+class RecordedEvalError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class TargetRole:
+    ticker: str
+    role: str  # "exposure" | "negative_control"
+    primary: bool
+
+
+def load_target_roles(path: Path) -> dict[str, TargetRole]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    out = {}
+    for t in raw["targets"]:
+        out[str(t["ticker"])] = TargetRole(str(t["ticker"]), str(t["role"]), bool(t["primary"]))
+    return out
+
+
+# ------------------------------------------------------------------ outcome and clear time
+
+
+@dataclass(frozen=True)
+class ClearTime:
+    at: datetime
+    how: str  # "trades" | "resolved_at"
+    realized: dict[str, bool]  # contract id -> resolved yes
+    resolved_at: dict[str, datetime]
+
+
+def clear_time(
+    data: DataSource, drivers: dict[str, str], *, level: float = CLEAR_LEVEL
+) -> ClearTime:
+    """When the realized outcome became clear (module docstring). ``drivers``: id -> venue."""
+    contract_ids = sorted(drivers)
+    infos = {
+        c.contract_id: c
+        for c in data.markets.list_contracts(as_of=data.manifest.coverage_end)
+        if drivers.get(c.contract_id) == c.venue
+    }
+    realized: dict[str, bool] = {}
+    resolved: dict[str, datetime] = {}
+    for cid in contract_ids:
+        info = infos.get(cid)
+        if info is None or info.resolution is None or info.resolved_at is None:
+            raise RecordedEvalError(f"driver {cid} is not resolved in the dataset")
+        if info.resolution not in ("yes", "no"):
+            raise RecordedEvalError(f"driver {cid} resolved {info.resolution!r}, not yes/no")
+        realized[cid] = info.resolution == "yes"
+        resolved[cid] = info.resolved_at
+    last_resolved = max(resolved.values())
+    cols = {}
+    for cid in contract_ids:
+        q = data.markets.get_history(
+            cid,
+            infos[cid].opens_at,
+            as_of=last_resolved + timedelta(minutes=1),
+            venue=drivers[cid],
+        )
+        s = pd.Series(q["last"].to_numpy(dtype=float), index=pd.DatetimeIndex(q["ts"]))
+        s = s.dropna()
+        s = s[s.index <= last_resolved]
+        cols[cid] = s if realized[cid] else 1.0 - s  # probability of the realized side
+    frame = pd.DataFrame(cols).sort_index().ffill()
+    ok = frame.notna().all(axis=1) & (frame >= level - 1e-12).all(axis=1)
+    if ok.any():
+        at = pd.Timestamp(frame.index[ok.to_numpy()][0]).to_pydatetime()
+        return ClearTime(at, "trades", realized, resolved)
+    return ClearTime(last_resolved, "resolved_at", realized, resolved)
+
+
+# ------------------------------------------------------------------ realized abnormal returns
+
+
+@dataclass(frozen=True)
+class Realized:
+    car: float
+    se: float
+    p_value: float
+    event_start: datetime
+    event_end: datetime
+    n_estimation: int
+
+
+def realized_abnormal(
+    data: DataSource,
+    ticker: str,
+    at: datetime,
+    *,
+    factor_ids: list[str],
+    estimation_bars: int,
+    bars: int,
+    as_of: datetime,
+) -> Realized | None:
+    """The target's abnormal return over the first ``bars`` bars stamped after ``at``."""
+    start = at - HISTORY
+    rets = data.prices.get_returns(ticker, start, as_of=as_of, freq="bar")
+    if rets.empty:
+        return None
+    r = pd.Series(rets["ret"].to_numpy(dtype=float), index=pd.DatetimeIndex(rets["ts"]))
+    raw = data.prices.get_factor_returns(factor_ids, start, as_of=as_of)
+    wide = raw.pivot_table(index="ts", columns="factor_id", values="value_return", aggfunc="last")
+    wide.index = pd.DatetimeIndex(wide.index)
+    missing = sorted(set(factor_ids) - set(wide.columns))
+    if missing:
+        raise RecordedEvalError(f"no factor returns for {missing}")
+    # strictly after the clear time: a bar stamped at T closed before anyone could react
+    after = pd.Timestamp(at) + pd.Timedelta(microseconds=1)
+    try:
+        es = event_study(
+            r, wide[factor_ids], after, estimation_bars=estimation_bars, event_bars=bars
+        )
+    except InsufficientData:
+        return None
+    return Realized(
+        car=es.car,
+        se=es.se,
+        p_value=es.p_value,
+        event_start=es.event_start.to_pydatetime(),
+        event_end=es.event_end.to_pydatetime(),
+        n_estimation=es.n_estimation,
+    )
+
+
+# ------------------------------------------------------------------ one run
+
+
+@dataclass
+class TargetRow:
+    ticker: str
+    target_id: str
+    role: str
+    primary: bool
+    status: str  # the realized-outcome forecast's status
+    method: str | None
+    mean: float | None
+    intervals: dict[str, tuple[float, float]]  # "0.8" -> (low, high)
+    held: dict[str, str]  # estimates held back from the realized cells, id -> state
+    stored_forecast: str | None  # "fct_...@vN" current at the clear time
+    stored_status: str | None
+    final_status: str | None  # the stored forecast's status at the run's end
+    realized: dict[str, Realized | None]  # "1" / "5" trading days
+
+    def inside(self, days: str, level: float) -> bool | None:
+        iv = self.intervals.get(f"{level}")
+        r = self.realized.get(days)
+        if iv is None or r is None:
+            return None
+        return iv[0] <= r.car <= iv[1]
+
+    def error(self, days: str) -> float | None:
+        r = self.realized.get(days)
+        if self.mean is None or r is None:
+            return None
+        return r.car - self.mean
+
+
+def _intervals(f: Forecast) -> dict[str, tuple[float, float]]:
+    out = {}
+    for level in LEVELS:
+        for iv in f.intervals:
+            if abs(iv.level - level) < 1e-9:
+                out[f"{level}"] = (iv.low, iv.high)
+        main = f.ci_level is not None and abs(f.ci_level - level) < 1e-9
+        if f"{level}" not in out and main and f.ci_low is not None and f.ci_high is not None:
+            out[f"{level}"] = (f.ci_low, f.ci_high)
+    return out
+
+
+@dataclass
+class RunEval:
+    run_dir: str
+    store_run_id: str
+    orchestrator: str | None
+    git_commit: str | None
+    window: tuple[str, str]
+    rows: list[TargetRow]
+    stability: dict[str, Any]
+    escalations: dict[str, Any]
+    llm: dict[str, int]
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def _open(run_dir: Path) -> tuple[dict[str, Any], ScenarioConfig, FileStoreAdapter]:
+    path = run_dir / "run_manifest.json"
+    if not path.is_file():
+        raise RecordedEvalError(f"{run_dir}: no run_manifest.json")
+    manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if not manifest.get("finished"):
+        raise RecordedEvalError(f"{run_dir}: the run did not finish")
+    cfg = load_scenario(Path(manifest["scenario_path"]), created_at=parse_time(manifest["start"]))
+    data = FileStoreAdapter(Path(manifest.get("dataset_path") or cfg.dataset))
+    return manifest, cfg, data
+
+
+def _numbers_changed(old: dict[str, Any] | None, new: dict[str, Any]) -> bool:
+    """Whether a version changed the status or a number (not only the version and bookkeeping)."""
+    if old is None:
+        return True
+    keys = (set(old) | set(new)) - {"version"}
+    return any(old.get(k) != new.get(k) for k in keys)
+
+
+def stability(store: RunStore, run_id: str, clear: datetime, n_targets: int) -> dict[str, Any]:
+    """Forecast versions after the first, by the kind of event that caused them."""
+    by_kind: dict[str, Counter[str]] = defaultdict(Counter)
+    per_target: Counter[str] = Counter()
+    for rec in store.logs.changelog(run_id=run_id):
+        kind = str(rec.trigger.get("kind", "unknown"))
+        when = "before_clear" if rec.created_at <= clear else "after_clear"
+        for ch in rec.changes:
+            if ch.kind == "initial":
+                continue
+            by_kind[kind][ch.kind] += 1
+            if _numbers_changed(ch.old, ch.new):
+                by_kind[kind]["numbers"] += 1
+            by_kind[kind][when] += 1
+            if rec.created_at <= clear:
+                per_target[ch.target_id] += 1
+    counts = [per_target.get(t, 0) for t in sorted(per_target)] + [0] * (
+        n_targets - len(per_target)
+    )
+    total_before = sum(per_target.values())
+    return {
+        "by_trigger": {
+            k: {
+                "changes": v["material"] + v["minor"],
+                "material": v["material"],
+                "minor": v["minor"],
+                "status_or_numbers": v["numbers"],
+                "before_clear": v["before_clear"],
+                "after_clear": v["after_clear"],
+            }
+            for k, v in sorted(by_kind.items())
+        },
+        "changes_before_clear": total_before,
+        "per_target_before_clear": {
+            "mean": total_before / n_targets if n_targets else None,
+            "median": statistics.median(counts) if counts else None,
+            "max": max(counts, default=0),
+            "targets_never_changed": sum(1 for c in counts if c == 0),
+        },
+    }
+
+
+def escalation_analysis(
+    store: RunStore, run_id: str, clear: datetime, pattern: re.Pattern[str] = SHORT_CLAIM_ID
+) -> dict[str, Any]:
+    """Escalations whose reason matches ``pattern``, and the estimates and targets they touch."""
+    view = store.objects.as_of(clear)
+    all_esc = store.logs.escalations(run_id=run_id)
+    hits = [e for e in all_esc if pattern.search(e.reason)]
+    estimates: dict[str, dict[str, Any]] = {}
+    for e in hits:
+        for link in e.links:
+            if not link.startswith("est_"):
+                continue
+            eid = link.split("@", 1)[0]
+            row = estimates.setdefault(
+                eid, {"escalations": 0, "before_clear": False, "target_id": None, "outcome": None}
+            )
+            row["escalations"] += 1
+            row["before_clear"] |= e.created_at <= clear
+            est = view.get(eid) or store.objects.as_of(e.created_at).get(eid)
+            if isinstance(est, ImpactEstimate):
+                row["target_id"], row["outcome"] = est.target_id, est.outcome_id
+    return {
+        "escalations_total": len(all_esc),
+        "matching": len(hits),
+        "matching_before_clear": sum(1 for e in hits if e.created_at <= clear),
+        "reasons_other": dict(
+            Counter(
+                re.sub(r"\d+", "N", e.reason)[:120] for e in all_esc if not pattern.search(e.reason)
+            )
+        ),
+        "estimates": estimates,
+    }
+
+
+def evaluate_run(
+    run_dir: Path, roles: dict[str, TargetRole], *, clear: ClearTime | None = None
+) -> tuple[RunEval, ClearTime]:
+    manifest, cfg, data = _open(run_dir)
+    sc = cfg.scenario
+    end = parse_time(manifest["end"])
+    run_id = manifest["run_id"]
+    as_of = data.manifest.coverage_end
+    realized_cache: dict[tuple[str, int], Realized | None] = {}
+    with RunStore.open(run_dir / "store.sqlite", scenario_id=sc.id, readonly=True) as store:
+        markets = store.objects.as_of(end).query(DriverMarket)
+        if clear is None:
+            clear = clear_time(data, {m.contract_id: m.venue for m in markets})
+        if end < clear.at:
+            raise RecordedEvalError(f"{run_dir}: the run ends {end}, before the clear time")
+        view = store.objects.as_of(clear.at)
+        end_view = store.objects.as_of(end)
+        targets = sorted(view.query(ImpactTarget), key=lambda t: t.id)
+        fc = Forecaster(
+            store,
+            data,
+            scenario_id=sc.id,
+            rules=sc.trigger_rules,
+            analysis=cfg.analysis,
+            verify=cfg.verify,
+        )
+        agg = fc.compute([t.id for t in targets], clear.at, fixed=dict(clear.realized))
+        by_target = {f.target_id: f for f in agg.forecasts}
+        realized_outcomes = {outcome_id(c, v) for c, v in clear.realized.items()}
+        rows = []
+        for t in targets:
+            ticker = t.ticker or t.target_id
+            if ticker not in roles:
+                raise RecordedEvalError(f"target {ticker} is not in the targets file")
+            f = by_target[t.id]
+            held: dict[str, str] = {}
+            for (oid, tid), cell in agg.cells.items():
+                if tid == t.id and oid in realized_outcomes:
+                    held.update(cell.held)
+            stored = view.query(Forecast, target_id=t.id)
+            final = end_view.query(Forecast, target_id=t.id)
+            real: dict[str, Realized | None] = {}
+            for bars in (PRIMARY_BARS, SECONDARY_BARS):
+                key = (ticker, bars)
+                if key not in realized_cache:
+                    realized_cache[key] = realized_abnormal(
+                        data,
+                        ticker,
+                        clear.at,
+                        factor_ids=list(cfg.analysis.factor_ids),
+                        estimation_bars=cfg.analysis.event_estimation_bars,
+                        bars=bars,
+                        as_of=as_of,
+                    )
+                real[str(bars)] = realized_cache[key]
+            rows.append(
+                TargetRow(
+                    ticker=ticker,
+                    target_id=t.id,
+                    role=roles[ticker].role,
+                    primary=roles[ticker].primary,
+                    status=f.status,
+                    method=f.method,
+                    mean=f.mean,
+                    intervals=_intervals(f),
+                    held=held,
+                    stored_forecast=f"{stored[0].id}@v{stored[0].version}" if stored else None,
+                    stored_status=stored[0].status if stored else None,
+                    final_status=final[0].status if final else None,
+                    realized=real,
+                )
+            )
+        calls = store.logs.llm_calls(run_id=run_id)
+        ev = RunEval(
+            run_dir=str(run_dir),
+            store_run_id=run_id,
+            orchestrator=manifest.get("orchestrator"),
+            git_commit=manifest.get("git_commit"),
+            window=(manifest["start"], manifest["end"]),
+            rows=rows,
+            stability=stability(store, run_id, clear.at, len(targets)),
+            escalations=escalation_analysis(store, run_id, clear.at),
+            llm={
+                "calls": len(calls),
+                "tokens": sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in calls),
+            },
+        )
+    return ev, clear
+
+
+# ------------------------------------------------------------------ summaries
+
+
+def summarize(rows: list[TargetRow], days: str = "1") -> dict[str, Any]:
+    numbered = [r for r in rows if r.mean is not None]
+    with_real = [r for r in numbered if r.realized.get(days) is not None]
+    out: dict[str, Any] = {
+        "targets": len(rows),
+        "with_number": len(numbered),
+        "status": dict(Counter(r.status for r in rows)),
+        "no_realized_return": sum(1 for r in rows if r.realized.get(days) is None),
+        "scored": len(with_real),
+    }
+    for level in LEVELS:
+        hits = [r.inside(days, level) for r in with_real]
+        n = sum(1 for h in hits if h is not None)
+        k = sum(1 for h in hits if h)
+        out[f"coverage_{int(level * 100)}"] = {"n": n, "hits": k, "share": k / n if n else None}
+    pairs = [(r.mean, x.car) for r in with_real if r.mean is not None and (x := r.realized[days])]
+    errs = [car - mean for mean, car in pairs]
+    out["mean_error"] = statistics.fmean(errs) if errs else None
+    out["mean_abs_error"] = statistics.fmean(abs(e) for e in errs) if errs else None
+    out["mean_abs_error_zero_forecast"] = (
+        statistics.fmean(abs(car) for _, car in pairs) if pairs else None
+    )
+    signs = [(mean > 0) == (car > 0) for mean, car in pairs if mean != 0.0]
+    out["same_sign"] = {"n": len(signs), "hits": sum(signs)}
+    return out
+
+
+def realized_moves(rows: list[TargetRow], alpha: float = 0.05) -> dict[str, Any]:
+    """How the realized abnormal returns look on their own (added after the freeze, labelled).
+
+    With every forecast null, the one question left is whether the targets were quiet: the share
+    whose 1-day abnormal return is significant at ``alpha`` (event-study t-test, about
+    ``alpha`` expected under no effect), Holm-adjusted within each set.
+    """
+    out: dict[str, Any] = {}
+    sets = {
+        "primary": [r for r in rows if r.primary],
+        "all": rows,
+        "controls": [r for r in rows if r.role == "negative_control"],
+    }
+    for name, rs in sets.items():
+        for days in ("1", "5"):
+            got = {r.ticker: x for r in rs if (x := r.realized.get(days)) is not None}
+            adj = holm({k: v.p_value for k, v in got.items()}, alpha=alpha)
+            out[f"{name}_{days}d"] = {
+                "n": len(got),
+                "significant": sorted(k for k, v in got.items() if v.p_value <= alpha),
+                "holm_significant": sorted(k for k, h in adj.items() if h.rejected),
+                "mean_abs": statistics.fmean(abs(v.car) for v in got.values()) if got else None,
+                "mean": statistics.fmean(v.car for v in got.values()) if got else None,
+            }
+    return out
+
+
+def controls(rows: list[TargetRow]) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        if r.role != "negative_control":
+            continue
+        one = r.realized.get("1")
+        out.append(
+            {
+                "ticker": r.ticker,
+                "status": r.status,
+                "stored_status_at_clear": r.stored_status,
+                "final_status": r.final_status,
+                "passed": r.status == "no_detectable_effect",
+                "realized_1d": None if one is None else one.car,
+                "realized_1d_p": None if one is None else one.p_value,
+            }
+        )
+    return out
+
+
+def affected_targets(ev: RunEval, *, realized_only: bool = False) -> set[str]:
+    out = set()
+    for est in ev.escalations["estimates"].values():
+        if not est["before_clear"] or est["target_id"] is None:
+            continue
+        if realized_only and not str(est["outcome"]).endswith("_yes"):
+            continue
+        out.add(est["target_id"])
+    return out
+
+
+def compare(llm: RunEval, base: RunEval, *, drop: set[str] = frozenset()) -> dict[str, Any]:  # type: ignore[assignment]
+    def keep(rows: list[TargetRow], primary: bool) -> list[TargetRow]:
+        return [r for r in rows if r.target_id not in drop and (r.primary or not primary)]
+
+    return {
+        name: {
+            "llm": summarize(keep(llm.rows, primary), days),
+            "rule": summarize(keep(base.rows, primary), days),
+        }
+        for name, primary, days in (
+            ("primary_1d", True, "1"),
+            ("all_1d", False, "1"),
+            ("primary_5d", True, "5"),
+            ("all_5d", False, "5"),
+        )
+    }
+
+
+def synthetic_row(run_dir: Path) -> dict[str, Any]:
+    """The same metrics from a synthetic full-tier run (its score.json and store)."""
+    score = json.loads((run_dir / "score.json").read_text(encoding="utf-8"))
+    manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    ck = score["checks"]
+    at = parse_time(score["score_time"])
+    with RunStore.open(
+        run_dir / "store.sqlite", scenario_id=manifest["scenario_id"], readonly=True
+    ) as store:
+        n = len(store.objects.as_of(at).query(ImpactTarget))
+        stab = stability(store, manifest["run_id"], at, n)
+    return {
+        "run": run_dir.name,
+        "seed": score.get("seed"),
+        "window": [manifest["start"], manifest["end"]],
+        "score_time": score["score_time"],
+        "targets": n,
+        "coverage_80": ck["coverage_combined"],
+        "null_control": {
+            "n": ck["null_control"]["n"],
+            "false_passes": ck["null_control"]["false_passes"],
+        },
+        "llm": score["llm"]["total"],
+        "escalations": sum(score.get("escalations", {}).values()),
+        "stability": stab,
+    }
+
+
+def evaluate(
+    llm_run: Path,
+    baseline_run: Path,
+    targets_file: Path,
+    *,
+    synthetic_runs: list[Path] = (),  # type: ignore[assignment]
+) -> dict[str, Any]:
+    roles = load_target_roles(targets_file)
+    llm, clear = evaluate_run(llm_run, roles)
+    base, _ = evaluate_run(baseline_run, roles, clear=clear)
+    affected = affected_targets(base)
+    affected_realized = affected_targets(base, realized_only=True)
+    out = {
+        "clear": asdict(clear),
+        "runs": {"llm": _run_dict(llm), "rule": _run_dict(base)},
+        "comparison": compare(llm, base),
+        "controls": {"llm": controls(llm.rows), "rule": controls(base.rows)},
+        "realized_moves": realized_moves(llm.rows),
+        "short_claim_ids": {
+            "baseline_escalations": base.escalations["matching"],
+            "baseline_escalations_before_clear": base.escalations["matching_before_clear"],
+            "llm_escalations": llm.escalations["matching"],
+            "baseline_estimates": len(base.escalations["estimates"]),
+            "baseline_estimates_before_clear": sum(
+                1 for e in base.escalations["estimates"].values() if e["before_clear"]
+            ),
+            "baseline_estimates_realized_cells": sum(
+                1
+                for e in base.escalations["estimates"].values()
+                if e["before_clear"] and str(e["outcome"]).endswith("_yes")
+            ),
+            "targets_affected": sorted(affected),
+            "targets_affected_realized_cells": sorted(affected_realized),
+            "held_in_realized_cells_at_clear": {r.ticker: r.held for r in base.rows if r.held},
+            "comparison_set_aside": compare(llm, base, drop=affected),
+        },
+        "synthetic": [synthetic_row(p) for p in synthetic_runs],
+    }
+    result: dict[str, Any] = to_jsonable(out)
+    return result
+
+
+def _run_dict(ev: RunEval) -> dict[str, Any]:
+    d = asdict(ev)
+    return d
+
+
+# ------------------------------------------------------------------ markdown
+
+
+def _pct(c: dict[str, Any]) -> str:
+    return "–" if not c["n"] else f"{100 * c['share']:.0f}% ({c['hits']}/{c['n']})"
+
+
+def _num(x: float | None, fmt: str = "+.4f") -> str:
+    return "–" if x is None else format(x, fmt)
+
+
+def _summary_table(cmp: dict[str, Any], key: str) -> list[str]:
+    a, b = cmp[key]["llm"], cmp[key]["rule"]
+
+    def row(label: str, f: Any) -> str:
+        return f"| {label} | {f(a)} | {f(b)} |"
+
+    return [
+        "| | LLM orchestrator | Rule baseline |",
+        "|---|---|---|",
+        row("Targets", lambda s: s["targets"]),
+        row(
+            "Forecast status",
+            lambda s: ", ".join(f"{k} {v}" for k, v in sorted(s["status"].items())),
+        ),
+        row("Scored (number and realized return)", lambda s: s["scored"]),
+        row("Coverage, 80% interval", lambda s: _pct(s["coverage_80"])),
+        row("Coverage, 95% interval", lambda s: _pct(s["coverage_95"])),
+        row("Mean error (realized − mean)", lambda s: _num(s["mean_error"])),
+        row("Mean absolute error *", lambda s: _num(s["mean_abs_error"], ".4f")),
+        row(
+            "Same: zero-effect forecast *", lambda s: _num(s["mean_abs_error_zero_forecast"], ".4f")
+        ),
+        row("Sign right *", lambda s: f"{s['same_sign']['hits']}/{s['same_sign']['n']}"),
+    ]
+
+
+SAMPLE_SIZE = """\
+- **One election is one draw.** Every target's realized return comes from the same day, the same
+  outcome and the same market, so the targets are not independent trials: one market-wide or
+  sector-wide surprise moves many of them together. A coverage share over 23 targets is closer to
+  one observation than to 23.
+- **What this can show:** whether the pipeline produced sane, sourced conditional forecasts on real
+  data without look-ahead; whether the realized row of the matrix was grossly off (wrong sign
+  across the board, intervals that miss almost everything); whether the negative controls stayed
+  null; how the two orchestrators differ in cost, stability and verifier load.
+- **What it cannot show:** that the method is calibrated, that the LLM orchestrator is better or
+  worse than the rules in general, or that any single target's estimated effect is right. A good
+  or bad result here is consistent with luck.
+- The 5-day comparison holds the 1-day forecast against a 5-day return: a check on persistence,
+  not on calibration.
+"""
+
+
+def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
+    clear = r["clear"]
+    runs, cmp = r["runs"], r["comparison"]
+    realized = ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in clear["realized"].items())
+    resolved = ", ".join(f"{k} {v}" for k, v in clear["resolved_at"].items())
+    how = (
+        "the first time both contracts traded at 0.95 or more"
+        if clear["how"] == "trades"
+        else "no such trade: the latest resolved_at"
+    )
+    sci = r["short_claim_ids"]
+    lines = [
+        "# Recorded 2026 midterm replay: evaluation (`real-replay-v1`)",
+        "",
+        'Rules fixed before any result: `docs/decisions.md` "7c freeze" (and "7c evaluation '
+        'reading" for how they are applied). Lines marked * were added after the freeze, before '
+        "any result was computed, and are context, not pre-registered metrics.",
+        "",
+        "## What was scored",
+        "",
+        f"- **Realized outcome:** {realized} (resolved at {resolved}).",
+        f"- **Clear time:** {clear['at']} ({how}).",
+        "- **Forecast read:** each run's evidence as stored at the clear time, conditioned on the "
+        "realized outcome (the realized row of the conditional matrix).",
+        "- **Realized abnormal return:** daily return net of the frozen factor model, fitted on "
+        "the 40 bars before the first close after the clear time; over 1 trading day (primary) "
+        "and 5 (secondary).",
+    ]
+    for name, run in runs.items():
+        lines.append(
+            f"- **{'LLM run (stages A+B)' if name == 'llm' else 'Rule baseline'}:** "
+            f"`{run['run_dir']}` (orchestrator {run['orchestrator']}, commit "
+            f"`{(run['git_commit'] or '')[:7]}`, {run['window'][0]} → {run['window'][1]}); "
+            f"{run['llm']['calls']:,} LLM calls, {run['llm']['tokens']:,} tokens."
+        )
+    lines += [
+        "",
+        "## Primary result: 23 original thematic stocks, 1 trading day",
+        "",
+        *_summary_table(cmp, "primary_1d"),
+        "",
+        "## Secondary result: all 47 targets, 1 trading day (labelled secondary)",
+        "",
+        *_summary_table(cmp, "all_1d"),
+        "",
+        "## Secondary check: 5 trading days against the same 1-day forecast",
+        "",
+        "Primary set:",
+        "",
+        *_summary_table(cmp, "primary_5d"),
+        "",
+        "All 47:",
+        "",
+        *_summary_table(cmp, "all_5d"),
+        "",
+        '## Negative controls (should be "no detectable effect")',
+        "",
+        "| Control | LLM run: realized-outcome forecast | Rule baseline | Realized 1-day AR "
+        "| p * |",
+        "|---|---|---|---|---|",
+    ]
+    for a, b in zip(r["controls"]["llm"], r["controls"]["rule"], strict=True):
+        lines.append(
+            f"| {a['ticker']} | {a['status']} (end of run: {a['final_status']}) | {b['status']} "
+            f"(end of run: {b['final_status']}) | {_num(a['realized_1d'])} | "
+            f"{_num(a['realized_1d_p'], '.3f')} |"
+        )
+    lines += [
+        "",
+        "## The realized moves on their own *",
+        "",
+        "With no number in any realized cell, the question left is whether the targets were quiet. "
+        "Under no effect about 5% of targets would show a significant 1-day abnormal return by "
+        "chance (event-study t-test; Holm within each set).",
+        "",
+        "| Set | Window | Targets | Significant at 5% | Holm-significant | Mean AR | Mean abs AR |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for key, m in r["realized_moves"].items():
+        name, days = key.rsplit("_", 1)
+        lines.append(
+            f"| {name} | {days} | {m['n']} | {len(m['significant'])} "
+            f"({', '.join(m['significant']) or 'none'}) | {len(m['holm_significant'])} "
+            f"({', '.join(m['holm_significant']) or 'none'}) | {_num(m['mean'])} | "
+            f"{_num(m['mean_abs'], '.4f')} |"
+        )
+    lines += [
+        "",
+        "## Stability: forecast changes after the first version, by trigger",
+        "",
+        'A change is a new forecast version. "Status or numbers" counts those whose status, '
+        "method or interval changed; the rest only re-recorded the same forecast.",
+        "",
+        "| Run | Trigger | Changes | Material | Minor | Status or numbers | Before clear "
+        "| After clear |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for name, run in runs.items():
+        for kind, v in run["stability"]["by_trigger"].items():
+            lines.append(
+                f"| {name} | {kind} | {v['changes']} | {v['material']} | {v['minor']} | "
+                f"{v['status_or_numbers']} | {v['before_clear']} | {v['after_clear']} |"
+            )
+    lines += ["", "Per target, before the clear time:", ""]
+    for name, run in runs.items():
+        p = run["stability"]["per_target_before_clear"]
+        lines.append(
+            f"- {name}: mean {_num(p['mean'], '.2f')}, median {p['median']}, max {p['max']}, "
+            f"never changed {p['targets_never_changed']}."
+        )
+    set_aside = sci["comparison_set_aside"]
+    lines += [
+        "",
+        "## Escalations with shortened claim ids (baseline) *",
+        "",
+        f"- Baseline escalations citing a short claim id: {sci['baseline_escalations']} "
+        f"({sci['baseline_escalations_before_clear']} before the clear time); LLM run: "
+        f"{sci['llm_escalations']}.",
+        f"- Baseline estimates they touch: {sci['baseline_estimates']} "
+        f"({sci['baseline_estimates_before_clear']} escalated before the clear time, "
+        f"{sci['baseline_estimates_realized_cells']} of those in a realized-outcome cell).",
+        f"- Targets touched (any cell, before the clear time): {len(sci['targets_affected'])} "
+        f"({', '.join(t.removeprefix('tgt_') for t in sci['targets_affected']) or 'none'}); in a "
+        f"realized cell: {len(sci['targets_affected_realized_cells'])}.",
+        f"- Estimates held back from the realized cells at the clear time (baseline): "
+        f"{sci['held_in_realized_cells_at_clear'] or 'none'}.",
+        "",
+        "With every touched target set aside, in both runs:",
+        "",
+        "Primary set, 1 day:",
+        "",
+        *_summary_table(set_aside, "primary_1d"),
+        "",
+        "All 47, 1 day:",
+        "",
+        *_summary_table(set_aside, "all_1d"),
+        "",
+        "## Synthetic vs real",
+        "",
+        "The synthetic full-tier runs score against a planted truth one hour before the result; "
+        "the real runs against one realized day. Same metric names, different questions.",
+        "",
+        "| Run | Window | Targets | Coverage 80% | Null/control false passes | LLM calls | "
+        "Escalations | Changes per target |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for s in r["synthetic"]:
+        c = s["coverage_80"]
+        lines.append(
+            f"| synthetic `{s['run']}` (seed {s['seed']}) | {s['window'][0]} → {s['window'][1]} | "
+            f"{s['targets']} | {c['hits']}/{c['n']} | {s['null_control']['false_passes']}/"
+            f"{s['null_control']['n']} | {s['llm']['calls']:,} | {s['escalations']} | "
+            f"{_num(s['stability']['per_target_before_clear']['mean'], '.2f')} |"
+        )
+    for name, run in runs.items():
+        c = cmp["all_1d"][name]["coverage_80"]
+        ctl = r["controls"][name]
+        lines.append(
+            f"| real {name} | {run['window'][0]} → {run['window'][1]} | {len(run['rows'])} | "
+            f"{c['hits']}/{c['n']} | {sum(1 for x in ctl if not x['passed'])}/{len(ctl)} | "
+            f"{run['llm']['calls']:,} | {run['escalations']['escalations_total']} | "
+            f"{_num(run['stability']['per_target_before_clear']['mean'], '.2f')} |"
+        )
+    lines += ["", "## Sample size", "", SAMPLE_SIZE]
+    if notes:
+        lines += ["## Findings", "", notes.strip(), ""]
+    lines += [
+        "## Per target (1 trading day)",
+        "",
+        "| Target | Set | Role | LLM: status | LLM: mean | LLM: 80% | Rule: status | Rule: mean | "
+        "Rule: 80% | Realized AR | p * |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for a, b in zip(runs["llm"]["rows"], runs["rule"]["rows"], strict=True):
+        real = a["realized"]["1"]
+
+        def iv(x: dict[str, Any]) -> str:
+            v = x["intervals"].get("0.8")
+            return "–" if v is None else f"[{v[0]:+.4f}, {v[1]:+.4f}]"
+
+        lines.append(
+            f"| {a['ticker']} | {'primary' if a['primary'] else 'secondary'} | {a['role']} | "
+            f"{a['status']} | {_num(a['mean'])} | {iv(a)} | {b['status']} | {_num(b['mean'])} | "
+            f"{iv(b)} | {_num(real and real['car'])} | {_num(real and real['p_value'], '.3f')} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_eval(out_dirs: list[Path], result: dict[str, Any], notes: str | None = None) -> None:
+    md = render_markdown(result, notes)
+    for d in out_dirs:
+        (d / "real-eval.json").write_text(json.dumps(result, indent=2, sort_keys=True), "utf-8")
+        (d / "real-eval.md").write_text(md, "utf-8")
