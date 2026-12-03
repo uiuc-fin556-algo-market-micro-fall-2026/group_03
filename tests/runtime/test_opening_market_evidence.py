@@ -1,13 +1,15 @@
 """7c v2: research.opening_market_evidence runs the attributor's code step once per driver in the
-opening pass (FakeLLM, mini fixture). Its records follow the frozen rules, so with no market move
-yet none can pass."""
+opening pass (FakeLLM, mini fixture). The move condition is waived there only ("7c v2: the opening
+pass waives the move condition"); the mini fixture has no history before the start, so its records
+here are insufficient_data. The waiver itself is tested in tests/agents/test_attributor.py."""
 
 from __future__ import annotations
 
 import sys
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "runtime"))
@@ -41,7 +43,7 @@ def test_on_writes_evidence_for_every_driver_at_the_start(tmp_path: Path) -> Non
         rows = _at_start(store)
         drivers = {m.contract_id for m in store.objects.as_of(START).query(DriverMarket)}
         assert {r.contract_id for r in rows} == drivers
-        assert all(r.status != "passed" and not r.move_past_threshold for r in rows)
+        assert all(r.status == "insufficient_data" and not r.move_past_threshold for r in rows)
         spawns = [
             d
             for d in store.logs.directives(run_id=RUN, kind="spawn")
@@ -62,3 +64,22 @@ def test_off_writes_none(tmp_path: Path) -> None:
         assert _at_start(store) == []
     finally:
         store.close()
+
+
+def test_the_opening_run_asks_for_the_waiver_and_later_runs_do_not(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    import harness.agents.attributor as attributor
+
+    seen: list[tuple[datetime, bool]] = []
+    real = attributor.attribute_driver
+
+    def spy(ctx: Any, contract_id: str, *, opening: bool = False) -> list[MarketEvidence]:
+        seen.append((ctx.as_of, opening))
+        return real(ctx, contract_id, opening=opening)
+
+    monkeypatch.setattr(attributor, "attribute_driver", spy)
+    store = _run(tmp_path, True)
+    store.close()
+    assert seen and all(opening == (at == START) for at, opening in seen)
+    assert any(at == START for at, _ in seen)

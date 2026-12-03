@@ -241,6 +241,7 @@ def render_evidence(m: MarketEvidence) -> str:
         f"{m.beta_units}); p {m.p_value:.4g}; n {m.n} bars; {m.n_windows} event windows; "
         f"placebo p {m.placebo_p:.4g} over {m.placebo_n} windows; "
         f"{len(m.excluded_windows)} confounded bars excluded; se {m.se_method}"
+        + ("; move condition waived (opening pass, no move yet)" if m.move_condition_waived else "")
     )
 
 

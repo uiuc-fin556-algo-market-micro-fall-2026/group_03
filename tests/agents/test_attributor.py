@@ -41,6 +41,7 @@ from harness.store import RunStore  # noqa: E402
 from harness.synthetic.generator import generate  # noqa: E402
 from harness.tools import default_registry  # noqa: E402
 from harness.tools.context import ToolContext  # noqa: E402
+from harness.tools.knowledge import render_evidence  # noqa: E402
 
 T0 = datetime(2026, 6, 1, tzinfo=UTC)
 MOVE = Event(
@@ -209,6 +210,36 @@ def test_a_move_below_the_threshold_never_passes(store: RunStore, dataset: Path)
     store.objects.put(small)
     [*evs] = attribute_driver(context(store, dataset), "SENATE_D")
     assert all(e.status != "passed" and e.move_past_threshold is False for e in evs)
+
+
+def test_the_opening_pass_waives_only_the_move_condition(store: RunStore, dataset: Path) -> None:
+    """7c v2: no move yet (here a small one), so the move condition is waived and recorded."""
+    small = MOVE.model_copy(
+        update={
+            "id": "evt_market_move_SENATE_D_small",
+            "payload": {**MOVE.payload, "delta_pts": 2.0},
+        }
+    )
+    store.objects.put(small)
+    strict = {e.target_id: e for e in attribute_driver(context(store, dataset), "SENATE_D")}
+    opening = {
+        e.target_id: e for e in attribute_driver(context(store, dataset), "SENATE_D", opening=True)
+    }
+    enrg, nul = opening["tgt_SYN_ENRG"], opening["tgt_SYN_NUL1"]
+    assert strict["tgt_SYN_ENRG"].status == "no_detectable_market_evidence"
+    assert enrg.status == "passed" and enrg.move_condition_waived
+    assert enrg.move_past_threshold is False and enrg.multiple_testing_clear is True
+    assert nul.status != "passed"  # the regression, placebo and Holm tests still apply
+    for tid, e in opening.items():
+        assert (e.beta, e.p_value, e.placebo_p) == (
+            strict[tid].beta,
+            strict[tid].p_value,
+            strict[tid].placebo_p,
+        )
+    assert "move condition waived" in render_evidence(enrg)
+    # a later version (a real move) does not inherit the waiver
+    again = attribute_driver(context(store, dataset), "SENATE_D")
+    assert not any(e.move_condition_waived for e in again)
 
 
 # ------------------------------------------------------------------ the LLM wrapper

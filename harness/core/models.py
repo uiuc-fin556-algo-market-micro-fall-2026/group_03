@@ -538,6 +538,16 @@ class MarketEvidence(VersionedModel):
     family_rank: int = Field(default=0, ge=0)
     note: str | None = None
     created_by: NonBlankStr | None = None
+    # 7c v2: the opening pass runs before any move, so the move condition is waived there only
+    # (move_past_threshold still records False). Left out of the stored form when False.
+    move_condition_waived: bool = False
+
+    @model_serializer(mode="wrap")
+    def _drop_unwaived(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.move_condition_waived:
+            data.pop("move_condition_waived", None)
+        return data
 
     @field_validator("beta_units")
     @classmethod
@@ -549,8 +559,11 @@ class MarketEvidence(VersionedModel):
     @model_validator(mode="after")
     def _status_rules(self) -> Self:
         conds = (self.move_past_threshold, self.residual_significant, self.placebo_clear)
+        if self.move_condition_waived and self.move_past_threshold:
+            raise ValueError("move_condition_waived only applies when there was no move")
         if self.status == "passed":
-            if not all(c is True for c in conds):
+            needed = conds[1:] if self.move_condition_waived else conds
+            if not all(c is True for c in needed):
                 raise ValueError("passed evidence needs all three conditions true")
             if self.multiple_testing_clear is False:
                 raise ValueError("passed evidence cannot fail the multiple-testing condition")
@@ -558,7 +571,8 @@ class MarketEvidence(VersionedModel):
                 if getattr(self, name) is None:
                     raise ValueError(f"passed evidence needs {name}")
         elif self.status == "no_detectable_market_evidence":
-            if not any(c is False for c in (*conds, self.multiple_testing_clear)):
+            counted = conds[1:] if self.move_condition_waived else conds
+            if not any(c is False for c in (*counted, self.multiple_testing_clear)):
                 raise ValueError("no_detectable_market_evidence must name a failed condition")
         elif not (self.note and self.note.strip()):
             raise ValueError("insufficient_data needs a note saying what is missing")

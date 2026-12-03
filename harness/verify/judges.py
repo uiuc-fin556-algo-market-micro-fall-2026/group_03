@@ -134,6 +134,8 @@ def review_context(
             "beta_units": m.beta_units,
             "placebo_p": m.placebo_p,
         }
+        # 7c v2: opening-pass evidence says so; absent otherwise (review context unchanged)
+        | ({"move_condition_waived": True} if m.move_condition_waived else {})
         for m in evidence
     ]
     return "\n\n".join(

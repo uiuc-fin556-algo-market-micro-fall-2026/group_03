@@ -145,8 +145,12 @@ def attribute(
     controls: pd.DataFrame | None = None,
     hac_lags: int | None = None,
     se_method: SeMethod = "hac_hc3",
+    waive_move: bool = False,
 ) -> Attribution:
     """The three conditions for ``dp``'s beta (session 4f methods, docs/decisions.md).
+
+    ``waive_move`` (7c v2, opening pass only): ``passed`` needs conditions 2 and 3; condition 1
+    is still computed and recorded.
 
     ``controls``: the other drivers' ``dp`` (columns named by contract id), estimated in the same
     regression so correlated drivers do not absorb each other's effect. Confounded bars are the
@@ -221,7 +225,8 @@ def attribute(
         "residual_significant": reg.p_value < alpha,
         "placebo_clear": pl.p_value < alpha,
     }
-    failed = [c for c in CONDITIONS if not conds[c]]
+    # 7c v2: the opening pass waives the move condition (it is still recorded as is)
+    failed = [c for c in CONDITIONS if not conds[c] and not (waive_move and c == CONDITIONS[0])]
     return Attribution(
         status="passed" if not failed else "no_detectable_market_evidence",
         conditions=conds,

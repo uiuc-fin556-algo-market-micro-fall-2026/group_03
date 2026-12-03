@@ -73,8 +73,14 @@ def prior_gap_sign(ctx: ToolContext, target_id: str, contract_id: str) -> int | 
     return (gap > 0) - (gap < 0)
 
 
-def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]:
-    """The code step: one new MarketEvidence version per dependent target."""
+def attribute_driver(
+    ctx: ToolContext, contract_id: str, *, opening: bool = False
+) -> list[MarketEvidence]:
+    """The code step: one new MarketEvidence version per dependent target.
+
+    ``opening`` (7c v2, research.opening_market_evidence): the run's start, before any move. The
+    move condition is waived (still recorded); the regression, placebo and Holm tests are not.
+    """
     move = latest_move(ctx, contract_id)
     view = ctx.store.objects.as_of(ctx.as_of)
     targets, _ = dependent_targets(view, contract_id)
@@ -130,6 +136,7 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 placebo_n=a.placebo_windows,
                 seed=analysis_seed(ctx, ctx.as_of, "attribute", tid, contract_id),
                 hac_lags=a.hac_lags,
+                waive_move=opening and not moved,
             )
             s = res.summary()
             fields = dict(
@@ -155,6 +162,8 @@ def attribute_driver(ctx: ToolContext, contract_id: str) -> list[MarketEvidence]
                 control_betas=dict(res.control_betas),
                 note=res.note,
             )
+            if opening and not moved:
+                fields["move_condition_waived"] = True
             if len(pair.returns.index):  # the history actually used (all of it, by default)
                 common["lookback_start"] = max(start, pair.returns.index[0].to_pydatetime())
             if fields["status"] == "insufficient_data" and not fields["note"]:
@@ -231,6 +240,7 @@ def _reset(fields: dict[str, Any]) -> dict[str, Any]:
         family_size=0,
         family_rank=0,
         note=None,
+        move_condition_waived=False,
     )
     return blank | fields
 
@@ -251,6 +261,7 @@ def attributor_context(ctx: ToolContext, evidence: Sequence[MarketEvidence]) -> 
                     c
                     for c in ("move_past_threshold", "residual_significant", "placebo_clear")
                     if getattr(m, c) is False
+                    and not (m.move_condition_waived and c == "move_past_threshold")
                 ],
                 "beta": m.beta,
                 "se": m.se,
@@ -262,6 +273,8 @@ def attributor_context(ctx: ToolContext, evidence: Sequence[MarketEvidence]) -> 
                 "research_prior_gap_sign": prior_gap_sign(ctx, m.target_id, m.contract_id),
             }
         )
+        if m.move_condition_waived:  # 7c v2 opening pass; absent otherwise (context unchanged)
+            rows[-1]["move_condition_waived"] = True
     trigger = (
         {
             k: move.get(k)
@@ -295,8 +308,9 @@ def run_market_attributor(
     max_role_tokens: int | None = None,
     keep_recent_results: int = DEFAULT_KEEP_RECENT_RESULTS,
     notes: Sequence[str] = (),
+    opening: bool = False,
 ) -> RoleResult:
-    evidence = attribute_driver(ctx, contract_id)
+    evidence = attribute_driver(ctx, contract_id, opening=opening)
     written = tuple(m.id for m in evidence)
     passed = [m for m in evidence if m.status == "passed"]
     if not passed:

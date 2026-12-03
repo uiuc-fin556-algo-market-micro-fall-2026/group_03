@@ -672,6 +672,31 @@ def test_no_detectable_market_evidence_names_a_failed_condition() -> None:
         make_market_evidence(status="no_detectable_market_evidence")
 
 
+def test_the_opening_pass_waiver_replaces_only_the_move_condition() -> None:
+    """7c v2: the move is still recorded (False); the other conditions are still needed."""
+    m = make_market_evidence(move_past_threshold=False, move_condition_waived=True)
+    assert m.status == "passed" and m.model_dump()["move_condition_waived"] is True
+    with pytest.raises(ValidationError, match="all three"):
+        make_market_evidence(move_past_threshold=False)
+    with pytest.raises(ValidationError, match="all three"):
+        make_market_evidence(
+            move_past_threshold=False, move_condition_waived=True, placebo_clear=False
+        )
+    with pytest.raises(ValidationError, match="no move"):
+        make_market_evidence(move_condition_waived=True)
+    with pytest.raises(ValidationError, match="failed"):
+        make_market_evidence(
+            status="no_detectable_market_evidence",
+            move_past_threshold=False,
+            move_condition_waived=True,
+        )
+
+
+def test_an_unwaived_record_is_stored_as_before() -> None:
+    assert "move_condition_waived" not in make_market_evidence().model_dump()
+    assert "move_condition_waived" not in make_market_evidence().model_dump_json()
+
+
 def test_insufficient_data_may_have_no_numbers() -> None:
     m = make_market_evidence(
         status="insufficient_data",

@@ -142,3 +142,28 @@ def test_attribution_is_seeded_and_json() -> None:
 def test_the_move_threshold_uses_the_size_not_the_sign(move: float) -> None:
     r, dp, f = world()
     assert attribute(r, dp, f, move_pts=move, **KW).conditions["move_past_threshold"]  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ 7c v2: the opening pass
+
+
+def test_waive_move_passes_on_the_other_two_conditions_and_still_records_the_move() -> None:
+    r, dp, f = world()
+    strict = attribute(r, dp, f, move_pts=0.0, **KW)  # type: ignore[arg-type]
+    waived = attribute(r, dp, f, move_pts=0.0, waive_move=True, **KW)  # type: ignore[arg-type]
+    assert strict.status == "no_detectable_market_evidence"
+    assert strict.failed == ["move_past_threshold"]
+    assert waived.status == "passed" and waived.failed == []
+    assert waived.conditions["move_past_threshold"] is False
+    assert (waived.beta, waived.p_value, waived.placebo_p) == (
+        strict.beta,
+        strict.p_value,
+        strict.placebo_p,
+    )
+
+
+def test_waive_move_does_not_loosen_the_statistical_tests() -> None:
+    r, dp, f = world(beta=0.0)
+    a = attribute(r, dp, f, move_pts=0.0, waive_move=True, **KW)  # type: ignore[arg-type]
+    assert a.status == "no_detectable_market_evidence"
+    assert "move_past_threshold" not in a.failed and a.failed

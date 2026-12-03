@@ -2903,3 +2903,32 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   `uv run` inside a worktree re-points the shared environment's editable install at the worktree. That happened
   once during these checks, and the next `uv run` here put it back. Arms A and B therefore never share an
   environment.
+
+### 2026-12-03 — 7c v2: the opening pass waives the move condition (a post-v1 rule change)
+- **Phase:** 7c v2, before the synthetic A/B. **The user's decision (option 1), made after v1 and before any v2
+  result.** As built in step 2, opening-pass market evidence could never pass: at the start there is no move.
+- **Rule change, opening pass only** (`research.opening_market_evidence`, v2 only):
+  - the attributor's move condition is **waived**;
+  - evidence passes only if the beta is significant (HAC), the placebo is clear, and the target survives Holm
+    across the driver's targets;
+  - those tests, the confound exclusion and every later attribution (rerun by a real market move) are unchanged.
+- **Recorded, not hidden:**
+  - `MarketEvidence.move_past_threshold` still records False;
+  - a new field `move_condition_waived` is True on these records. It is left out of the stored form when False, so
+    v1 records are unchanged;
+  - the model accepts `passed` without the move only when the waiver is set, and refuses the waiver when there was
+    a move;
+  - a later version resets the waiver;
+  - the code-written claim quote, the attributor's context and the judges' context say "move condition waived" when
+    it applies, and are unchanged otherwise. The `market_attributor` prompt template is unchanged: the opening note
+    explains the waiver.
+- **Code:** `attribute(..., waive_move=False)`, `attribute_driver(..., opening=False)`,
+  `run_market_attributor(..., opening=False)`; only `ReplayRunner._opening_market_evidence` passes True.
+- **Expected effect:** small. The longer Kalshi history has no daily driver move of 5 points or more before Oct 20,
+  so few targets may pass. That would be reported as found.
+- **A/B criterion 4:** quant code did change (a new argument, off by default). `make eval` is therefore run on
+  this code and compared with the 4g acceptance numbers, not assumed unchanged.
+- **Criterion 4 result:** `make eval FIRST_SEED=40` on this code (`runs/eval_math_20261203T174034Z_midterms_v1/`)
+  equals the 4g run on the same seeds (`runs/eval_math_20261118T024458Z_midterms_v1/`) in every number. Only the
+  timings and two settings that later code records differ. The overall verdict is the same FAIL as 4g (recovery,
+  combined coverage), as recorded in 4g: unchanged, as the criterion asks.

@@ -757,8 +757,9 @@ class ReplayRunner:
         """7c v2: the market attributor once per driver at the start, on the history before it.
 
         Each run is adopted as a setup instance (like the opening pass's roles), so a later
-        market move reruns it. Its evidence follows the attributor's frozen rules unchanged,
-        including the move condition (docs/decisions.md "7c v2: opening-pass market evidence").
+        market move reruns it. The move condition is waived here only (there is no move yet); the
+        regression, placebo and Holm tests apply unchanged (docs/decisions.md "7c v2: the opening
+        pass waives the move condition").
         """
         from harness.agents.attributor import run_market_attributor
         from harness.tools import ToolContext
@@ -787,7 +788,12 @@ class ReplayRunner:
                 ctx=ctx,
                 max_role_tokens=cfg.scenario.budget.per_event,
                 keep_recent_results=cfg.research.keep_recent_results,
-                notes=["Opening pass: attribution on the history before the start."],
+                notes=[
+                    "Opening pass: attribution on the history before the start. There is no "
+                    "market move yet, so records marked move_condition_waived passed on the "
+                    "regression, placebo and multiple-testing tests alone."
+                ],
+                opening=True,
             )
             executor.adopt(
                 agent_id,
