@@ -284,6 +284,13 @@ What the build follows is set in `scenarios/midterms_2026_real.build.yaml` and i
 with the team's agreement and a `docs/decisions.md` entry. `scenarios/midterms_2026_real.targets.yaml` holds the
 target roles (including the negative controls); only the evaluation reads it.
 
+**v2 dataset (phase 7c v2).** `make build-real CONFIG=scenarios/midterms_2026_real_v2.build.yaml` builds
+`data/recorded/midterms_2026_real_v2/`. It also needs `data/raw/kalshi/kalshi_midterms_2026_history_0817_1020.zip`
+(Kalshi trades from 2026-08-17, joined to the 4-week pull) and `data/raw/news/policy_summaries_v2.jsonl` (the team's
+policy-position summaries, in the same format as `documents_summaries.jsonl`). The v1 dataset and its config are
+unchanged. The build stops if the two Kalshi archives overlap in time, repeat a `trade_id` or have different
+`markets.json`, or if a `doc_id` appears in both document files.
+
 ### A static research run (phase 2)
 
 ```

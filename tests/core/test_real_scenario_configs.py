@@ -225,3 +225,22 @@ def test_real_build_files_parse_with_the_builders_loaders() -> None:
     assert {f.factor_id for f in build.benchmarks.factors} >= {"MKT", "SECTOR_TECH", "RATES"}
     shifts = {s.note_contains for s in build.news.time_shifts}
     assert shifts == {"page labels time EST; recorded as EDT"}
+
+
+def test_v2_build_config_differs_from_v1_only_where_marked() -> None:
+    v1 = _yaml(SCENARIOS / "midterms_2026_real.build.yaml")
+    v2 = _yaml(SCENARIOS / "midterms_2026_real_v2.build.yaml")
+    assert v1["dataset_id"] == "midterms_2026_real_v1"
+    assert v2.pop("dataset_id") == "midterms_2026_real_v2"
+    kalshi = v2.pop("kalshi")
+    assert kalshi["opens_at"] == "first_trade"
+    assert [a["archive"] for a in kalshi["archives"]] == [
+        "data/raw/kalshi/kalshi_midterms_2026_history_0817_1020.zip",
+        _yaml(CONTRACTS)["raw_archive"],
+    ]
+    assert v2["news"].pop("extra_documents_files") == ["policy_summaries_v2.jsonl"]
+    for cfg in (v1, v2):
+        cfg.pop("notes")
+        cfg["quality"].pop("known_gaps")
+        cfg.pop("dataset_id", None)
+    assert v1 == v2  # same contracts, actors, equity, factors, news checks and quality checks

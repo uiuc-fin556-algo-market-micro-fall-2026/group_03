@@ -94,7 +94,7 @@ make typecheck   # mypy harness
 make check       # lint + typecheck + test + secret scan (run before committing)
 make doctor      # checks this machine's setup (container, tools, .env set, firewall, git hooks); prints no secrets
 make synth [SEED=n]   # generate the synthetic midterm dataset into data/synthetic/midterms_v1[_s<n>]
-make build-real  # build the recorded 2026 midterm dataset from data/raw/ -> data/recorded/midterms_2026_real_v1 + runs/data-quality/ report (no network)
+make build-real [CONFIG=scenarios/midterms_2026_real_v2.build.yaml]  # recorded 2026 midterm dataset from data/raw/ -> data/recorded/<dataset_id> (v1 default) + runs/data-quality/ report (no network)
 make run-static SCENARIO=... AS_OF=...   # one static research run -> runs/<run_id>/report.md (real LLM)
 make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run_id]   # event-loop replay -> runs/<run_id>/
              # [DATASET=path] another dataset folder; [FROM_RUN=run_id] fork from that run's checkpoint

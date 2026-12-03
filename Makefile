@@ -36,9 +36,10 @@ synth:
 
 # One static research run (phase 2). Writes runs/<run_id>/report.md, report.json, store.sqlite.
 # Phase 7b: build the recorded 2026 midterm dataset from the raw files in data/raw/ (git-ignored) into
-# data/recorded/midterms_2026_real_v1, and its data quality report into runs/data-quality/. No network.
+# data/recorded/<dataset_id> (v1 by default), and its data quality report into runs/data-quality/. No network.
+# CONFIG=scenarios/midterms_2026_real_v2.build.yaml builds v2 (7c v2: longer Kalshi history, policy summaries).
 build-real:
-	uv run python scripts/build_recorded.py --config scenarios/midterms_2026_real.build.yaml --overwrite
+	uv run python scripts/build_recorded.py --config $(or $(CONFIG),scenarios/midterms_2026_real.build.yaml) --overwrite
 
 # Example: make run-static SCENARIO=scenarios/midterms_2026_synthetic.yaml AS_OF=2026-10-15T00:00:00Z
 # Optional: MAX_LLM_CALLS=60 (override the scenario's max_llm_calls_per_run for this run).

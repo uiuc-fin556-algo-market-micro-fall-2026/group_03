@@ -194,6 +194,8 @@ class TimeCheck(_Strict):
 class NewsConfig(_Strict):
     folder: str = Field(min_length=1)
     documents_file: str = Field(min_length=1)
+    # More document files in the same format, read after documents_file (doc ids must stay unique).
+    extra_documents_files: list[str] = Field(default_factory=list)
     date_only_tz: str  # a date-only time becomes the end of that day in this zone
     time_shifts: list[TimeShift] = Field(default_factory=list)
     time_checks: list[TimeCheck] = Field(default_factory=list)
@@ -227,6 +229,24 @@ class QualityConfig(_Strict):
     outlier_mads: float = Field(default=6.0, gt=0)  # daily returns beyond this many robust sds
 
 
+class KalshiArchive(_Strict):
+    archive: str = Field(min_length=1)  # relative to the working directory
+    trades_member: str = Field(min_length=1)
+    markets_member: str = Field(min_length=1)
+
+
+class KalshiSources(_Strict):
+    """Several trade archives joined in time order, instead of the contracts file's one archive.
+
+    ``opens_at: first_trade`` replaces each contract's stand-in ``opens_at`` with the first trade
+    of its event in the joined archives (the same rule as the contracts file's stand-in, applied
+    to the longer history); the rest of the signed-off mapping is used as written.
+    """
+
+    archives: list[KalshiArchive] = Field(min_length=1)  # earliest first; windows must not overlap
+    opens_at: Literal["contracts_file", "first_trade"] = "contracts_file"
+
+
 class BuildConfig(_Strict):
     dataset_id: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     contracts_file: str = Field(min_length=1)  # relative to this config file
@@ -234,6 +254,7 @@ class BuildConfig(_Strict):
     equity: EquityConfig
     benchmarks: BenchmarksConfig
     news: NewsConfig
+    kalshi: KalshiSources | None = None  # None: the contracts file's raw_archive
     notes: list[str] = Field(default_factory=list)  # copied into manifest.json
     quality: QualityConfig = Field(default_factory=QualityConfig)
 

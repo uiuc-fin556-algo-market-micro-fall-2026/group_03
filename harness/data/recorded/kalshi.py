@@ -29,6 +29,7 @@ TRADE_COLUMNS = [
     "size",
     "taker_side",
     "is_block_trade",
+    "trade_id",
 ]
 BUCKET = pd.Timedelta(minutes=1)
 
@@ -109,6 +110,32 @@ def read_trades(raw: bytes | Any) -> pd.DataFrame:
     if (df["size"] < 0).any():
         raise RecordedDataError("negative trade size")
     return df
+
+
+def join_trades(parts: list[tuple[str, pd.DataFrame]]) -> pd.DataFrame:
+    """Join trade files given earliest first. Stops if windows overlap or a trade_id repeats."""
+    for (a, x), (b, y) in zip(parts, parts[1:], strict=False):
+        if len(x) and len(y) and x["ts_utc"].max() >= y["ts_utc"].min():
+            raise RecordedDataError(
+                f"{a} ends at {x['ts_utc'].max()}, not before {b} starts at {y['ts_utc'].min()}"
+            )
+    df = pd.concat([x for _, x in parts], ignore_index=True)
+    dup = df["trade_id"][df["trade_id"].duplicated()]
+    if len(dup):
+        raise RecordedDataError(f"trade_id repeated across files: {sorted(dup.astype(str))[:5]}")
+    return df
+
+
+def opens_at_from_trades(cfg: ContractsConfig, trades: pd.DataFrame) -> ContractsConfig:
+    """Each contract's stand-in opens_at = the first trade of its event in ``trades``."""
+    out = []
+    for c in cfg.contracts:
+        tickers = [x.ticker for x in cfg.contracts if x.event_ticker == c.event_ticker]
+        ts = trades.loc[trades["ticker"].isin(tickers), "ts_utc"]
+        if ts.empty:
+            raise RecordedDataError(f"{c.contract_id}: no trade of event {c.event_ticker}")
+        out.append(c.model_copy(update={"opens_at": ts.min().to_pydatetime()}))
+    return cfg.model_copy(update={"contracts": out})
 
 
 def quotes_table(cfg: ContractsConfig, trades: pd.DataFrame) -> tuple[pd.DataFrame, QuoteStats]:

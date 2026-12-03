@@ -28,6 +28,7 @@ from harness.data.recorded.config import (
     ActorsConfig,
     BuildConfig,
     ContractsConfig,
+    KalshiArchive,
     load_actors,
     load_build_config,
     load_contracts,
@@ -111,13 +112,33 @@ def build(
         inputs.hashes[f"config/{p.name}"] = hashlib.sha256(p.read_bytes()).hexdigest()
 
     # Markets.
-    markets = kalshi.parse_markets(
-        inputs.member(contracts_cfg.raw_archive, contracts_cfg.markets_member)
+    archives = (
+        cfg.kalshi.archives
+        if cfg.kalshi is not None
+        else [
+            KalshiArchive(
+                archive=contracts_cfg.raw_archive,
+                trades_member=contracts_cfg.trades_member,
+                markets_member=contracts_cfg.markets_member,
+            )
+        ]
     )
+    all_markets = [
+        kalshi.parse_markets(inputs.member(a.archive, a.markets_member)) for a in archives
+    ]
+    for a, m in zip(archives[1:], all_markets[1:], strict=True):
+        if m != all_markets[0]:
+            raise RecordedDataError(f"{a.archive}: markets differ from {archives[0].archive}")
+    markets = all_markets[0]
+    trades = kalshi.join_trades(
+        [
+            (a.archive, kalshi.read_trades(inputs.member(a.archive, a.trades_member)))
+            for a in archives
+        ]
+    )
+    if cfg.kalshi is not None and cfg.kalshi.opens_at == "first_trade":
+        contracts_cfg = kalshi.opens_at_from_trades(contracts_cfg, trades)
     contracts_df = kalshi.contracts_table(contracts_cfg, markets)
-    trades = kalshi.read_trades(
-        inputs.member(contracts_cfg.raw_archive, contracts_cfg.trades_member)
-    )
     quotes_df, quote_stats = kalshi.quotes_table(contracts_cfg, trades)
 
     # Prices and companies.
@@ -139,7 +160,11 @@ def build(
 
     # Documents and actors.
     nw = cfg.news
-    docs_raw = news.read_jsonl(inputs.read(f"{nw.folder}/{nw.documents_file}"))
+    docs_raw = [
+        row
+        for f in (nw.documents_file, *nw.extra_documents_files)
+        for row in news.read_jsonl(inputs.read(f"{nw.folder}/{f}"))
+    ]
     tsv_names = {x.file for x in nw.time_shifts} | {x.file for x in nw.time_checks}
     tsv_names |= {x.file for x in actors_cfg.tag_sources}
     tsvs = {f: news.read_tsv(inputs.read(f"{nw.folder}/{f}")) for f in sorted(tsv_names)}

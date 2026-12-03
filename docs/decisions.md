@@ -2766,3 +2766,71 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     - a research corpus with company-specific policy claims;
     - resolving unambiguous short claim ids.
   - None of these may be tuned on this election's result and then reported as out of sample.
+
+### 2026-12-03 — 7c v2: plan approved (a second, separately reported run, designed after v1)
+- **Phase:** 7c v2. User decisions on 2026-12-03, before any v2 code or run. v1 (`real-replay-v1`) stays the primary
+  result, and nothing in it changes.
+- **Why a v2:** v1 was all null for three reasons:
+  - 9 daily driver rows, against the 20 the placebo needs;
+  - analysts abstained, because no source tied control of Congress to a company;
+  - the verifier escalated the only two numbers proposed (1 distinct source, against the 2 required).
+- **Decisions:**
+  1. **Data:** dataset `midterms_2026_real_v2` adds:
+     - Kalshi history from 2026-08-17 (`data/raw/kalshi/kalshi_midterms_2026_history_0817_1020.zip`);
+     - the team's policy-position summaries (`data/raw/news/policy_summaries_v2.jsonl`, about 45–55 documents
+       across six sectors).
+
+     v1's build is unchanged.
+  2. **Analyst:** an estimate may combine a **sourced** policy claim with a labelled company-exposure fact (model
+     background, or the company's entity record). It must have a wider interval than a directly sourced one. The
+     wording is sector-neutral.
+  3. **Verifier: unchanged (option A).** Gates and thresholds stay as they are, including
+     `min_independent_sources: 2`. An exposure fact never counts as a source.
+  4. **Market evidence: also run once in the opening pass,** using the history before `as_of`. This is a **design
+     change made after v1**. The user's reason: v1 found the market path never had enough data or chances. The
+     change is sector-neutral and set before any v2 result. In v1 the attributor ran only on market-move events:
+     before the clear time that was a single event (SENATE_D, 2026-11-04T00:00Z), and HOUSE_D never triggered.
+  5. **Exposure facts:** both kinds, labelled differently (`model_background`, `entity_record`).
+  6. **Caps:**
+     - stage A 3,000 calls / 30M tokens and stage B 1,500 / 15M, as v1;
+     - the baseline 1,500 / 15M, up from 1,200 / 12M, because v1's baseline used its whole token cap.
+  7. **Synthetic A/B before any real v2 run:**
+     - seeds 101 and 102, with code at `real-replay-v1` and with the v2 code;
+     - 4 runs, at most 2,400 calls / 24M tokens in total (approved);
+     - it includes the opening-pass market evidence.
+- **Unchanged for v2:** factors ([MKT, SECTOR_TECH, RATES]: no utility or power factor, which after v1's realized
+  moves would be tuning on its result), trigger rules, window, targets, controls, primary set, verifier settings,
+  model, and the evaluation rules and code.
+- **Disclosure for the write-up:** both the user and Claude Code saw v1's realized moves before designing v2. The
+  guards are:
+  - the sector-neutral wording, checked by a test;
+  - the unchanged factors and evaluation;
+  - synthetic pass criteria fixed before any v2 run.
+
+### 2026-12-03 — 7c v2: the builder joins Kalshi archives and reads several document files
+- **Phase:** 7c v2 (step 1).
+- **Decision:**
+  - **Kalshi archives:** the build config may list Kalshi archives (`kalshi.archives`, earliest first). This is
+    used instead of the contracts file's single `raw_archive`. The build stops if:
+    - two archives overlap in time;
+    - a `trade_id` repeats;
+    - the archives' `markets.json` differ.
+  - **`opens_at: first_trade`:** replaces each contract's stand-in `opens_at` with the first trade of its event in
+    the joined history. This is the same rule the signed-off contracts file states, applied to the longer pull. The
+    rest of the signed-off mapping is used as written, so the contracts file is unchanged.
+  - **Document files:** `news.extra_documents_files` adds document files in the same format; `doc_id` must stay
+    unique across files.
+  - **Configs:** `scenarios/midterms_2026_real_v2.build.yaml` is v1's build config plus these three things; a test
+    checks that nothing else differs.
+- **Checked:**
+  - **v1 rebuild:** v1 rebuilt with the new code is identical: same `inputs_sha256`, and every table equal.
+  - **Trial v2 build** (scratch, without the policy file, which had not arrived):
+    - 173,661 quotes, against v1's 88,009;
+    - quotes from 2026-10-20 on are identical to v1's;
+    - `opens_at` is now 2026-08-17.
+  - **Driver data only** (no target data was read):
+    - each driver gains **44 daily rows before 2026-10-20**;
+    - the longer history has **no daily driver move of 5 points or more**: SENATE_D's 2 such days are both in
+      v1's window, and HOUSE_D has none.
+  - **So:** the attributor's regression and placebo will have enough rows, but its event windows still need moves
+    at the frozen trigger size, and those are no more frequent. The trigger is not tuned.
