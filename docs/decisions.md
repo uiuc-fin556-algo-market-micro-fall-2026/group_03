@@ -2641,3 +2641,36 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Escalations:** 4 went to human review, none about look-ahead. Three are the verifier's same-gate rule
   (`overconfidence` flagged 3 reviews in a row). One is a reasoning-review objection that a rationale misstated a
   stored claim's confidence. They are open in the store; the evaluation reports them.
+
+### 2026-12-03 — 7c run log: RuleOrchestrator baseline finished (no forecasts here)
+- **Design note (user decision, before any result was read):** the baseline forks the plumbing slice, as first
+  planned. The user first asked for a fresh baseline, then chose the fork once it was clear the opening pass is
+  the replay's setup step, which is the same under both orchestrators. The fork also inherits the one event of
+  2026-10-20 (17:00Z), which the **LLM orchestrator** handled (2 orchestrator calls) before the fork point. The rule
+  orchestrator handled everything from 2026-10-21T00:00Z.
+- **Run:** `runs/replay_20261202T235547Z_ddf3a9`, a fork of `replay_20261202T182707Z_d45772` (store run id),
+  commit `3499eba` (`real-replay-v1`), `ORCH=rule`, `STOP_ON_BUDGET=1`, concurrency 2. Window to
+  2026-11-05T00:00Z, 17 days in total, finished. Store digest
+  `ebbfda5f82070991e2af622cafddeffd10e2f15b08f50f1076483caaf6fde698`.
+- **Usage:**
+  - 918 calls / 12,006,329 tokens in the fork. The run's total is 1,678 / 18,336,959. No degraded days.
+  - **The token cap was overshot by 6,329 tokens (0.05%) on the run's very last LLM call** (2026-11-05T00:00Z,
+    an impact analyst on the last document event). The meter checks the cap before a call, and a call's tokens are
+    known only after it returns, so a run can end up to one call over. Nothing ran after that call: no later
+    event, no budget fallback, no rejected directive. The last event's review finished (accepted after one
+    revision), so stopping at the cap would have changed nothing.
+- **Events from 2026-10-21T00:00Z:** 39 new documents, 15 heartbeats, 2 market moves (SENATE_D) and 2
+  resolutions. Busiest hours by LLM calls: 2026-11-04T05:00Z and 22:00Z (63 calls each, with 3 events each).
+- **Health check:**
+  - no empty cells, no budget fallbacks, no `point_in_time` failures, no clipped `as_of` requests;
+  - no look-ahead escalations;
+  - 1,673 calls answered by `claude-opus-5-5`;
+  - 5 CLI timeouts: the slice's 4 plus 1 in the fork, all recovered by the retry;
+  - 4 tool refusals: `voting_record` not available (3), and a `propose_estimate` with no source cited (1).
+- **Escalations: 32**, against 4 in the LLM run, none about look-ahead.
+  - 28 come from the `rationale_ids` gate: rationales cited **shortened claim ids** (`clm_017` for
+    `clm_stance_researcher-N_017`). These are not invented or future claims: the full ids exist and were made
+    earlier. The gate rightly refuses the short form. The same-gate rule then escalated after repeated failures.
+  - 2 cite a real claim the estimate does not list; 1 is a scope objection; 1 is an overstated premise.
+  - Finding for after the evaluation, not fixed now (the config is frozen): the analyst prompt or the gate could
+    resolve unambiguous short claim ids.
