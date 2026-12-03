@@ -17,7 +17,7 @@ def _with(config: SyntheticConfig, **changes: Any) -> SyntheticConfig:
 
 
 def test_named_configs() -> None:
-    assert set(CONFIGS) == {"midterms_v1", "mini"}
+    assert set(CONFIGS) == {"midterms_v1", "mini", "midterms_v1_decoy"}  # decoy: 7c v2 A/B
     assert CONFIGS["midterms_v1"] is MIDTERMS_V1 and CONFIGS["mini"] is MINI
 
 

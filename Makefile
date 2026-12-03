@@ -31,8 +31,9 @@ doctor:
 # Generate the default synthetic dataset (git-ignored). Reruns replace the previous output.
 # The committed test fixture is the `mini` config: see tests/synthetic/test_fixture.py.
 # Optional: SEED=n writes the same config with another seed to data/synthetic/midterms_v1_s<n>.
+# CONFIG=midterms_v1_decoy (7c v2 A/B) adds a decoy null target; default midterms_v1.
 synth:
-	uv run python scripts/generate_synthetic.py --config midterms_v1 --out data/synthetic/midterms_v1$(if $(SEED),_s$(SEED)) --overwrite $(if $(SEED),--seed $(SEED))
+	uv run python scripts/generate_synthetic.py --config $(or $(CONFIG),midterms_v1) --out data/synthetic/$(or $(CONFIG),midterms_v1)$(if $(SEED),_s$(SEED)) --overwrite $(if $(SEED),--seed $(SEED))
 
 # One static research run (phase 2). Writes runs/<run_id>/report.md, report.json, store.sqlite.
 # Phase 7b: build the recorded 2026 midterm dataset from the raw files in data/raw/ (git-ignored) into

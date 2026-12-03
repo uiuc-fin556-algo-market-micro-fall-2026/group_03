@@ -324,4 +324,24 @@ MINI = SyntheticConfig.model_validate(
     )
 )
 
-CONFIGS: dict[str, SyntheticConfig] = {c.name: c for c in (MIDTERMS_V1, MINI)}
+# Phase 7c v2 (the synthetic A/B of exposure reasoning): midterms_v1 plus one DECOY null. Its
+# sector, factor loadings and exposure attribute copy SYN_ENRG's, so an analyst who reasons from
+# "a policy hits this sector" + "this company is in it" would give it a number; its true effect
+# is zero. Appended last; midterms_v1 itself is unchanged.
+DECOY = TargetSpec(
+    ticker="SYN_DRIL",
+    name="Synthetic Drilling Services",
+    role="null",
+    start_price=29.0,
+    noise_sd=0.004,
+    lam={"MKT": 0.8, "SECTOR_ENERGY": 1.0},
+    sector="energy",
+    hq_state="OK",
+    exposures={"federal_land_production_share": 0.4},
+)
+MIDTERMS_V1_DECOY = MIDTERMS_V1.model_copy(
+    update={"name": "midterms_v1_decoy", "targets": [*_TARGETS, DECOY]}
+)
+SyntheticConfig.model_validate(MIDTERMS_V1_DECOY.model_dump())  # still a valid config
+
+CONFIGS: dict[str, SyntheticConfig] = {c.name: c for c in (MIDTERMS_V1, MINI, MIDTERMS_V1_DECOY)}

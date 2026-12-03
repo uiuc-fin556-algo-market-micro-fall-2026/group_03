@@ -255,6 +255,8 @@ writes the default synthetic dataset to `data/synthetic/midterms_v1/` (git-ignor
 Running it again replaces that folder. The output is identical on every machine for the same code.
 `make synth SEED=101` writes the same config with seed 101 to `data/synthetic/midterms_v1_s101/` (phase 4e: the
 full-system evaluation uses fresh seeds 101–103, never the default one).
+`make synth CONFIG=midterms_v1_decoy SEED=101` writes the 7c v2 A/B variant (midterms_v1 plus a decoy null target,
+`SYN_DRIL`) to `data/synthetic/midterms_v1_decoy_s101/`; the scenarios `scenarios/midterms_2026_ab_v{1,2}.yaml` use it.
 
 The small committed test fixture `tests/fixtures/mini_dataset/` is the `mini` config's output. If you change the
 generator or `harness/synthetic/configs.py` on purpose, `make test` tells you the fixture is stale; regenerate it with

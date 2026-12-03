@@ -2871,3 +2871,35 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   panel on) at tag `real-replay-v1` and on the new code. The three store digests are identical. Plain estimates,
   tool rows and reviews serialize exactly as before (empty exposure fields are left out), and analysts list the
   same tools.
+
+### 2026-12-03 — 7c v2: synthetic decoy and the A/B plan (pass criteria fixed before any run)
+- **Phase:** 7c v2 (step 3). No LLM run yet. The A/B needs the user's go (step 4).
+- **Decoy:** the synthetic config `midterms_v1_decoy` is `midterms_v1` plus one appended null target, **SYN_DRIL**.
+  Its sector, factor loadings and exposure attribute copy SYN_ENRG's, so "a policy hits this sector" plus "this
+  company is in it" would give it a number, but its true effect is zero. `midterms_v1` is unchanged (a test checks
+  this). The seeds 101 and 102 datasets are generated in `data/synthetic/midterms_v1_decoy_s10{1,2}` (git-ignored).
+- **Scenarios:** `scenarios/midterms_2026_ab_v1.yaml` (arm A) and `_v2.yaml` (arm B). They are the phase 4e eval
+  scenario plus the decoy target and A/B caps; arm B also has the three 7c v2 settings on. A test checks that
+  nothing else differs. Arm A loads with the code at `real-replay-v1` (checked in a worktree), which refuses arm B.
+- **Run plan:**
+  - per seed (101, 102) and arm: one replay with `START=2026-10-20T01:00:00Z END=2026-11-04T23:00:00Z STEP=1h
+    ORCH=llm STOP_ON_BUDGET=1 DATASET=data/synthetic/midterms_v1_decoy_s<seed>`;
+  - arm A with the code at `real-replay-v1` (a git worktree), arm B with the v2 code;
+  - caps 600 calls / 6M tokens per run, 2,400 / 24M in total (approved);
+  - each run is scored with the current full-tier scorer (`make score`, scoring time one hour before the result).
+- **Pass criteria, fixed now (all must hold, or stop and report; any fix is re-tested on synthetic data only, before
+  the v2 freeze):**
+  1. **Null control:** arm B passes the full tier's null-control check on both seeds, with the decoy counted as a
+     null target.
+  2. **Recovery:**
+     - over both seeds, arm B's planted cells "within 1 se" are at least arm A's;
+     - arm B has no wrong-sign cell.
+  3. **Not moot:** at least one `propose_exposure_estimate` estimate in arm B is accepted by the verifier.
+  4. **Math tier:** `make eval` is unchanged, since no quant code changed.
+  5. **Health:** a clean `run_health.py` for every run.
+- **Also reported:** coverage (not judged; few intervals), escalations by reason, the opening-pass market evidence,
+  and cost per arm.
+- **Running arm A:** the worktree must use its own environment (`UV_PROJECT_ENVIRONMENT=<worktree>/.venv`). A
+  `uv run` inside a worktree re-points the shared environment's editable install at the worktree. That happened
+  once during these checks, and the next `uv run` here put it back. Arms A and B therefore never share an
+  environment.

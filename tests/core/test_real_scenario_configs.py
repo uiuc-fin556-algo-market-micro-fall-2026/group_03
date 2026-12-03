@@ -253,3 +253,25 @@ def test_v2_build_config_differs_from_v1_only_where_marked() -> None:
         cfg["quality"].pop("known_gaps")
         cfg.pop("dataset_id", None)
     assert v1 == v2  # same contracts, actors, equity, factors, news checks and quality checks
+
+
+def test_the_synthetic_ab_arms_differ_only_in_the_v2_settings() -> None:
+    from harness.core.scenario_config import POST_V1_RESEARCH_FIELDS
+
+    a = _yaml(SCENARIOS / "midterms_2026_ab_v1.yaml")
+    b = _yaml(SCENARIOS / "midterms_2026_ab_v2.yaml")
+    added = {k: b["research"].pop(k) for k in sorted(POST_V1_RESEARCH_FIELDS)}
+    assert added == {
+        "exposure_min_sd_multiple": 2.0,
+        "exposure_reasoning": True,
+        "opening_market_evidence": True,
+    }
+    assert a == b
+    assert not set(a["research"]) & POST_V1_RESEARCH_FIELDS  # arm A loads with the v1 code
+    assert "SYN_DRIL" in a["targets"] and a["dataset"].endswith("midterms_v1_decoy_s101")
+    assert (a["budget"]["max_llm_calls_per_run"], a["budget"]["max_tokens_per_run"]) == (
+        600,
+        6_000_000,
+    )
+    for name in ("midterms_2026_ab_v1.yaml", "midterms_2026_ab_v2.yaml"):
+        load_scenario(SCENARIOS / name, created_at=T0)
