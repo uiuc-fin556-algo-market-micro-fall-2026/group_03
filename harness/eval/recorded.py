@@ -43,6 +43,7 @@ import json
 import re
 import statistics
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -570,15 +571,19 @@ def affected_targets(ev: RunEval, *, realized_only: bool = False) -> set[str]:
     return out
 
 
-def compare(llm: RunEval, base: RunEval, *, drop: set[str] = frozenset()) -> dict[str, Any]:  # type: ignore[assignment]
+def compare(
+    llm: RunEval,
+    base: RunEval,
+    *,
+    drop: set[str] = frozenset(),  # type: ignore[assignment]
+    extra: dict[str, RunEval] | None = None,
+) -> dict[str, Any]:
     def keep(rows: list[TargetRow], primary: bool) -> list[TargetRow]:
         return [r for r in rows if r.target_id not in drop and (r.primary or not primary)]
 
+    evs = {"llm": llm, "rule": base, **(extra or {})}
     return {
-        name: {
-            "llm": summarize(keep(llm.rows, primary), days),
-            "rule": summarize(keep(base.rows, primary), days),
-        }
+        name: {k: summarize(keep(ev.rows, primary), days) for k, ev in evs.items()}
         for name, primary, days in (
             ("primary_1d", True, "1"),
             ("all_1d", False, "1"),
@@ -616,6 +621,108 @@ def synthetic_row(run_dir: Path) -> dict[str, Any]:
     }
 
 
+def forecast_changes(
+    run_dir: Path, t0: datetime, t1: datetime, *, allow_unfinished: bool = False
+) -> dict[str, Any]:
+    """How each target's (unconditional) forecast mean moved from ``t0`` to ``t1``, split into
+    research and odds (7c v2.2 evaluation, added at the user's request; context, not a metric).
+
+    ``F(E, P)`` is the forecast computed from the evidence stored at ``E`` (estimates, their
+    review, market evidence) with the market odds, bands and copula of ``P``. The change
+    ``F(t1, t1) - F(t0, t0)`` is split by the Shapley average of the two orders:
+    research = ``[F(t1, t0) - F(t0, t0) + F(t1, t1) - F(t0, t1)] / 2``, odds = the rest. The two
+    parts add up to the change exactly. The means are Monte Carlo; the stored forecasts' means
+    are listed beside them.
+    """
+    manifest, cfg, data = _open(run_dir, allow_unfinished=allow_unfinished)
+    sc = cfg.scenario
+    t0, t1 = ensure_utc(t0), ensure_utc(t1)
+    if not t0 < t1:
+        raise RecordedEvalError(f"{run_dir}: change window {t0} -> {t1} is empty")
+    with RunStore.open(run_dir / "store.sqlite", scenario_id=sc.id, readonly=True) as store:
+        fc = Forecaster(
+            store,
+            data,
+            scenario_id=sc.id,
+            rules=sc.trigger_rules,
+            analysis=cfg.analysis,
+            verify=cfg.verify,
+        )
+        targets = sorted(store.objects.as_of(t0).query(ImpactTarget), key=lambda t: t.id)
+        ids = [t.id for t in targets]
+
+        def means(e: datetime, o: datetime) -> dict[str, Forecast]:
+            return {f.target_id: f for f in fc.compute(ids, e, odds_at=o).forecasts}
+
+        f00, f11, f10, f01 = means(t0, t0), means(t1, t1), means(t1, t0), means(t0, t1)
+        markets = store.objects.as_of(t1).query(DriverMarket)
+        odds = {
+            "t0": fc.probabilities(markets, t0),
+            "t1": fc.probabilities(markets, t1),
+        }
+        stored = {
+            k: {f.target_id: f for f in store.objects.as_of(t).query(Forecast)}
+            for k, t in (("t0", t0), ("t1", t1))
+        }
+    rows = []
+    for t in targets:
+        a, b, c, d = (x.get(t.id) for x in (f00, f11, f10, f01))
+        ms = [None if x is None else x.mean for x in (a, b, c, d)]
+        row: dict[str, Any] = {
+            "ticker": t.ticker or t.target_id,
+            "target_id": t.id,
+            "status_t0": None if a is None else a.status,
+            "status_t1": None if b is None else b.status,
+            "mean_t0": ms[0],
+            "mean_t1": ms[1],
+            "stored_mean_t0": getattr(stored["t0"].get(t.id), "mean", None),
+            "stored_mean_t1": getattr(stored["t1"].get(t.id), "mean", None),
+            "width_80_t0": _width(a),
+            "width_80_t1": _width(b),
+        }
+        known = [m for m in ms if m is not None]
+        if len(known) == 4:
+            m00, m11, m10, m01 = known
+            research = ((m10 - m00) + (m11 - m01)) / 2
+            row |= {"change": m11 - m00, "research": research, "odds": (m11 - m00) - research}
+        else:
+            row |= {"change": None, "research": None, "odds": None}
+        rows.append(row)
+    scored = [r for r in rows if r["change"] is not None]
+    return {
+        "run_dir": str(run_dir),
+        "t0": t0.isoformat(),
+        "t1": t1.isoformat(),
+        "odds": odds,
+        "rows": rows,
+        "summary": {
+            "targets": len(rows),
+            "split": len(scored),
+            "mean_abs_change": _fmean(abs(r["change"]) for r in scored),
+            "mean_abs_research": _fmean(abs(r["research"]) for r in scored),
+            "mean_abs_odds": _fmean(abs(r["odds"]) for r in scored),
+            "research_larger": sum(1 for r in scored if abs(r["research"]) > abs(r["odds"])),
+            "sign_flips": sum(
+                1
+                for r in scored
+                if r["mean_t0"] and r["mean_t1"] and r["mean_t0"] * r["mean_t1"] < 0
+            ),
+        },
+    }
+
+
+def _width(f: Forecast | None) -> float | None:
+    if f is None:
+        return None
+    iv = _intervals(f).get("0.8")
+    return None if iv is None else iv[1] - iv[0]
+
+
+def _fmean(xs: Any) -> float | None:
+    xs = list(xs)
+    return statistics.fmean(xs) if xs else None
+
+
 def evaluate(
     llm_run: Path,
     baseline_run: Path,
@@ -624,9 +731,15 @@ def evaluate(
     synthetic_runs: list[Path] = (),  # type: ignore[assignment]
     llm_state_at: datetime | None = None,
     labels: dict[str, str] | None = None,
+    extra_runs: Sequence[tuple[str, Path, datetime | None]] = (),
+    changes_from: datetime | None = None,
 ) -> dict[str, Any]:
     """``llm_state_at``: read the first run at that time (module docstring). ``labels``: names
-    for the two runs (keys of :data:`DEFAULT_LABELS`) when the second is not the rule baseline."""
+    for the two runs (keys of :data:`DEFAULT_LABELS`) when the second is not the rule baseline.
+    ``extra_runs``: (key, run folder, state_at or None) for more columns, read under the same
+    clear time and rules; ``labels`` names them as ``key``, ``key_col`` and ``key_short``.
+    ``changes_from``: add :func:`forecast_changes` for the first run, from that time to the
+    time it is read at."""
     roles = load_target_roles(targets_file)
     if llm_state_at is None:
         llm, clear = evaluate_run(llm_run, roles)
@@ -634,14 +747,28 @@ def evaluate(
     else:  # the clear time comes from the second run, which reached it
         base, clear = evaluate_run(baseline_run, roles)
         llm, _ = evaluate_run(llm_run, roles, clear=clear, state_at=llm_state_at)
+    extra: dict[str, RunEval] = {}
+    for key, path, at in extra_runs:
+        if key in ("llm", "rule") or key in extra:
+            raise RecordedEvalError(f"extra run key {key!r} is taken")
+        extra[key], _ = evaluate_run(path, roles, clear=clear, state_at=at)
     affected = affected_targets(base)
     affected_realized = affected_targets(base, realized_only=True)
+    evs = {"llm": llm, **extra, "rule": base}
+    changes = None
+    if changes_from is not None:
+        t1 = clear.at if llm_state_at is None else ensure_utc(llm_state_at)
+        changes = forecast_changes(
+            llm_run, changes_from, t1, allow_unfinished=llm_state_at is not None
+        )
     out = {
         "labels": {**DEFAULT_LABELS, **(labels or {})},
+        "order": list(evs),
         "clear": asdict(clear),
-        "runs": {"llm": _run_dict(llm), "rule": _run_dict(base)},
-        "comparison": compare(llm, base),
-        "controls": {"llm": controls(llm.rows), "rule": controls(base.rows)},
+        "runs": {k: _run_dict(ev) for k, ev in evs.items()},
+        "comparison": compare(llm, base, extra=extra),
+        "controls": {k: controls(ev.rows) for k, ev in evs.items()},
+        "changes": changes,
         "realized_moves": realized_moves(llm.rows),
         "short_claim_ids": {
             "baseline_escalations": base.escalations["matching"],
@@ -705,16 +832,19 @@ def _num(x: float | None, fmt: str = "+.4f") -> str:
 
 
 def _summary_table(
-    cmp: dict[str, Any], key: str, labels: dict[str, str] = DEFAULT_LABELS
+    cmp: dict[str, Any],
+    key: str,
+    labels: dict[str, str] = DEFAULT_LABELS,
+    order: Sequence[str] = ("llm", "rule"),
 ) -> list[str]:
-    a, b = cmp[key]["llm"], cmp[key]["rule"]
+    cols = [cmp[key][k] for k in order]
 
     def row(label: str, f: Any) -> str:
-        return f"| {label} | {f(a)} | {f(b)} |"
+        return f"| {label} | " + " | ".join(str(f(c)) for c in cols) + " |"
 
     return [
-        f"| | {labels['llm_col']} | {labels['rule_col']} |",
-        "|---|---|---|",
+        "| | " + " | ".join(labels[f"{k}_col"] for k in order) + " |",
+        "|---" * (len(order) + 1) + "|",
         row("Targets", lambda s: s["targets"]),
         row(
             "Forecast status",
@@ -762,7 +892,9 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
     )
     sci = r["short_claim_ids"]
     lb = {**DEFAULT_LABELS, **r.get("labels", {})}
-    short = {"llm": lb["llm_short"], "rule": lb["rule_short"]}
+    order = list(r.get("order", ["llm", "rule"]))
+    short = {k: lb[f"{k}_short"] for k in order}
+    runs = {k: runs[k] for k in order}
     lines = [
         f"# {lb['title']}",
         "",
@@ -799,40 +931,46 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         "",
         "## Primary result: 23 original thematic stocks, 1 trading day",
         "",
-        *_summary_table(cmp, "primary_1d", lb),
+        *_summary_table(cmp, "primary_1d", lb, order),
         "",
         "## Secondary result: all 47 targets, 1 trading day (labelled secondary)",
         "",
-        *_summary_table(cmp, "all_1d", lb),
+        *_summary_table(cmp, "all_1d", lb, order),
         "",
         "## Secondary check: 5 trading days against the same 1-day forecast",
         "",
         "Primary set:",
         "",
-        *_summary_table(cmp, "primary_5d", lb),
+        *_summary_table(cmp, "primary_5d", lb, order),
         "",
         "All 47:",
         "",
-        *_summary_table(cmp, "all_5d", lb),
+        *_summary_table(cmp, "all_5d", lb, order),
         "",
         '## Negative controls (should be "no detectable effect")',
         "",
         "A control passes with status `no_detectable_effect` or, from 7c v2.1, a market-prior "
         'number labelled "no detectable effect"; its actual number is listed either way.',
         "",
-        f"| Control | {lb['llm_short']}: realized-outcome forecast | {lb['llm_short']}: mean | "
-        f"{lb['llm_short']}: 80% | {lb['llm_short']}: passed | {lb['rule_short']}: "
-        f"realized-outcome forecast | {lb['rule_short']}: mean | {lb['rule_short']}: 80% | "
-        f"{lb['rule_short']}: passed | Realized 1-day AR | p * |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Control | "
+        + " | ".join(
+            f"{short[k]}: realized-outcome forecast | {short[k]}: mean | {short[k]}: 80% | "
+            f"{short[k]}: passed"
+            for k in order
+        )
+        + " | Realized 1-day AR | p * |",
+        "|---" * (4 * len(order) + 3) + "|",
     ]
-    for a, b in zip(r["controls"]["llm"], r["controls"]["rule"], strict=True):
+    for group in zip(*(r["controls"][k] for k in order), strict=True):
+        a = group[0]
+        cells = " | ".join(
+            f"{_control_status(c)} (end of run: {c['final_status']}) | {_num(c.get('mean'))} | "
+            f"{_control_iv(c)} | {'yes' if c['passed'] else 'no'}"
+            for c in group
+        )
         lines.append(
-            f"| {a['ticker']} | {_control_status(a)} (end of run: {a['final_status']}) | "
-            f"{_num(a.get('mean'))} | {_control_iv(a)} | {'yes' if a['passed'] else 'no'} | "
-            f"{_control_status(b)} (end of run: {b['final_status']}) | "
-            f"{_num(b.get('mean'))} | {_control_iv(b)} | {'yes' if b['passed'] else 'no'} | "
-            f"{_num(a['realized_1d'])} | {_num(a['realized_1d_p'], '.3f')} |"
+            f"| {a['ticker']} | {cells} | {_num(a['realized_1d'])} | "
+            f"{_num(a['realized_1d_p'], '.3f')} |"
         )
     lines += [
         "",
@@ -899,7 +1037,7 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         "",
         "Primary set, 1 day:",
         "",
-        *_summary_table(set_aside, "primary_1d", lb),
+        *_summary_table(set_aside, "primary_1d", lb),  # the short-id runs only
         "",
         "All 47, 1 day:",
         "",
@@ -935,28 +1073,67 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
     lines += ["", "## Sample size", "", SAMPLE_SIZE]
     if notes:
         lines += ["## Findings", "", notes.strip(), ""]
+    if r.get("changes"):
+        lines += _changes_section(r["changes"], lb["llm"])
+
+    def iv(x: dict[str, Any]) -> str:
+        v = x["intervals"].get("0.8")
+        return "–" if v is None else f"[{v[0]:+.4f}, {v[1]:+.4f}]"
+
     lines += [
         "## Per target (1 trading day)",
         "",
-        f"| Target | Set | Role | {lb['llm_short']}: status | {lb['llm_short']}: mean | "
-        f"{lb['llm_short']}: 80% | {lb['rule_short']}: status | {lb['rule_short']}: mean | "
-        f"{lb['rule_short']}: 80% | Realized AR | p * |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Target | Set | Role | "
+        + " | ".join(f"{short[k]}: status | {short[k]}: mean | {short[k]}: 80%" for k in order)
+        + " | Realized AR | p * |",
+        "|---" * (3 * len(order) + 5) + "|",
     ]
-    for a, b in zip(runs["llm"]["rows"], runs["rule"]["rows"], strict=True):
+    for group in zip(*(runs[k]["rows"] for k in order), strict=True):
+        a = group[0]
         real = a["realized"]["1"]
-
-        def iv(x: dict[str, Any]) -> str:
-            v = x["intervals"].get("0.8")
-            return "–" if v is None else f"[{v[0]:+.4f}, {v[1]:+.4f}]"
-
+        cells = " | ".join(f"{x['status']} | {_num(x['mean'])} | {iv(x)}" for x in group)
         lines.append(
             f"| {a['ticker']} | {'primary' if a['primary'] else 'secondary'} | {a['role']} | "
-            f"{a['status']} | {_num(a['mean'])} | {iv(a)} | {b['status']} | {_num(b['mean'])} | "
-            f"{iv(b)} | {_num(real and real['car'])} | {_num(real and real['p_value'], '.3f')} |"
+            f"{cells} | {_num(real and real['car'])} | {_num(real and real['p_value'], '.3f')} |"
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def _changes_section(ch: dict[str, Any], label: str) -> list[str]:
+    sm = ch["summary"]
+    odds = ", ".join(
+        f"{c} {_num(ch['odds']['t0'].get(c), '.3f')} → {_num(ch['odds']['t1'].get(c), '.3f')}"
+        for c in sorted(ch["odds"]["t1"])
+    )
+    lines = [
+        f"## How {label}'s forecasts changed, {ch['t0']} → {ch['t1']} *",
+        "",
+        "Added at the user's request (context, not a pre-registered metric). The forecast here is "
+        "the unconditional one (weighted by the outcome odds), not the realized row. Research is "
+        "the part from the evidence stored in between (estimates, their review, market "
+        "evidence), with the odds held; odds is the part from the market odds, bands and "
+        "copula, with the evidence held. Each is the average over the two orders, so they add "
+        "up to the change. Means are Monte Carlo; the stored forecasts' means are beside them.",
+        "",
+        f"- Driver odds (yes): {odds}.",
+        f"- Targets split: {sm['split']} of {sm['targets']}. Mean absolute change "
+        f"{_num(sm['mean_abs_change'], '.4f')}: research {_num(sm['mean_abs_research'], '.4f')}, "
+        f"odds {_num(sm['mean_abs_odds'], '.4f')} (mean absolute parts). Research is the "
+        f"larger part for {sm['research_larger']} targets; {sm['sign_flips']} changed sign.",
+        "",
+        "| Target | Mean t0 | Mean t1 | Change | Research | Odds | Stored t0 | Stored t1 "
+        "| 80% width t0 | 80% width t1 |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in ch["rows"]:
+        lines.append(
+            f"| {x['ticker']} | {_num(x['mean_t0'])} | {_num(x['mean_t1'])} | "
+            f"{_num(x['change'])} | {_num(x['research'])} | {_num(x['odds'])} | "
+            f"{_num(x['stored_mean_t0'])} | {_num(x['stored_mean_t1'])} | "
+            f"{_num(x['width_80_t0'], '.3f')} | {_num(x['width_80_t1'], '.3f')} |"
+        )
+    return [*lines, ""]
 
 
 def write_eval(out_dirs: list[Path], result: dict[str, Any], notes: str | None = None) -> None:

@@ -235,6 +235,7 @@ class Forecaster:
         at: datetime,
         *,
         fixed: Mapping[str, bool] | None = None,
+        odds_at: datetime | None = None,
     ) -> AggregateResult:
         """The forecasts and cells ``update`` would compute at ``at``, without storing anything
         (the phase 4e scorer reads a finished run's cells this way).
@@ -244,17 +245,27 @@ class Forecaster:
         treated; every other driver keeps its market odds. ASSUMPTION (docs/decisions.md "What-if
         picks"): the other drivers are not conditioned on the fixed ones through the copula.
         Callers validate the contract ids; an unknown id is a ``KeyError`` here.
+
+        ``odds_at`` (7c v2.2 evaluation) takes the market odds, bands and copula from that time
+        while the evidence stays as stored at ``at``: the counterfactual that splits a forecast's
+        change into research and odds. None (the default) means ``at``.
         """
-        return self._compute(target_ids, ensure_utc(at), fixed or {})[0]
+        odds = None if odds_at is None else ensure_utc(odds_at)
+        return self._compute(target_ids, ensure_utc(at), fixed or {}, odds)[0]
 
     def _compute(
-        self, target_ids: Sequence[str], at: datetime, fixed: Mapping[str, bool] | None = None
+        self,
+        target_ids: Sequence[str],
+        at: datetime,
+        fixed: Mapping[str, bool] | None = None,
+        odds_at: datetime | None = None,
     ) -> tuple[AggregateResult, dict[str, float | None]]:
         view = self._store.objects.as_of(at)
+        odds = at if odds_at is None else odds_at
         wanted = set(target_ids)
         targets = [t for t in view.query(ImpactTarget) if t.id in wanted]
         markets, drivers = _drivers(view)
-        market = self.probabilities(markets, at)
+        market = self.probabilities(markets, odds)
         probs = dict(market)
         for cid, outcome in (fixed or {}).items():
             if cid not in probs:
@@ -268,7 +279,7 @@ class Forecaster:
         bayes = None
         if self._analysis.aggregation == "bayesian":
             # the bands from the market odds: a fixed driver keeps its band's random numbers
-            bayes, _ = bayes_inputs(self._data, view, markets, at, market, self._analysis)
+            bayes, _ = bayes_inputs(self._data, view, markets, odds, market, self._analysis)
             bayes = replace(bayes, fixed=frozenset(fixed or ()))
             if self._verify.enabled:
                 bayes = replace(

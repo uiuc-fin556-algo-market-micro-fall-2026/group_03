@@ -75,3 +75,37 @@ def test_a_compared_run_gets_labels_and_keeps_its_own_report(
     assert eval_recorded.main([*argv, "--baseline-run", "old"]) == 0
     assert seen["dirs"] == [tmp_path / "new", tmp_path / "old"] and seen["labels"] is None
     assert seen["llm_state_at"] is None
+
+
+def test_also_run_and_changes_from_are_passed_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+    summary = {"coverage_80": {"hits": 0, "n": 0}, "coverage_95": {"hits": 0, "n": 0}}
+
+    def fake_evaluate(llm: Path, base: Path, targets: Path, **kw: object) -> dict[str, object]:
+        seen.update(kw)
+        both = {"llm": {**summary, "status": {}}, "rule": {**summary, "status": {}}}
+        return {"comparison": {"primary_1d": both, "all_1d": both}}
+
+    monkeypatch.setattr(eval_recorded, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_recorded, "write_eval", lambda d, r, n: seen.update(dirs=d))
+    base = ["--llm-run", "new", "--compare-run", "old", "--runs-dir", str(tmp_path)]
+    code = eval_recorded.main(
+        [
+            *base,
+            "--targets",
+            "t.yaml",
+            "--also-run",
+            "mid,v2.1,2026-10-20T01:00:00Z",
+            "--changes-from",
+            "2026-10-20T01:00:00Z",
+        ]
+    )
+    assert code == 0 and seen["dirs"] == [tmp_path / "new"]
+    [(key, path, at)] = seen["extra_runs"]  # type: ignore[misc]
+    assert key == "also_1" and path == tmp_path / "mid" and str(at) == "2026-10-20 01:00:00+00:00"
+    labels = seen["labels"]
+    assert isinstance(labels, dict) and labels["also_1_short"] == "v2.1"
+    assert str(seen["changes_from"]) == "2026-10-20 01:00:00+00:00"
+    assert eval_recorded.main([*base, "--targets", "t.yaml", "--also-run", "mid"]) == 2

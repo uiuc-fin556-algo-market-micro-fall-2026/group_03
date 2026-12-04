@@ -453,6 +453,12 @@ the clear time, and no later than its last stored forecast; an unfinished run is
 clear time then comes from the compared run, and the report says which run was read early. The v2 and v2.1
 scenario files have no `.targets.yaml` companion of their own, so pass `--targets`.
 
+`--also-run <run_id>,<label>[,<UTC time>]` (repeatable) adds a column for another run, read under the same clear
+time and rules (at its own accepted state time when one is given); only `--llm-run`'s folder is written.
+`--changes-from <UTC time>` adds a section on how each of `--llm-run`'s forecasts changed from that time to the time
+it is read at, split into research (the evidence stored in between) and odds (the driver market odds), each the
+average over the two orders so they add up to the change.
+
 ### Scoring against the synthetic truth (phase 4)
 
 ```

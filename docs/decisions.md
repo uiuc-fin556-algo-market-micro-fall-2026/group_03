@@ -3336,3 +3336,43 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   Numbers are not recorded here.
 - **Not yet evaluated.** The run ends before the clear time (2026-11-04T01:16Z), as v2.1's did, so the recorded
   evaluation would read it at an accepted state (`--llm-state-at`). That needs the user's call.
+
+### 2026-12-04 — 7c v2.2 evaluation: the Nov 3 state, beside v2.1 and v1
+- **User decision (2026-12-04):** evaluate v2.2 at its 2026-11-03T00:00Z state, beside v2.1 (Oct 20 01:00Z
+  state) and v1 (stages A+B). Same rules and the same clear time (2026-11-04T01:16Z, both D). The controls are
+  listed with their actual numbers. The user also asked how each forecast changed from Oct 20 to Nov 3, and how
+  much of that came from research vs. the outcome odds.
+- **Evaluation code** (no frozen rule changed):
+  - `--also-run` adds more run columns under the same clear time and rules. Every table now has one column per
+    run.
+  - `--changes-from` adds the change section. It compares `F(evidence at E, odds at P)` at four combinations of
+    Oct 20 and Nov 3. Research and odds are each the average over the two orders, so they add up to the change
+    exactly. It uses the unconditional forecast, weighted by the outcome odds, not the realized row.
+  - `Forecaster.compute(..., odds_at=)` is new: it takes the odds, bands and copula from another time. Unset, it
+    is unchanged, and the FakeLLM digests still equal v1's.
+- **Report:** `runs/replay_20261204T191108Z_7d379a/real-eval.md` (git-ignored). The v1 and v2.1 folders' reports
+  are untouched. Per-target and control numbers stay in the report.
+- **Result (1 trading day), v2.2 / v2.1:**
+
+  | | Primary 23 | All 47 |
+  |---|---|---|
+  | 80% coverage | 15/23 / 19/23 | 34/47 / 41/47 |
+  | 95% coverage | 20/23 / 21/23 | 43/47 / 44/47 |
+  | Mean abs. error | 0.061 / 0.063 (zero: 0.061) | 0.049 / 0.053 (zero: 0.048) |
+  | Sign right | 17/23 / 14/23 | 31/47 / 25/47 |
+
+  v1 has nothing to score.
+  - v2.2's realized-row 80% intervals are narrower than v2.1's (median width 0.14 vs 0.25), so coverage fell
+    while the signs and the error improved a little. The error is still no better than forecasting zero.
+  - The 13 80% misses are mostly the power, grid and data-center names (BE, CEG, ETN, GEV, NVT, PWR, VRT, VST,
+    DELL, ANET, FLNC), plus CAT and CMI.
+- **Negative controls:** all four have unlabelled numbers in v2.2 and v2.1, so all four fail the accepted rule.
+  All four are null in v1, which passes.
+- **Change Oct 20 → Nov 3** (unconditional mean):
+  - **Odds:** HOUSE_D yes 0.902 → 0.937, SENATE_D yes 0.630 → 0.750.
+  - **Size:** mean absolute change 0.0017. Research moved 16 targets, the odds all 47. Mean absolute parts:
+    research 0.0006, odds 0.0016. Research is the larger part for 8 targets, and 8 targets changed sign.
+  - **So:** the forecasts barely moved after the opening pass, and what moved was mostly the odds. The 34 new
+    documents and 13 sweeps changed estimates for 16 targets, by at most 0.0036.
+  - **Stored vs computed:** the stored Nov 3 means differ from the computed ones by up to 0.0020, because a
+    stored forecast is rewritten only on a material change. The computed ones are used for the split.

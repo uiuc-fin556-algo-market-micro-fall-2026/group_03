@@ -450,3 +450,136 @@ def test_an_unfinished_run_is_read_only_at_a_state_it_reached(
         stopped, _roles(), clear=clear, state_at=datetime(2026, 11, 2, 3, tzinfo=UTC)
     )
     assert ev.state_at is not None
+
+
+# ------------------------------------------------------------------ 7c v2.2 evaluation
+
+
+def test_forecast_changes_split_into_research_and_odds(run: Path, at_root: None) -> None:
+    from harness.eval.recorded import forecast_changes
+
+    # the mini run's first number appears on Nov 4
+    t0, t1 = datetime(2026, 11, 4, 0, tzinfo=UTC), datetime(2026, 11, 4, 20, tzinfo=UTC)
+    ch = forecast_changes(run, t0, t1)
+    assert ch["summary"]["targets"] == len(_roles())
+    assert ch["summary"]["split"] >= 1  # the mini run has numbers to split
+    assert set(ch["odds"]["t0"]) == set(ch["odds"]["t1"]) >= {"HOUSE_D", "SENATE_D"}
+    for r in ch["rows"]:
+        if r["change"] is None:
+            continue
+        assert r["change"] == pytest.approx(r["mean_t1"] - r["mean_t0"])
+        assert r["research"] + r["odds"] == pytest.approx(r["change"], abs=1e-12)
+    with pytest.raises(RecordedEvalError, match="empty"):
+        forecast_changes(run, t1, t0)
+
+
+def test_odds_at_the_same_time_changes_nothing(run: Path, at_root: None) -> None:
+    from harness.core.models import ImpactTarget
+    from harness.eval.recorded import _open
+    from harness.runtime.forecasting import Forecaster
+    from harness.store import RunStore
+
+    manifest, cfg, data = _open(run)
+    at = datetime(2026, 11, 3, 12, tzinfo=UTC)
+    with RunStore.open(run / "store.sqlite", scenario_id=cfg.scenario.id, readonly=True) as s:
+        fc = Forecaster(
+            s,
+            data,
+            scenario_id=cfg.scenario.id,
+            rules=cfg.scenario.trigger_rules,
+            analysis=cfg.analysis,
+            verify=cfg.verify,
+        )
+        ids = [t.id for t in s.objects.as_of(at).query(ImpactTarget)]
+        a = fc.compute(ids, at).forecasts
+        b = fc.compute(ids, at, odds_at=at).forecasts
+        assert a == b
+
+
+def test_extra_runs_render_as_more_columns(run: Path, tmp_path: Path, at_root: None) -> None:
+    from harness.eval.recorded import _changes_section, _run_dict, compare, controls
+
+    clear = ClearTime(
+        datetime(2026, 11, 4, 6, tzinfo=UTC), "trades", {"HOUSE_D": False, "SENATE_D": False}, {}
+    )
+    llm, _ = evaluate_run(run, _roles(), clear=clear)
+    early, _ = evaluate_run(
+        run, _roles(), clear=clear, state_at=datetime(2026, 11, 2, 3, tzinfo=UTC)
+    )
+    cmp = compare(llm, llm, extra={"also_1": early})
+    assert set(cmp["all_1d"]) == {"llm", "rule", "also_1"}
+    order = ["llm", "also_1", "rule"]
+    result = json.loads(
+        json.dumps(
+            {
+                "labels": {
+                    "title": "T",
+                    **{
+                        k: v
+                        for key, v in (("llm", "v2.2"), ("also_1", "v2.1"), ("rule", "v1"))
+                        for k in (key, f"{key}_col", f"{key}_short")
+                    },
+                },
+                "order": order,
+                "clear": {"at": "x", "how": "trades", "realized": {"A": True}, "resolved_at": {}},
+                "runs": {"llm": _run_dict(llm), "also_1": _run_dict(early), "rule": _run_dict(llm)},
+                "comparison": cmp,
+                "controls": {
+                    k: controls(e.rows) for k, e in (("llm", llm), ("also_1", early), ("rule", llm))
+                },
+                "changes": None,
+                "realized_moves": {},
+                "short_claim_ids": {
+                    "baseline_escalations": 0,
+                    "baseline_escalations_before_clear": 0,
+                    "llm_escalations": 0,
+                    "baseline_estimates": 0,
+                    "baseline_estimates_before_clear": 0,
+                    "baseline_estimates_realized_cells": 0,
+                    "targets_affected": [],
+                    "targets_affected_realized_cells": [],
+                    "held_in_realized_cells_at_clear": {},
+                    "comparison_set_aside": compare(llm, llm),
+                },
+                "synthetic": [],
+            },
+            default=str,
+        )
+    )
+    md = render_markdown(result)
+    assert "| | v2.2 | v2.1 | v1 |" in md
+    assert "v2.2: passed | v2.1: realized-outcome forecast" in md
+    assert "| v2.1: status | v2.1: mean | v2.1: 80% | v1: status |" in md
+    assert "is read at 2026-11-02T03:00:00+00:00" in md
+    ch = {
+        "t0": "a",
+        "t1": "b",
+        "odds": {"t0": {"X": 0.4}, "t1": {"X": 0.6}},
+        "summary": {
+            "targets": 1,
+            "split": 1,
+            "mean_abs_change": 0.01,
+            "mean_abs_research": 0.008,
+            "mean_abs_odds": 0.002,
+            "research_larger": 1,
+            "sign_flips": 0,
+        },
+        "rows": [
+            {
+                "ticker": "SYN_ENRG",
+                "mean_t0": 0.0,
+                "mean_t1": 0.01,
+                "change": 0.01,
+                "research": 0.008,
+                "odds": 0.002,
+                "stored_mean_t0": 0.0,
+                "stored_mean_t1": 0.01,
+                "width_80_t0": 0.2,
+                "width_80_t1": 0.1,
+            }
+        ],
+    }
+    text = "\n".join(_changes_section(ch, "v2.2"))
+    assert (
+        "X 0.400 → 0.600" in text and "| SYN_ENRG | +0.0000 | +0.0100 | +0.0100 | +0.0080 |" in text
+    )
