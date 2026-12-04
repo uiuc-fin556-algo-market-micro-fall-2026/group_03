@@ -3304,3 +3304,35 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     the caps the user approves.
   - Only 7.97M of stage A's 30M approval is left, below the estimate's low end, so the run needs a new approval.
   - If it hits a cap, stop and report.
+
+### 2026-12-04 — 7c v2.2 run log: the full run finished within the caps
+- **Run** `replay_20261204T191108Z_7d379a`: commit `74c0a4d` (scenario `midterms_2026_real_v2_2.yaml`, tag
+  `real-replay-v2.2`). A fresh run from 2026-10-20T01:00Z to 2026-11-03T00:00Z, `ORCH=llm`, concurrency 2, caps
+  1,500 calls / 25,000,000 tokens (the user's go), `STOP_ON_BUDGET=1`.
+- **Finished:** all 15 days, no degraded day, no stop. Store digest `6a121613…6b78`.
+- **Usage:** 1,289 calls, 23,045,689 tokens (86% of the call cap, 92% of the token cap).
+  - Oct 20, the opening pass plus that day's events: 941 calls, 16.6M tokens. The estimate was 630–820 calls and
+    9.5M–12.8M tokens; the opening ran over it.
+  - Events after that: 348 calls, 6.4M tokens, over 34 new-source events and 13 heartbeats (estimate: 32–50 events).
+  - Total: the calls fell inside the 880–1,390 estimate, and the tokens just under its 23.5M high end.
+- **`run_health.py`** ("to look at: errors, budget fallbacks"):
+  - 10 failed LLM calls: 4 CLI timeouts and 6 malformed replies (2 of them an `exposure_basis` field in the wrong
+    place).
+  - 22 refused tool calls, none for a narrow `sd` (v2.1: 174):
+    - 15 for rationale ids;
+    - 4 price vetoes (TSM, NBIS);
+    - 1 claim quote not found;
+    - 1 unavailable tool;
+    - 1 more rationale-id refusal on `declare_no_effect`.
+  - 1 budget no-op: `evt_new_source_doc_policy_0046` reached the per-event cap and skipped a researcher rerun.
+  - 0 pending cells, every target has a forecast, no orchestrator fallback, no look-ahead signal, 6 escalations.
+- **Work done:**
+  - 219 estimates: 216 with a number (210 exposure estimates), 3 null.
+  - 199 exposure proposals stored with a widened `sd`.
+  - 313 claims from 66 documents, 42 of them policy summaries.
+  - 94 opening market-evidence records.
+  - Verifier: 183 accepted, 5 escalated. The 31 without a verdict are the independent analysts' own estimates.
+- **Forecast status at 2026-11-03T00:00Z:** 47 of 47 targets have a number, none labelled; 0 null, 0 pending.
+  Numbers are not recorded here.
+- **Not yet evaluated.** The run ends before the clear time (2026-11-04T01:16Z), as v2.1's did, so the recorded
+  evaluation would read it at an accepted state (`--llm-state-at`). That needs the user's call.
