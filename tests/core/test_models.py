@@ -718,3 +718,44 @@ def test_insufficient_data_may_have_no_numbers() -> None:
         make_market_evidence(
             status="insufficient_data", residual_significant=None, placebo_clear=None
         )
+
+
+# ---------------------------------------------------------- 7c v2.1: no detectable effect label
+
+
+def _market_prior_forecast(**kw: Any) -> Forecast:
+    from harness.core.models import ForecastInterval
+
+    return make_forecast(
+        method="bayesian_market_prior",
+        sd=0.1,
+        mc_draws=1000,
+        mc_seed=1,
+        intervals=[ForecastInterval(level=0.8, low=-0.01, high=0.03)],
+        **kw,
+    )
+
+
+def test_no_detectable_label_sits_next_to_a_market_prior_number() -> None:
+    f = _market_prior_forecast(no_detectable_label=True)
+    assert f.status == "estimated" and f.mean == 0.01
+    assert f.model_dump()["no_detectable_label"] is True
+
+
+def test_no_detectable_label_only_on_a_market_prior_number() -> None:
+    with pytest.raises(ValidationError):
+        make_forecast(no_detectable_label=True)  # simple method
+    with pytest.raises(ValidationError):
+        make_forecast(
+            status="no_detectable_effect",
+            mean=None,
+            ci_low=None,
+            ci_high=None,
+            ci_level=None,
+            no_detectable_label=True,
+        )
+
+
+def test_an_unlabelled_forecast_is_stored_as_before() -> None:
+    assert "no_detectable_label" not in make_forecast().model_dump()
+    assert "no_detectable_label" not in _market_prior_forecast().model_dump_json()

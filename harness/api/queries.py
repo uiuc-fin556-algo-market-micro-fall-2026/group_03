@@ -200,6 +200,7 @@ def cells_at(view: StoreView, cfg: ScenarioConfig) -> CellsAt:
             neutral_prior_sd=analysis.neutral_prior_sd,
             min_prior_sd=analysis.min_prior_sd,
             shape=False,
+            unpassed_prior=analysis.market_prior_from_unpassed,
         )
     stored = [f.ci_level for f in view.query(Forecast) if f.ci_level is not None]
     ci_level = stored[0] if stored else DEFAULT_CI_LEVEL

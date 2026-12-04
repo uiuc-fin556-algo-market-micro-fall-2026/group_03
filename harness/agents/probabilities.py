@@ -188,6 +188,7 @@ def bayes_inputs(
             neutral_prior_sd=analysis.neutral_prior_sd,
             min_prior_sd=analysis.min_prior_sd,
             shape=analysis.forecast_shape,
+            unpassed_prior=analysis.market_prior_from_unpassed,
         ),
         corr,
     )

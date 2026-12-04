@@ -80,6 +80,8 @@ class Cell:
     gap_mean: float | None = None  # posterior yes - no of the driver (beta units)
     gap_sd: float | None = None
     market_weight: float | None = None  # share of the gap's precision from the market
+    # 7c v2.1: the market evidence combined here did not pass (market_prior_from_unpassed)
+    market_prior: bool = False
     # phase 4d: estimates of this cell the verifier panel holds back, id -> state
     held: dict[str, str] = field(default_factory=dict)
 

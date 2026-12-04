@@ -18,6 +18,8 @@ from harness.tools.control import TOOLS
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDENDA = ("exposure_reasoning", "exposure_review")
+# 7c v2.1: held to the same rule (generic, sector-neutral)
+V21_ADDENDA = ("commit_to_views", "commit_to_views_review", "stance_doc_coverage")
 DOMAIN = re.compile(r"election|senate|house|candidate|party|congress", re.IGNORECASE)
 # Sector words: none may appear, so the text cannot steer towards a sector (v1's moves included).
 SECTORS = re.compile(
@@ -29,7 +31,7 @@ SECTORS = re.compile(
 
 
 def _texts() -> dict[str, str]:
-    out = {a: prompts.load_addendum(a) for a in ADDENDA}
+    out = {a: prompts.load_addendum(a) for a in (*ADDENDA, *V21_ADDENDA)}
     tool = next(t for t in TOOLS if t.name == "propose_exposure_estimate")
     out["tool"] = tool.spec().description + str(tool.spec().input_schema)
     return out
@@ -43,7 +45,7 @@ def _names() -> tuple[set[str], set[str]]:
     return tickers, words
 
 
-@pytest.mark.parametrize("name", [*ADDENDA, "tool"])
+@pytest.mark.parametrize("name", [*ADDENDA, *V21_ADDENDA, "tool"])
 def test_exposure_texts_are_generic_and_sector_neutral(name: str) -> None:
     text = _texts()[name]
     assert not DOMAIN.findall(text), DOMAIN.findall(text)
@@ -54,7 +56,7 @@ def test_exposure_texts_are_generic_and_sector_neutral(name: str) -> None:
 
 
 def test_addenda_have_no_placeholders_and_unknown_ones_fail() -> None:
-    for a in ADDENDA:
+    for a in (*ADDENDA, *V21_ADDENDA):
         assert "{{" not in prompts.load_addendum(a)
     with pytest.raises(ValueError):
         prompts.load_addendum("nope")

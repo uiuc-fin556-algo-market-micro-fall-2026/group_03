@@ -361,7 +361,7 @@ class ImpactEstimate(VersionedModel):
 EFFECT_UNITS = (
     "simple return over the estimate horizon, measured from just before the outcome is known"
 )
-ForecastMethod = Literal["simple", "bayesian", "bayesian_market_led"]
+ForecastMethod = Literal["simple", "bayesian", "bayesian_market_led", "bayesian_market_prior"]
 
 
 class ForecastInterval(_Frozen):
@@ -409,7 +409,10 @@ class Forecast(VersionedModel):
     forecast"): ``simple`` is phase 2's evidence-score weighting with a normal interval;
     ``bayesian`` combines research with market evidence and takes its intervals from Monte Carlo
     draws; ``bayesian_market_led`` is ``bayesian`` where passed market evidence filled a cell
-    research left without a number (a wide neutral prior). For the Monte Carlo methods
+    research left without a number (a wide neutral prior); ``bayesian_market_prior`` (7c v2.1) is
+    ``bayesian`` where market evidence that did *not* pass was combined the same way, so every
+    target with a beta gets a number (``no_detectable_label`` marks one that rests on nothing
+    else). For the Monte Carlo methods
     ``ci_low``/``ci_high`` are the ``ci_level`` interval and ``intervals`` holds all of them; the
     mean of a bimodal mixture may lie outside a central interval. New fields have defaults, so
     older stored forecasts read as ``simple`` (``schema_version`` unchanged). ``shape`` (phase 5a)
@@ -444,9 +447,24 @@ class Forecast(VersionedModel):
         Field(default_factory=dict)
     )
     shape: ForecastShape | None = None  # phase 5a
+    # 7c v2.1: the number rests only on market evidence that did not pass (blended with the
+    # neutral prior); research and markets detected no effect. The label is kept next to the
+    # number instead of replacing it. Left out of the stored form when False.
+    no_detectable_label: bool = False
+
+    @model_serializer(mode="wrap")
+    def _drop_unlabelled(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.no_detectable_label:
+            data.pop("no_detectable_label", None)
+        return data
 
     @model_validator(mode="after")
     def _numbers_match_status(self) -> Self:
+        if self.no_detectable_label and (
+            self.status != "estimated" or self.method != "bayesian_market_prior"
+        ):
+            raise ValueError("no_detectable_label is only for a bayesian_market_prior number")
         if self.shape is not None and (self.status != "estimated" or self.method == "simple"):
             raise ValueError("shape is only for an estimated Monte Carlo forecast")
         _check_numbers(

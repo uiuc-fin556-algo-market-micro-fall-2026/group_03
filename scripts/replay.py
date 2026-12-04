@@ -15,7 +15,10 @@ the manifest; a resume uses it again). ``--from-run <run_id>`` forks a new run f
 latest day checkpoint with a new ``--end`` (and ``--orch``): the parent's work (for example an
 opening research pass) is reused and the parent is left unchanged. In a fork, ``--max-llm-calls``
 and ``--max-tokens`` (or the scenario's run caps) apply to the fork's own calls, on top of what
-the parent spent. ``--start`` is taken from the parent's (or a resumed run's) manifest.
+the parent spent. ``--start`` is taken from the parent's (or a resumed run's) manifest. A fork
+may use another scenario file with the same id (7c v2.1): the manifest records the fork's own
+file, config hash and commit (the parent's under ``forked_from``), and every target is
+re-aggregated once at the fork point under the new file.
 
 ``--stop-on-budget`` stops the replay (exit 3) at the first event after a run or day cap is
 reached, instead of going on with the rule orchestrator and no LLM roles. Raise the cap and

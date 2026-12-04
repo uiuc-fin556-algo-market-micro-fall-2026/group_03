@@ -293,6 +293,30 @@ def test_new_source_with_no_profiled_actor_wakes_no_role(store: RunStore) -> Non
     assert out.context["ignored_actors"] == ["acme_corp"]
 
 
+def test_with_doc_coverage_an_unnamed_document_goes_to_one_researcher(store: RunStore) -> None:
+    """7c v2.1 stance_doc_coverage: picked by doc id, so the same document always goes to the
+    same researcher; a document naming a profiled actor is routed as before."""
+    from harness.runtime.router import coverage_researcher
+
+    out = router(store, unassigned_docs=True).route(doc("doc_1", 3, ["acme_corp"]))
+    assert out.status == "handled" and len(out.tags) == 1
+    pick = out.context["coverage_assignment"]
+    assert out.tags == (f"stance_researcher:{pick}",)
+    assert pick == coverage_researcher("doc_1", ["act_alice"])
+    named = router(store, unassigned_docs=True).route(doc("doc_2", 3, ["alice"]))
+    assert named.tags == ("stance_researcher:act_alice",)
+    assert "coverage_assignment" not in named.context
+
+
+def test_coverage_researcher_spreads_documents() -> None:
+    from harness.runtime.router import coverage_researcher
+
+    ids = ["act_a", "act_b", "act_c"]
+    picks = [coverage_researcher(f"doc_{i}", ids) for i in range(60)]
+    assert set(picks) == set(ids)
+    assert picks == [coverage_researcher(f"doc_{i}", ids) for i in range(60)]
+
+
 def test_heartbeat_tags_the_oldest_estimate(store: RunStore) -> None:
     out = router(store).route(beat(24))
     # est_3 is the world's runtime placeholder: a pending cell, tagged too (phase 5g)

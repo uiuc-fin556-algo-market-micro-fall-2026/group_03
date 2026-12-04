@@ -84,6 +84,7 @@ _CONTENT = (
     "market_evidence_refs",
     "probability_band_sd",
     "held_estimates",  # phase 4d
+    "no_detectable_label",  # 7c v2.1
 )
 
 # Carried into a new version but not compared: the shape follows from the same draws as the

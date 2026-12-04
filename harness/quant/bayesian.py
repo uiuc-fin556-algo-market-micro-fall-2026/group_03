@@ -8,7 +8,11 @@ Per target and driver:
    the two cells (:func:`harness.quant.combine.combine_driver`). A cell research left without a
    number (null, pending or no estimate) then gets the wide neutral prior ``N(0,
    neutral_prior_sd^2)`` and the result is ``market_led``. Evidence that did not pass is ignored,
-   so a null stays null.
+   so a null stays null, unless ``market_prior_from_unpassed`` (7c v2.1): then the latest
+   evidence with a beta and se is combined the same way whether it passed or not (an
+   ``insufficient_data`` latest version falls back to the newest earlier one with a beta), the
+   forecast is ``bayesian_market_prior``, and one that rests on nothing else keeps the label
+   ``no_detectable_label`` next to its number.
 3. The drivers are drawn by Monte Carlo (:func:`harness.quant.montecarlo.simulate`) with each
    driver's probability band and the joint outcome model.
 
@@ -55,6 +59,8 @@ class BayesInputs:
     # session 5d what-if: contract ids whose outcome the caller fixed (p = 1 or 0). Their band
     # keeps its market sd so its random numbers are still drawn (harness/quant/band.py).
     fixed: frozenset[str] = frozenset()
+    # 7c v2.1: also combine market evidence that did not pass (see the module docstring)
+    unpassed_prior: bool = False
 
 
 def latest_passed(evidence: Sequence[MarketEvidence]) -> dict[tuple[str, str], MarketEvidence]:
@@ -70,14 +76,36 @@ def latest_passed(evidence: Sequence[MarketEvidence]) -> dict[tuple[str, str], M
     }
 
 
+def usable_evidence(
+    evidence: Sequence[MarketEvidence], *, unpassed: bool
+) -> dict[tuple[str, str], MarketEvidence]:
+    """(target id, contract id) -> the evidence combined with research.
+
+    ``unpassed`` False: :func:`latest_passed`. True (7c v2.1): the latest version with a beta and
+    se that is not ``insufficient_data``, passed or not.
+    """
+    if not unpassed:
+        return latest_passed(evidence)
+    best: dict[str, MarketEvidence] = {}
+    for e in evidence:
+        if e.status == "insufficient_data" or e.beta is None or e.se is None:
+            continue
+        if e.id not in best or e.version > best[e.id].version:
+            best[e.id] = e
+    return {(e.target_id, e.contract_id): e for e in best.values()}
+
+
 def _prior(cell: Cell, neutral_sd: float) -> CellPrior:
     if cell.status == "estimated" and cell.mean is not None and cell.sd is not None:
         return CellPrior(cell.mean, cell.sd, "research")
     return CellPrior.neutral(neutral_sd)
 
 
-def _posterior_cell(cell: Cell, post: DriverPosterior, k: int, ref: str) -> Cell:
+def _posterior_cell(
+    cell: Cell, post: DriverPosterior, k: int, ref: str, *, passed: bool = True
+) -> Cell:
     market_led = post.method == "market_led" and cell.status != "estimated"
+    evidence = "market evidence" if passed else "market evidence that did not pass"
     return replace(
         cell,
         status="estimated",
@@ -91,10 +119,11 @@ def _posterior_cell(cell: Cell, post: DriverPosterior, k: int, ref: str) -> Cell
         gap_sd=post.gap_sd,
         market_weight=post.market_weight,
         note=(
-            "research gave no number; wide neutral prior combined with market evidence"
+            f"research gave no number; wide neutral prior combined with {evidence}"
             if market_led
             else cell.note
         ),
+        market_prior=not passed,
     )
 
 
@@ -137,13 +166,15 @@ def aggregate_bayesian(
     bayes: BayesInputs,
 ) -> AggregateResult:
     levels = tuple(sorted({*LEVELS, ci_level}))
-    evidence = latest_passed(bayes.market_evidence)
+    evidence = usable_evidence(bayes.market_evidence, unpassed=bayes.unpassed_prior)
     cells: dict[tuple[str, str], Cell] = {}
     forecasts: list[Forecast] = []
     for target in targets:
         mine = [e for e in estimates if e.target_id == target.id]
         pending = False
         market_led = False
+        market_prior = False  # 7c v2.1: some evidence combined here did not pass
+        detected = False  # a research number or passed evidence
         used: dict[str, float] = {}
         band_sd: dict[str, float] = {}
         refs: list[str] = []
@@ -154,10 +185,14 @@ def aggregate_bayesian(
                 combine_cell(oid, target.id, [e for e in mine if e.outcome_id == oid], claims)
                 for oid in (d.yes_outcome_id, d.no_outcome_id)
             )
+            detected |= "estimated" in (yes.status, no.status)
             ev = evidence.get((target.id, d.contract_id))
             post: DriverPosterior | None = None
             if ev is not None:
                 assert ev.beta is not None and ev.se is not None
+                passed = ev.status == "passed"
+                detected |= passed
+                market_prior |= not passed
                 ref = f"{ev.id}@v{ev.version}"
                 post = combine_driver(
                     _prior(yes, bayes.neutral_prior_sd),
@@ -166,7 +201,8 @@ def aggregate_bayesian(
                     se=ev.se,
                     min_prior_sd=bayes.min_prior_sd,
                 )
-                yes, no = _posterior_cell(yes, post, 0, ref), _posterior_cell(no, post, 1, ref)
+                yes = _posterior_cell(yes, post, 0, ref, passed=passed)
+                no = _posterior_cell(no, post, 1, ref, passed=passed)
                 refs.append(ref)
                 market_led |= post.method == "market_led"
             else:
@@ -203,7 +239,11 @@ def aggregate_bayesian(
             target_id=target.id,
             input_estimate_ids=inputs,
             probabilities_used=used,
-            method="bayesian_market_led" if market_led else "bayesian",
+            method=(
+                "bayesian_market_prior"
+                if market_prior
+                else ("bayesian_market_led" if market_led else "bayesian")
+            ),
             market_evidence_refs=refs,
             probability_band_sd=band_sd,
             joint_model=bayes.joint.name,
@@ -239,6 +279,7 @@ def aggregate_bayesian(
                 mc_draws=mc.n,
                 mc_seed=seed,
                 shape=_shape(mc.shape),
+                no_detectable_label=market_prior and not detected,
                 **base,  # type: ignore[arg-type]
             )
         )

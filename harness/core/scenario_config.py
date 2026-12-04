@@ -120,6 +120,15 @@ class ResearchSettings(BaseModel):
     # cited claim it names, then refuse a rationale that still fails the rationale_ids gate, so
     # the analyst fixes it in the same run instead of in review rounds (7c v2).
     repair_rationale_ids: bool = False
+    # 7c v2.1 (docs/decisions.md "7c v2.1"). Off by default.
+    # Analysts commit to a directional, wide estimate when a plausible mechanism exists, fix and
+    # resubmit a refused proposal, and the panel does not flag a wide estimate for resting on one
+    # source; the reasoning reviewer is told to accept a wide, honest estimate.
+    commit_to_views: bool = False
+    # Every document published before the opening pass is assigned to one stance researcher,
+    # which reads it and writes claims for every sector or policy area in it; during a replay a
+    # new document that names no profiled actor is routed to one researcher (by its doc id).
+    stance_doc_coverage: bool = False
 
 
 # Fields added after real-replay-v1; their defaults reproduce v1's behaviour.
@@ -131,6 +140,11 @@ POST_V1_RESEARCH_FIELDS = frozenset(
         "repair_rationale_ids",
     }
 )
+# Fields added after real-replay-v2 (7c v2.1); their defaults reproduce v2's behaviour.
+POST_V2_FIELDS: dict[str, frozenset[str]] = {
+    "research": frozenset({"commit_to_views", "stance_doc_coverage"}),
+    "analysis": frozenset({"market_prior_from_unpassed"}),
+}
 
 
 class AnalysisSettings(BaseModel):
@@ -173,6 +187,11 @@ class AnalysisSettings(BaseModel):
     # Phase 5a: store each Monte Carlo forecast's binned density (docs/decisions.md "Forecast
     # shape"). Off or on, every forecast number is the same.
     forecast_shape: bool = True
+    # 7c v2.1: market evidence that did not pass (beta and se, not insufficient_data) is combined
+    # with the research cells exactly like passed evidence, so a cell research left without a
+    # number gets the neutral prior blended with it instead of staying null. Off: v2's rule
+    # (only passed evidence is used).
+    market_prior_from_unpassed: bool = False
 
 
 class VerifySettings(BaseModel):

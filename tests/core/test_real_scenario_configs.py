@@ -61,6 +61,7 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
     from harness.core.models import Budget, TriggerRules
     from harness.core.scenario_config import (
         POST_V1_RESEARCH_FIELDS,
+        POST_V2_FIELDS,
         AnalysisSettings,
         ResearchSettings,
         VerifySettings,
@@ -77,12 +78,16 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
         "verify": VerifySettings,
     }
     for name, model in sections.items():
-        added_later = POST_V1_RESEARCH_FIELDS if name == "research" else frozenset()
+        added_later = POST_V2_FIELDS.get(name, frozenset()) | (
+            POST_V1_RESEARCH_FIELDS if name == "research" else frozenset()
+        )
         missing = set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - added_later
         assert not missing, (name, missing)
     # fields added after v1 default to v1's behaviour (off)
     research = ResearchSettings()
     assert not research.exposure_reasoning and not research.opening_market_evidence
+    assert not research.commit_to_views and not research.stance_doc_coverage
+    assert not AnalysisSettings().market_prior_from_unpassed
 
 
 def test_frozen_values_fit_daily_bars_and_the_approved_caps() -> None:
@@ -301,7 +306,12 @@ def test_v2_scenario_differs_from_v1_only_where_marked() -> None:
 
 def test_v2_scenario_loads_with_every_setting_written_out() -> None:
     from harness.core.models import Budget, TriggerRules
-    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+    from harness.core.scenario_config import (
+        POST_V2_FIELDS,
+        AnalysisSettings,
+        ResearchSettings,
+        VerifySettings,
+    )
 
     cfg = load_scenario(V2, created_at=T0)
     assert cfg.dataset == Path("data/recorded/midterms_2026_real_v2")
@@ -314,6 +324,53 @@ def test_v2_scenario_loads_with_every_setting_written_out() -> None:
         "analysis": AnalysisSettings,
         "verify": VerifySettings,
     }.items():
-        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+        later = POST_V2_FIELDS.get(name, frozenset())
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - later, name
     r = cfg.research
     assert r.exposure_reasoning and r.opening_market_evidence and r.repair_rationale_ids
+    assert not r.commit_to_views and not cfg.analysis.market_prior_from_unpassed  # v2 as frozen
+
+
+# ---------------------------------------------------------- 7c v2.1 freeze (real-replay-v2.1)
+
+V21 = SCENARIOS / "midterms_2026_real_v2_1.yaml"
+
+
+def test_v2_1_scenario_differs_from_v2_only_where_marked() -> None:
+    from harness.core.scenario_config import POST_V2_FIELDS
+
+    assert "Status: FROZEN for run real-replay-v2.1" in V21.read_text(encoding="utf-8")
+    v2, v21 = _yaml(V2), _yaml(V21)
+    added = {
+        f"{section}.{k}": v21[section].pop(k)
+        for section, keys in POST_V2_FIELDS.items()
+        for k in sorted(keys)
+    }
+    assert added == {
+        "research.commit_to_views": True,
+        "research.stance_doc_coverage": True,
+        "analysis.market_prior_from_unpassed": True,
+    }
+    assert v2 == v21
+
+
+def test_v2_1_scenario_loads_with_every_setting_written_out() -> None:
+    from harness.core.models import Budget, TriggerRules
+    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+
+    cfg = load_scenario(V21, created_at=T0)
+    assert cfg.dataset == Path("data/recorded/midterms_2026_real_v2")
+    assert (
+        cfg.scenario.id == load_scenario(V2, created_at=T0).scenario.id
+    )  # a fork of v2 is allowed
+    raw = _yaml(V21)
+    for name, model in {
+        "trigger_rules": TriggerRules,
+        "budget": Budget,
+        "research": ResearchSettings,
+        "analysis": AnalysisSettings,
+        "verify": VerifySettings,
+    }.items():
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+    r = cfg.research
+    assert r.commit_to_views and r.stance_doc_coverage and cfg.analysis.market_prior_from_unpassed

@@ -372,6 +372,13 @@ class VerifierPanel:
             self._escalate(nv, event)
         return nv
 
+    def _wide_sd(self) -> float | None:
+        """7c v2.1: the sd from which one source is enough (the exposure estimate's minimum)."""
+        r, an = self.cfg.research, self.cfg.analysis
+        if not r.commit_to_views:
+            return None
+        return r.exposure_min_sd_multiple * (an.min_prior_sd or 0.0)
+
     def _review_once(
         self, est: ImpactEstimate, at: datetime, event: Event, revision: int, rerun_calls: int = 0
     ) -> Verification:
@@ -385,7 +392,7 @@ class VerifierPanel:
             g.source_check(view, self._data, est, at),
             g.operator_flag(view, est),
             g.rationale_ids(view, self._data, est, at, evidence),
-            g.overconfidence(view, est, previous, s, an),
+            g.overconfidence(view, est, previous, s, an, wide_sd=self._wide_sd()),
             g.placebo(evidence, an),
             g.honest_null(est),
         ]

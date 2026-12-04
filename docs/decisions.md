@@ -3076,3 +3076,99 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   statuses were already reported in the veto dry run: all `no_detectable_market_evidence`.)
 - **Evaluation:** v1's rules and code (`harness/eval/recorded.py`) unchanged, with
   `--targets scenarios/midterms_2026_real.targets.yaml`, reported separately from v1.
+
+### 2026-12-04 — 7c v2 run log: plumbing slice; stage A stopped by the user
+- **Plumbing slice** `replay_20261204T022328Z_43d23c` (commit `b93a155`, `real-replay-v2`), 2026-10-20T01:00Z to
+  2026-10-21T00:00Z, `ORCH=llm`, concurrency 2. Finished; no degraded day; store digest `8df809a0…3874`.
+  - **Usage:** 844 calls, 9,536,245 tokens (mostly the opening pass).
+  - **`run_health.py`:** no budget fallbacks, no look-ahead signal, 1 escalation. 4 CLI timeouts. 6 refused tool
+    calls: 4 rationale ids (a full id the estimate did not cite), 1 exposure `sd` too narrow, 1 no price data.
+    1 pending cell (an analyst finished without an estimate).
+- **Stage A** `replay_20261204T032938Z_663fd8` (fork of the slice to 2026-11-03): **stopped by the user** after 36
+  calls / 489,500 tokens. Not finished and not evaluated.
+- **Why it stopped** (the user's check of the slice store): 0 of 47 targets had a number (45 no detectable effect,
+  2 pending). The analysts declared about 280 nulls, the reviewer accepted them, the exposure tool was tried once,
+  all 94 opening market-evidence records were "no detectable", and only 22 claims came from 12 of the 132
+  documents. Stage A would most likely have ended the same way.
+- **Spent on stage A's approved 30M so far:** 880 calls, 10,025,745 tokens.
+
+### 2026-12-04 — 7c v2.1: every target ends with a number; analysts commit to views
+- **Phase:** 7c v2.1. User request on 2026-12-04: every target must end with a numeric forecast. Option chosen:
+  **blended** (not the raw beta). All three changes are post-v2 settings, off by default (`POST_V2_FIELDS`).
+- **1. Market prior from evidence that did not pass** (`analysis.market_prior_from_unpassed`).
+  - **Rule change** from phase 4c / design §9, where only passed evidence was used and a null stayed null.
+  - The latest market evidence with a beta and se is combined with the research cells by the existing
+    `combine_driver`, passed or not. A cell research left null or pending gets the wide neutral prior
+    N(0, `neutral_prior_sd`^2). If the latest version is `insufficient_data`, the newest earlier version with a
+    beta is used; `insufficient_data` alone gives no number.
+  - **Why blended:** on the real data the raw betas are one-day gaps of up to ±119% (se 0.14–0.69). Blended, the
+    market's share of the gap is 4–53%, and the gaps are about ±6% (10th to 90th percentile).
+  - The forecast's method is `bayesian_market_prior`. A forecast with no research number and no passed evidence
+    keeps the label **"no detectable effect"** (`Forecast.no_detectable_label`) next to its number. Rule 5 holds:
+    the label is kept, and nothing is stored as 0. The label is left out of the stored form when False, so
+    existing stores and digests are unchanged.
+  - Analyst estimates (news or exposure) are research cells and move the number by precision, as before.
+  - The report shows the label. `eval_recorded` counts labelled forecasts, and **a negative control with the label
+    counts as passed** (it still says "no detectable effect"). This is an evaluation rule change.
+  - `run_health.py` is unchanged: it never prints forecast fields.
+- **2. Commit to views** (`research.commit_to_views`).
+  - A prompt section for the impact and independent analysts. When any plausible sourced mechanism exists, they
+    propose a directional estimate with a wide `sd` (at least `|mean|` and the tool's minimum). They keep
+    `declare_no_effect` for targets with nothing at stake. If a proposal is refused, they fix the named problem
+    and call the same tool again. The section overrides the template's "prefer declare_no_effect".
+  - The reasoning reviewer gets a section asking it to pass a wide, honest estimate whose chain holds, and not to
+    ask for a null or for more sources because the evidence is thin.
+  - **Code:** the overconfidence gate no longer flags "too few sources" for an estimate with
+    `sd >= max(exposure_min_sd_multiple x min_prior_sd, |mean|)`, so repeated flags cannot escalate it. All other
+    gates are unchanged.
+  - The sections are generic and sector-neutral; the existing neutrality test now covers them too.
+- **3. Stance document coverage** (`research.stance_doc_coverage`).
+  - In the opening pass, every document published by the start goes to exactly one stance researcher: the
+    least-loaded of the actors it names, else the least-loaded of all. Its context lists the documents as data.
+    A prompt section asks it to read each one and write claims for every sector or policy area the document
+    covers, not only its tasks.
+  - During a replay, a new document that names no profiled actor is routed to one researcher, picked by a hash of
+    the doc id. This closes, under the setting, the known gap "company news without a profiled actor wakes no
+    role". 14 of the 46 policy summaries name no actor.
+  - On the real data at the start: 64 documents, split 15/15/15/5/5/5/4 across the 7 profiles. It is uneven
+    because the documents name the parties and one actor most often.
+- **Forks may change the scenario file.** A fork that runs another scenario file (same scenario id):
+  - records its own file, config hash and commit in the manifest, with the parent's kept under `forked_from`.
+    Before this, the parent's values were copied, which would have mislabeled a v2.1 fork as v2.
+  - re-aggregates every target once at the fork point, while the store is still the parent's checkpoint.
+    Without this, a target that no later event touches would keep the parent's null; the v2 smoke run had no
+    market move before 2026-11-04.
+
+  A fork of the same file is unchanged (the existing fork-equals-uninterrupted test still passes).
+- **No-LLM check on the real v2 dataset** (scratch script; counts and spread only):
+  - **Opening state** (setup and the opening attributor step at 2026-10-20T01:00Z, no estimates, the v2.1 config):
+    **47 of 47 targets have a number, 0 null, 0 pending**, all `bayesian_market_prior` with the label.
+  - **v2 slice checkpoint** (what the fork starts from, 45 null and 2 pending), re-aggregated at 2026-10-21T00:00Z:
+    under v2 it is unchanged (45 / 2); under v2.1 **47 / 0 / 0**.
+  - **Spread:** means −3.8% to +5.4% (median +0.65%), 30 positive and 17 negative. The 80% intervals are 0.30 to
+    0.37 wide (one-day return): honest, but much wider than a typical day's move, because the neutral prior
+    (sd 0.10 per cell) dominates.
+- **Tests:** aggregator (on/off, label, fallback, pending, passed unchanged), model (label rules, storage),
+  scenario files, prompt sections and neutrality, document assignment, research pass, router, gate, panel, fork
+  manifest and re-aggregation, and the eval control. `make check`: 1,977 passed.
+- **Off still means v1:** the FakeLLM mini replay digests equal `real-replay-v1` (rule `43dc306d…`, llm
+  `8a77a024…`, verified `34445500…`).
+- **Known limits of the fork plan** (stage A forks the v2 slice):
+  - The slice's opening research ran under v2, so its 45 nulls and its stance pass stay. Coverage reaches only
+    the 33 documents published after the fork (15 policy, 18 news), plus unnamed ones through the new routing;
+    31 of the 46 policy summaries come before the fork and are not re-read.
+  - The new analyst prompt reaches only analysts that events rerun: new documents through the actors they
+    change, heartbeats (the oldest estimate, or pending cells) and market moves.
+  - The numbers still come from the market prior wherever research stays null.
+
+### 2026-12-04 — 7c v2.1 freeze: `real-replay-v2.1`
+- **Frozen:** `scenarios/midterms_2026_real_v2_1.yaml`, tagged `real-replay-v2.1` before any v2.1 LLM run. It is a
+  copy of the v2 file (unchanged, still tagged `real-replay-v2`) that differs only in its header and the three
+  post-v2 settings, all on: `research.commit_to_views`, `research.stance_doc_coverage` and
+  `analysis.market_prior_from_unpassed`. A test checks this. Same scenario id and dataset (`midterms_2026_real_v2`).
+- **Run plan:**
+  - **Stage A**, on the user's go: fork v2's slice to `2026-11-03T00:00:00Z` with this file, `ORCH=llm`,
+    `STOP_ON_BUDGET=1`, concurrency 2, on what is left of stage A's approved 3,000 calls / 30M tokens
+    (`MAX_LLM_CALLS=2120 MAX_TOKENS=19974255`). The fork re-aggregates all 47 targets at its first step.
+  - If it hits a cap, stop and report.
+  - Stage B and the baseline each need their own go.

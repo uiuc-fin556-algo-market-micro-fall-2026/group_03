@@ -211,6 +211,8 @@ class TargetRow:
     stored_status: str | None
     final_status: str | None  # the stored forecast's status at the run's end
     realized: dict[str, Realized | None]  # "1" / "5" trading days
+    # 7c v2.1: a market-prior number that research and markets detected no effect behind
+    no_detectable_label: bool = False
 
     def inside(self, days: str, level: float) -> bool | None:
         iv = self.intervals.get(f"{level}")
@@ -418,6 +420,7 @@ def evaluate_run(
                     stored_status=stored[0].status if stored else None,
                     final_status=final[0].status if final else None,
                     realized=real,
+                    no_detectable_label=f.no_detectable_label,
                 )
             )
         calls = store.logs.llm_calls(run_id=run_id)
@@ -448,6 +451,7 @@ def summarize(rows: list[TargetRow], days: str = "1") -> dict[str, Any]:
         "targets": len(rows),
         "with_number": len(numbered),
         "status": dict(Counter(r.status for r in rows)),
+        "no_detectable_label": sum(1 for r in rows if r.no_detectable_label),
         "no_realized_return": sum(1 for r in rows if r.realized.get(days) is None),
         "scored": len(with_real),
     }
@@ -507,7 +511,9 @@ def controls(rows: list[TargetRow]) -> list[dict[str, Any]]:
                 "status": r.status,
                 "stored_status_at_clear": r.stored_status,
                 "final_status": r.final_status,
-                "passed": r.status == "no_detectable_effect",
+                # 7c v2.1: a labelled market-prior number still says "no detectable effect"
+                "passed": r.status == "no_detectable_effect" or r.no_detectable_label,
+                "no_detectable_label": r.no_detectable_label,
                 "realized_1d": None if one is None else one.car,
                 "realized_1d_p": None if one is None else one.p_value,
             }

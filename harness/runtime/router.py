@@ -37,6 +37,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Any
 
 from harness.agents.planner import actor_profile_id
@@ -97,6 +98,12 @@ class _Chain:
     window_end: datetime
 
 
+def coverage_researcher(doc_id: str, profile_ids: list[str]) -> str:
+    """The actor profile whose researcher reads a document that names no profiled actor."""
+    h = int.from_bytes(sha256(doc_id.encode("utf-8")).digest()[:8], "big")
+    return profile_ids[h % len(profile_ids)]
+
+
 def _parse(value: str) -> datetime:
     return ensure_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
 
@@ -130,8 +137,12 @@ class Router:
         run_id: str,
         rules: TriggerRules,
         budget: Callable[[], BudgetUsage] | None = None,
+        unassigned_docs: bool = False,
     ) -> None:
         self._store = store
+        # 7c v2.1 stance_doc_coverage: a new document naming no profiled actor goes to one
+        # stance researcher, picked by its doc id (stable across resumes)
+        self._unassigned_docs = unassigned_docs
         self._data = data
         self._run_id = run_id
         self._rules = rules
@@ -227,6 +238,9 @@ class Router:
             actors = sorted({actor_profile_id(a) for a in mentioned} & known)
             extra["ignored_actors"] = [a for a in mentioned if actor_profile_id(a) not in known]
             related = _targets_citing(view, estimates, set(actors) | set(mentioned))
+            if not actors and self._unassigned_docs and known:
+                actors = [coverage_researcher(event.payload["doc_id"], sorted(known))]
+                extra["coverage_assignment"] = actors[0]
             tags = [f"stance_researcher:{a}" for a in actors]
         elif event.kind == "heartbeat":
             cells = pending_cells(view, self._store, self._run_id, t)

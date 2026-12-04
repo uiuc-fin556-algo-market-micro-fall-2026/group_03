@@ -215,13 +215,20 @@ def overconfidence(
     previous: ImpactEstimate | None,
     settings: VerifySettings,
     analysis: AnalysisSettings,
+    *,
+    wide_sd: float | None = None,
 ) -> GateResult:
-    """Flags (never fails): too narrow, too few sources, narrowed without new evidence."""
+    """Flags (never fails): too narrow, too few sources, narrowed without new evidence.
+
+    ``wide_sd`` (7c v2.1 ``commit_to_views``): an estimate with ``sd >= max(wide_sd, |mean|)`` is
+    honest about resting on few sources, so too few sources is not flagged for it.
+    """
     if est.status != "estimated" or est.sd is None:
         return skipped("overconfidence", "no number to be overconfident about")
     flags: list[str] = []
     n = distinct_sources(view, est)
-    if n < settings.min_independent_sources:
+    wide = wide_sd is not None and est.mean is not None and est.sd >= max(wide_sd, abs(est.mean))
+    if n < settings.min_independent_sources and not wide:
         flags.append(
             f"rests on {n} distinct source(s), fewer than {settings.min_independent_sources}"
         )

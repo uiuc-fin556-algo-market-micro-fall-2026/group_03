@@ -222,6 +222,21 @@ def test_coverage_counts_only_targets_with_a_number() -> None:
     assert five["scored"] == 0 and five["coverage_80"]["share"] is None
 
 
+def test_a_labelled_market_prior_number_passes_the_negative_control() -> None:
+    """7c v2.1: the number keeps the label "no detectable effect"; a control with it passes."""
+    from dataclasses import replace
+
+    from harness.eval.recorded import controls
+
+    labelled = replace(_row("N", 0.004, (-0.1, 0.1), 0.0, role="negative_control"),
+                       no_detectable_label=True)  # fmt: skip
+    plain = _row("M", 0.004, (-0.1, 0.1), 0.0, role="negative_control")
+    out = {c["ticker"]: c for c in controls([labelled, plain])}
+    assert out["N"]["passed"] and out["N"]["no_detectable_label"]
+    assert not out["M"]["passed"]
+    assert summarize([labelled, plain])["no_detectable_label"] == 1
+
+
 def test_realized_moves_counts_significant_returns_per_set() -> None:
     rows = [
         _row("A", None, None, 0.05, p=0.001),

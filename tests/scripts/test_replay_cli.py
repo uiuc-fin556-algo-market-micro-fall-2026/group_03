@@ -145,6 +145,7 @@ def test_a_fork_continues_the_parent_like_an_uninterrupted_run(
     f = m["forked_from"]
     assert f["run"] == "parent" and f["checkpoint"] == "2026-11-02.sqlite"
     assert f["clock_time"] == "2026-11-03T00:00:00Z" and f["llm_calls"] > 0
+    assert "reaggregated" not in f  # same config: nothing is re-aggregated at the fork
     # the parent is untouched
     after = {
         p.relative_to(runs / "parent"): p.read_bytes()
@@ -158,6 +159,34 @@ def test_a_fork_continues_the_parent_like_an_uninterrupted_run(
     assert run_argv(cli, whole) == 0
     digest = json.loads((other / "parent" / "run_manifest.json").read_text())["digest"]
     assert m["digest"] == digest
+
+
+def test_a_fork_with_another_config_records_it_and_reaggregates_every_target(
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """7c v2.1: a fork may run a later scenario file (same scenario id). Its manifest records its
+    own config and commit, the parent's stay in ``forked_from``, and every target is
+    re-aggregated at the fork point under the new config."""
+    runs = tmp_path / "runs"
+    assert run_argv(cli, ["--scenario", SCENARIO, "--runs-dir", str(runs), *PARENT,
+                          "--run-id", "parent"]) == 0  # fmt: skip
+    later = tmp_path / "later.yaml"
+    text = (REPO / SCENARIO).read_text(encoding="utf-8")
+    later.write_text(
+        text.replace("  horizon_days: 1\n", "  horizon_days: 1\n  commit_to_views: true\n", 1)
+    )
+    assert later.read_text() != text
+    parent = json.loads((runs / "parent" / "run_manifest.json").read_text())
+    fork = ["--scenario", str(later), "--runs-dir", str(runs), "--end", "2026-11-03T04:00:00Z",
+            "--from-run", "parent", "--run-id", "fork"]  # fmt: skip
+    assert run_argv(cli, fork) == 0
+    m = json.loads((runs / "fork" / "run_manifest.json").read_text())
+    f = m["forked_from"]
+    assert f["parent_config_hash"] == parent["config_hash"] != m["config_hash"]
+    assert f["parent_scenario_path"] == parent["scenario_path"]
+    assert m["scenario_path"] == str(later)
+    assert f["reaggregated"]["at"] == f["clock_time"] == "2026-11-03T00:00:00Z"
+    assert isinstance(f["reaggregated"]["forecasts_changed"], int)
 
 
 def test_a_fork_caps_its_own_calls(

@@ -327,6 +327,20 @@ exactly as before:
 - `repair_rationale_ids: true` makes the estimate tools write a shortened claim id (`clm_017`) out in full when it
   names exactly one cited claim, and refuse at once a rationale that would fail the `rationale_ids` review gate.
 
+Three settings were added in phase 7c v2.1 (two in `research:`, one in `analysis:`); all are off by default, so a
+scenario without them runs exactly as v2:
+- `research.commit_to_views: true` adds a prompt section asking the analysts for a wide, directional estimate when a
+  plausible sourced mechanism exists (and to fix and resubmit a refused proposal), and one asking the reasoning
+  reviewer to accept such an estimate. The verifier then does not flag an estimate for resting on one source when
+  its `sd` is at least `max(exposure_min_sd_multiple x min_prior_sd, |mean|)`.
+- `research.stance_doc_coverage: true` hands every document published before the opening pass to exactly one stance
+  researcher (listed in its context, with a prompt section to read each and claim every policy area in it). During
+  a replay, a new document that names no profiled actor goes to one researcher, picked by its doc id.
+- `analysis.market_prior_from_unpassed: true` (with `aggregation: bayesian`) combines market evidence that did not
+  pass with the research cells, the same way as passed evidence, so a cell research left without a number gets
+  the wide neutral prior blended with it. The forecast's method is then `bayesian_market_prior`, and one that rests
+  on nothing else keeps the label "no detectable effect" (`no_detectable_label`) next to its number.
+
 The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
 `analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse
 to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,
@@ -379,7 +393,9 @@ another dataset folder than the scenario's (for example a seed from `make synth 
 and a resume reuses it. `FROM_RUN=<run_id>` forks a **new** run from that run's latest daily checkpoint, with a new
 `END` (and `ORCH`), so a saved opening research pass is not paid for again; the parent is not changed, `START`
 comes from it, and `MAX_LLM_CALLS` / `MAX_TOKENS` cap the fork's own calls on top of what the parent spent. A
-parent that ends at midnight UTC gives the fork a fresh simulated day. `scenarios/midterms_2026_eval.yaml` is the
+parent that ends at midnight UTC gives the fork a fresh simulated day. A fork may run another scenario file with
+the same scenario id (phase 7c v2.1): its manifest then records its own file, config hash and commit (the
+parent's stay under `forked_from`), and every target is re-aggregated once at the fork point under the new file. `scenarios/midterms_2026_eval.yaml` is the
 scenario for the phase 4e full-system tier (same settings, larger budgets that are still a proposal: see its
 header). Concurrency here defaults to 1
 (`HARNESS_LLM_MAX_CONCURRENCY`), so a replay with the rule orchestrator and a fake LLM is fully repeatable.

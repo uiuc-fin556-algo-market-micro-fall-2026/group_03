@@ -148,6 +148,22 @@ def test_too_few_independent_sources_is_flagged(store: RunStore, claims: list[Cl
     assert gates.overconfidence(view(store), with_price, None, SET, AN).status == "pass"
 
 
+def test_with_commit_to_views_a_wide_one_source_estimate_is_not_flagged(
+    store: RunStore, claims: list[Claim]
+) -> None:
+    """7c v2.1: sd >= max(wide_sd, |mean|) is honest about resting on one source."""
+    one = [claims[0].id]
+    wide = estimate(claim_ids=one, mean=0.02, sd=0.04)
+    assert gates.overconfidence(view(store), wide, None, SET, AN).status == "flag"  # off
+    r = gates.overconfidence(view(store), wide, None, SET, AN, wide_sd=0.04)
+    assert r.status == "pass"
+    narrow = estimate(claim_ids=one, mean=0.05, sd=0.04)  # sd below |mean|
+    r = gates.overconfidence(view(store), narrow, None, SET, AN, wide_sd=0.04)
+    assert r.status == "flag" and "1 distinct source" in r.reasons[0]
+    below = estimate(claim_ids=one, mean=0.01, sd=0.03)  # sd below wide_sd
+    assert gates.overconfidence(view(store), below, None, SET, AN, wide_sd=0.04).status == "flag"
+
+
 def test_narrowing_without_new_evidence_is_flagged(store: RunStore, claims: list[Claim]) -> None:
     old = estimate(sd=0.04)
     new = estimate(version=2, sd=0.03)

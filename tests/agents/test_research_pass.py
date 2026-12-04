@@ -324,3 +324,27 @@ def test_researchers_that_never_finish_leave_budget_for_the_analysts(
     res = run(tmp_path, run_store, Endless(), budget=budget, max_concurrency=1)
     assert all(r.status == "role_budget_exhausted" for r in res.researchers)
     assert all(r.steps > 0 for r in res.analysts)
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_stance_doc_coverage_hands_out_every_document_before_as_of(
+    tmp_path: Path, run_store: RunStore, on: bool
+) -> None:
+    """7c v2.1: each document published by as_of is listed for exactly one researcher."""
+    script = Script()
+    seen: dict[str, str] = {}
+    original = script.respond
+
+    def spy(agent: str, step: int, req: LLMRequest) -> LLMResponse:
+        seen.setdefault(agent, req.system)
+        return original(agent, step, req)
+
+    script.respond = spy  # type: ignore[method-assign]
+    research = "research: {stance_doc_coverage: true}\n" if on else ""
+    run(tmp_path, run_store, script, research=research)
+    docs = [d.doc_id for d in DATA.text.search("", as_of=AS_OF, limit=10_000)]
+    assert docs
+    systems = [seen[a] for a in ("stance_researcher#1", "stance_researcher#2")]
+    for d in docs:
+        listed = sum(f'"doc_id": "{d}"' in s for s in systems)
+        assert listed == (1 if on else 0), d

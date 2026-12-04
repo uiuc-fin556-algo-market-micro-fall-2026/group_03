@@ -343,6 +343,16 @@ class ReplayRunner:
                 raise ReplayError(f"resume settings differ from the run's manifest: {mismatch}")
             if manifest.get("dataset_manifest") != self.data.manifest.model_dump(mode="json"):
                 raise ReplayError("the dataset differs from the one the run was started on")
+            fork = manifest.get("forked_from")
+            if fork is not None and "parent_config_hash" not in fork:
+                # 7c v2.1: the first start of a fork records its own config and commit (a fork
+                # may run a later scenario file); the parent's stay in ``forked_from``
+                fork["parent_config_hash"] = manifest.get("config_hash")
+                fork["parent_scenario_path"] = manifest.get("scenario_path")
+                fork["parent_git_commit"] = manifest.get("git_commit")
+                manifest["config_hash"] = self.config_hash
+                manifest["scenario_path"] = str(self.cfg.source_path)
+                manifest["git_commit"] = self.git_commit
             self._restore()
         elif self._store_path.exists():
             raise ReplayError(f"{self._store_path} exists; use resume or a new run id")
@@ -429,6 +439,8 @@ class ReplayRunner:
             analysis=cfg.analysis,
             verify=cfg.verify,
         )
+        if resume:
+            self._reaggregate_fork(store, manifest, forecaster, setup, now)
         reporter = ChangelogReporter(
             store=store,
             data=self.data,
@@ -525,6 +537,7 @@ class ReplayRunner:
             run_id=self.run_id,
             rules=cfg.scenario.trigger_rules,
             budget=meter.usage,
+            unassigned_docs=cfg.research.stance_doc_coverage,
         )
         bus = EventBus(store, router, _Handler())
         sources = self._sources(setup)
@@ -746,6 +759,32 @@ class ReplayRunner:
         )
         forecaster.update([t.id for t in targets], s.start)
         return setup
+
+    def _reaggregate_fork(
+        self,
+        store: RunStore,
+        manifest: dict[str, Any],
+        forecaster: Forecaster,
+        setup: SetupResult,
+        now: datetime,
+    ) -> None:
+        """7c v2.1: a fork that runs another scenario file than its parent re-aggregates every
+        target at the fork point, so the new settings apply to all of them, not only to those a
+        later event touches. Only while the store is still the parent's checkpoint (a resume of
+        the fork after its first day skips it). A fork of the same file (its run caps may differ,
+        so the config hash may too) writes nothing here."""
+        fork = manifest.get("forked_from") or {}
+        parent = fork.get("parent_scenario_path")
+        if not fork or parent is None or parent == str(self.cfg.source_path):
+            return
+        if iso(now) != fork.get("clock_time"):
+            return
+        rw = forecaster.update([t.id for t in setup.targets], now)
+        fork["reaggregated"] = {"at": iso(now), "forecasts_changed": len(rw.updates)}
+        self._write_manifest(manifest)
+        log.info(
+            "%s: fork re-aggregated %d forecasts at %s", self.run_id, len(rw.updates), iso(now)
+        )
 
     def _opening_market_evidence(
         self,

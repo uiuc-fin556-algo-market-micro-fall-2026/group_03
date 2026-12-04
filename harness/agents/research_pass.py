@@ -21,7 +21,12 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from harness.agents.planner import PlanOutcome, run_planner
-from harness.agents.roles import analyst_groups, run_impact_analyst, run_stance_researcher
+from harness.agents.roles import (
+    analyst_groups,
+    assign_documents,
+    run_impact_analyst,
+    run_stance_researcher,
+)
 from harness.agents.runner import RoleResult
 from harness.agents.setup import SetupResult, set_up
 from harness.core.budget import BudgetMeter, BudgetUsage
@@ -29,7 +34,7 @@ from harness.core.clock import Clock, ReplayClock
 from harness.core.models import ActorProfile, ImpactEstimate, ImpactTarget, Outcome
 from harness.core.scenario_config import ResearchSettings, ScenarioConfig
 from harness.core.timeutils import ensure_utc
-from harness.data.interfaces import DataSource
+from harness.data.interfaces import DataSource, Document
 from harness.llm.client import LLMClient
 from harness.store import RunStore
 from harness.tools import default_registry
@@ -51,6 +56,8 @@ class PassResult:
     not_started: list[str]  # agent ids that got no LLM call (budget exhausted first)
     budget: BudgetUsage
 
+
+COVERAGE_DOC_LIMIT = 100_000  # 7c v2.1: every document before as_of (an empty query matches all)
 
 RoleKind = Literal["planner", "stance_researcher", "impact_analyst", "reporter", "verifier"]
 
@@ -123,6 +130,10 @@ def run_research_pass(
     )
 
     researcher_cap = cap("stance_researcher", len(plan.actor_profiles))
+    assigned: dict[str, list[Document]] = {}
+    if cfg.research.stance_doc_coverage:  # 7c v2.1: every document before as_of, to one each
+        docs = data.text.search("", as_of=as_of, limit=COVERAGE_DOC_LIMIT)
+        assigned = assign_documents(docs, plan.actor_profiles)
 
     def researcher(i: int, profile: ActorProfile) -> Callable[[], RoleResult]:
         return lambda: run_stance_researcher(
@@ -135,6 +146,7 @@ def run_research_pass(
             ctx=ctx(f"stance_researcher#{i}"),
             max_role_tokens=researcher_cap,
             keep_recent_results=keep,
+            assigned=assigned.get(profile.id, []),
         )
 
     researchers = _run_all(

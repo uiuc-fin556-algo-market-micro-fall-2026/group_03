@@ -118,6 +118,7 @@ class ForecastRow(_M):
     ci_high: float | None
     ci_level: float | None
     footnote: str
+    no_detectable_label: bool = False  # 7c v2.1: a market-prior number with no detected effect
 
 
 class MatrixCell(_M):
@@ -291,8 +292,21 @@ def build_report_data(
                 if fct.method == "bayesian_market_led"
                 else ""
             )
+            kind = "passed market evidence"
+            if fct.method == "bayesian_market_prior":  # 7c v2.1
+                kind = "market evidence (passed or not)"
+                led = (
+                    " Market prior: evidence that did not pass was combined with the wide "
+                    "neutral prior where research gave no number."
+                    + (
+                        " No detectable effect: research and markets detected none; the "
+                        "number is the market prior."
+                        if fct.no_detectable_label
+                        else ""
+                    )
+                )
             text = (
-                f"{fct.id}: research prior combined with passed market evidence ({mev}) by "
+                f"{fct.id}: research prior combined with {kind} ({mev}) by "
                 f"precision; {fct.mc_draws} Monte Carlo draws over each driver's probability "
                 f"band and the joint outcome model ({fct.joint_model}); central "
                 f"{fct.ci_level:.0%} interval.{led} Cells {refs}; probabilities {prefs}."
@@ -333,6 +347,7 @@ def build_report_data(
                 ci_high=fct.ci_high,
                 ci_level=fct.ci_level,
                 footnote=fid,
+                no_detectable_label=fct.no_detectable_label,
             )
         )
 
@@ -471,7 +486,10 @@ def render_markdown(data: ReportData) -> str:
         else:
             mean = f"{STATUS_TEXT[f.status]} [^{f.footnote}]"
             interval = "none"
-        rows.append([label, f.status.replace("_", " "), mean, interval])
+        status = f.status.replace("_", " ")
+        if f.no_detectable_label:
+            status += " (no detectable effect)"
+        rows.append([label, status, mean, interval])
     out += _table(["Target", "Status", "Expected effect", "Interval"], rows)
     out.append("")
 

@@ -150,6 +150,12 @@ def review_context(
     )
 
 
+def review_addenda(cfg: ScenarioConfig) -> tuple[str, ...]:
+    """The reasoning reviewer's optional sections (7c v2 exposure facts, 7c v2.1 wide views)."""
+    out: tuple[str, ...] = ("exposure_review",) if cfg.research.exposure_reasoning else ()
+    return out + (("commit_to_views_review",) if cfg.research.commit_to_views else ())
+
+
 def run_reasoning_review(
     cfg: ScenarioConfig,
     setup: SetupResult,
@@ -169,7 +175,7 @@ def run_reasoning_review(
         "reasoning_reviewer",
         scenario=scenario_block(cfg, setup),
         context=review_context(view, est, evidence, trail, at),
-        addenda=("exposure_review",) if cfg.research.exposure_reasoning else (),
+        addenda=review_addenda(cfg),
     )
     ids: list[str] = []
     calls = 0
