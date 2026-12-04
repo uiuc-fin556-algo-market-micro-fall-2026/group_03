@@ -30,6 +30,7 @@ from harness.core.scenario_config import AnalysisSettings, ResearchSettings, Ver
 from harness.core.timeutils import later_dates
 from harness.data.interfaces import DataSource
 from harness.store import StoreView
+from harness.store.logs import ToolCallRecord
 from harness.store.objects import StoreError
 from harness.tools.knowledge import MIN_QUOTE_CHARS, normalise
 from harness.verify.accepted import claim_flags, flagged_citations
@@ -244,12 +245,17 @@ def exposure_basis(
     at: datetime,
     analysis: AnalysisSettings,
     research: ResearchSettings,
+    event_studies: Sequence[ToolCallRecord] = (),
 ) -> GateResult:
     """7c v2: an estimate that rests on labelled exposure facts. Fails when the scenario does not
     allow them, when no sourced claim states the mechanism, when an exposure fact names a time
-    after ``at`` or an entity record not visible at ``at``, or when the sd is under the floor
-    (``exposure_min_sd_multiple`` x ``min_prior_sd``, and at least ``|mean|``). The facts never
-    count as sources: ``overconfidence`` counts only claims and price windows."""
+    after ``at`` or an entity record not visible at ``at``, when the sd is under the floor
+    (``exposure_min_sd_multiple`` x ``min_prior_sd``, and at least ``|mean|``), or when prices
+    contradict it (:func:`harness.tools.control.exposure_contradictions`; ``event_studies`` are
+    the proposer's, up to the estimate). The facts never count as sources: ``overconfidence``
+    counts only claims and price windows."""
+    from harness.tools.control import exposure_contradictions
+
     fails: list[str] = []
     if not research.exposure_reasoning:
         fails.append("exposure reasoning is not enabled for this scenario")
@@ -269,6 +275,14 @@ def exposure_basis(
         )
         if est.sd < floor - 1e-12:
             fails.append(f"sd {est.sd:g} is under the exposure floor {floor:g}")
+        fails += exposure_contradictions(
+            view,
+            target_id=est.target_id,
+            outcome_id=est.outcome_id,
+            mean=est.mean,
+            event_studies=event_studies,
+            alpha=analysis.attribution_alpha,
+        )
     return _gate("exposure_basis", fails)
 
 

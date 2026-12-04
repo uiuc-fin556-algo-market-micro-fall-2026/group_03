@@ -24,6 +24,7 @@ from harness.core.models import (
     ExposureFact,
     ImpactEstimate,
     ImpactTarget,
+    MarketEvidence,
     NonBlankStr,
     Outcome,
     PriceRef,
@@ -31,6 +32,7 @@ from harness.core.models import (
 )
 from harness.core.timeutils import UtcDatetime, later_dates
 from harness.store import StoreError, StoreView
+from harness.store.logs import ToolCallRecord
 from harness.tools.context import ToolContext
 from harness.tools.knowledge import EstimateRow, agent_slug, check_claims_visible
 from harness.tools.registry import LookbackInput, Tool, ToolInput, ToolOutput, ToolRejected
@@ -188,11 +190,123 @@ def exposure_floor(ctx: ToolContext, mean: float) -> float:
     return max(ctx.research.exposure_min_sd_multiple * floor, abs(mean))
 
 
+# 7c v2 veto: the two-sided 95% interval of opening-pass market evidence (z for 0.975)
+EXPOSURE_VETO_Z = 1.959964
+VERIFIER_PREFIXES = ("independent_analyst", "reasoning_reviewer")
+
+
+def proposer_event_studies(
+    logs_rows: Sequence[ToolCallRecord], *, before: datetime
+) -> list[ToolCallRecord]:
+    """The proposer's successful event studies up to ``before`` (the input to check (a))."""
+    return [
+        r
+        for r in logs_rows
+        if r.tool == "event_study" and r.ok and r.result is not None and r.created_at <= before
+    ]
+
+
+def exposure_contradictions(
+    view: StoreView,
+    *,
+    target_id: str,
+    outcome_id: str,
+    mean: float,
+    event_studies: Sequence[ToolCallRecord],
+    alpha: float,
+) -> list[str]:
+    """7c v2 veto: an exposure-based number is refused only on an actual contradiction in prices.
+
+    (a) The proposer ran ``event_study`` on this target (successfully, so with enough data) and
+        none of those studies shows a reaction (every ``p >= alpha``).
+    (b) The opening-pass market evidence for this target and the outcome's driver ran with enough
+        data (``beta`` and ``se``, not ``insufficient_data``), and its 95% interval for the gap
+        ``mu_yes - mu_no`` excludes the gap this estimate implies. The other side's cell is the
+        mean of its current analyst estimates, or 0 when it has none (ASSUMPTION).
+
+    No study, a failed study, ``insufficient_data`` evidence, or an interval that holds the gap:
+    no veto. See docs/decisions.md "7c v2: the exposure veto".
+    """
+    out: list[str] = []
+    target = view.get(target_id)
+    ticker = target.ticker if isinstance(target, ImpactTarget) else None
+    # (a) ASSUMPTION: a reaction in any of the proposer's studies on the target lifts the veto
+    mine = [
+        r
+        for r in event_studies
+        if ticker
+        and (r.result or {}).get("ticker", r.args.get("ticker")) == ticker
+        and isinstance((r.result or {}).get("p_value"), int | float)
+    ]
+    if mine and all(float(r.result["p_value"]) >= alpha for r in mine if r.result):
+        ps = ", ".join(f"{float(r.result['p_value']):.3g}" for r in mine if r.result)
+        out.append(
+            f"your own event study on {ticker} shows no reaction (p {ps}, none below {alpha:g})"
+        )
+    # (b)
+    outcome = view.get(outcome_id)
+    if isinstance(outcome, Outcome) and len(outcome.components) == 1:
+        [(cid, side)] = outcome.components.items()
+        try:
+            rows = view.history(f"mev_{target_id}_{cid}")
+        except StoreError:
+            rows = []
+        opening = [
+            m
+            for m in rows
+            if isinstance(m, MarketEvidence)
+            and m.move_condition_waived
+            and m.status != "insufficient_data"
+            and m.beta is not None
+            and m.se is not None
+        ]
+        if opening:
+            ev = opening[-1]
+            assert ev.beta is not None and ev.se is not None
+            other_ids = [o.id for o in view.query(Outcome) if dict(o.components) == {cid: not side}]
+            others = [
+                e.mean
+                for e in view.query(ImpactEstimate, target_id=target_id)
+                if e.outcome_id in other_ids
+                and e.status == "estimated"
+                and e.mean is not None
+                and not (e.created_by or "").startswith(VERIFIER_PREFIXES)
+            ]
+            other = sum(others) / len(others) if others else 0.0
+            gap = mean - other if side else other - mean
+            lo, hi = ev.beta - EXPOSURE_VETO_Z * ev.se, ev.beta + EXPOSURE_VETO_Z * ev.se
+            if not lo <= gap <= hi:
+                out.append(
+                    f"opening market evidence {ev.id} v{ev.version} puts the {cid} gap "
+                    f"(yes minus no) in [{lo:.4g}, {hi:.4g}] (95%); this estimate implies "
+                    f"{gap:.4g}"
+                )
+    return out
+
+
 def propose_exposure_estimate(
     args: ExposureEstimateIn, ctx: ToolContext, as_of: datetime
 ) -> EstimateRow:
     if not ctx.research.exposure_reasoning:
         raise ToolRejected("rejected", "exposure reasoning is not enabled for this scenario")
+    veto = exposure_contradictions(
+        ctx.store.objects.as_of(as_of),
+        target_id=args.target_id,
+        outcome_id=args.outcome_id,
+        mean=args.mean,
+        event_studies=proposer_event_studies(
+            ctx.store.logs.tool_calls(run_id=ctx.run_id, agent_id=ctx.agent_id),
+            before=ctx.clock.now(),
+        ),
+        alpha=ctx.analysis.attribution_alpha,
+    )
+    if veto:
+        raise ToolRejected(
+            "rejected",
+            "prices contradict this exposure estimate: "
+            + "; ".join(veto)
+            + ". Use declare_no_effect, or propose_estimate with directly sourced evidence.",
+        )
     floor = exposure_floor(ctx, args.mean)
     if args.sd < floor - 1e-12:
         raise ToolRejected(

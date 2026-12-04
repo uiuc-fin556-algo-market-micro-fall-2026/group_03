@@ -2960,3 +2960,35 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **Cost:** a full window needs about 11-12M tokens per run at this rate, so the approved 6M run cap covers half
   of it.
 - **Next:** the user decides. No fix has been made, and the decoy and the criteria are unchanged.
+
+### 2026-12-04 — 7c v2: the exposure veto (the user's fix after seed 101; decoy and criteria unchanged)
+- **Rule** (`harness.tools.control.exposure_contradictions`): an exposure-based estimate is refused only on an
+  actual contradiction in prices. The tool refuses at proposal, and the `exposure_basis` gate repeats the check at
+  review (on the proposer's event studies up to the estimate's `created_at`).
+  - **(a)** The proposer ran `event_study` on the target successfully (so with enough data), and none of those
+    studies shows a reaction (every `p >= attribution_alpha`). ASSUMPTION: one study with a reaction lifts the veto,
+    so a check that worked is never held against the analyst.
+  - **(b)** The opening-pass market evidence for the target and the outcome's driver has numbers (not
+    `insufficient_data`), and its 95% interval `beta +- 1.96 se` excludes the gap the estimate implies (`mu_yes -
+    mu_no`). ASSUMPTION: the other side's cell is the mean of its current analyst estimates, or 0 when there is
+    none.
+  - **Never a veto:** no study, a failed (too-little-data) study, `insufficient_data` evidence, evidence that is not
+    opening-pass, or an interval that holds the gap. Only single-driver outcomes are checked under (b).
+- **Prompt:** one line added to the analysts' exposure addendum (v2 only; the neutrality test passes).
+- **Applied to seed 101's arm B estimates afterwards (no LLM):**
+  - the decoy SYN_DRIL estimate is blocked by (a): its proposer's event study had p 0.87;
+  - the other exposure estimate (SYN_HLTH, a planted effect, not accepted) is blocked by (b): it implied a gap of
+    0.06 against an interval of [0.067, 0.110]. That is too small, not the wrong sign, and the passed market
+    evidence still gives the cell a number.
+- **Dry run on the real v2 dataset** (no LLM; code-only setup and the opening attributor step at 2026-10-20T01:00Z,
+  47 targets x 2 drivers):
+  - **(b) is armed for all 94 pairs:** each has 43 daily bars and status `no_detectable_market_evidence`; none is
+    `insufficient_data`, and none passed.
+  - **The intervals are very wide:** half-width 0.20 to 3.09 in gap units (median 0.60). Only 2 pairs exclude 0
+    (TSM and NBIS on HOUSE_D). For an exposure gap of +-1% to +-3%, **(b) would block 2 of 47 targets**, and then
+    only on one sign (TSM blocks any gap below about +1.2%). At +-5%, 4 targets.
+  - **(a) cannot be computed in advance:** it depends on the analysts' own studies. As a proxy, v1's real runs (stage
+    A, stage B, baseline) contain **no `event_study` call at all**, so on that behaviour (a) would block 0.
+- **A/B rerun plan (approved):** keep 6M per run and score half-windows, to Oct 28. Reuse `ab_A_s101`; run arm B
+  seed 101 again (`ab_B_s101_veto`), then arm A and arm B on seed 102. Total approved spend is raised to 30M
+  (12.0M spent).

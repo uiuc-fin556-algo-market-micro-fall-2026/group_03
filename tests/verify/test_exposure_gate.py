@@ -72,3 +72,42 @@ def test_review_context_shows_facts_only_when_present(store: RunStore, claims: l
         AS_OF + timedelta(hours=3),
     )
     assert "exposure_basis" in with_fact and "model_background" in with_fact
+
+
+# ------------------------------------------------------------------ the veto (7c v2)
+
+
+def test_fails_when_prices_contradict_it(store: RunStore, claims: list[Claim]) -> None:
+    from verify_samples import evidence
+
+    from harness.store.logs import ToolCallRecord
+
+    est = estimate(store, mean=-0.03, sd=0.05, exposure_basis=[BG])
+    view = store.objects.as_of(AS_OF)
+    assert gates.exposure_basis(view, DATA, est, AS_OF, AN, ON).status == "pass"
+    flat = ToolCallRecord(
+        run_id="r",
+        role="impact_analyst",
+        agent_id="impact_analyst#1",
+        tool="event_study",
+        result_summary="event study",
+        result={"ticker": "SYN_ENRG", "p_value": 0.87},
+        ok=True,
+        latency_ms=1.0,
+        as_of=est.created_at,
+        created_at=est.created_at,
+    )
+    r = gates.exposure_basis(view, DATA, est, AS_OF, AN, ON, [flat])
+    assert r.status == "fail" and "shows no reaction" in r.reasons[0]
+    store.objects.put(  # opening-pass evidence: gap in [-0.0096, 0.0296]; -0.03 is outside
+        evidence(
+            passed=False,
+            move_past_threshold=False,
+            move_condition_waived=True,
+            beta=0.01,
+            se=0.01,
+            p_value=0.3,
+        )
+    )
+    r = gates.exposure_basis(store.objects.as_of(AS_OF), DATA, est, AS_OF, AN, ON)
+    assert r.status == "fail" and "opening market evidence" in r.reasons[0]

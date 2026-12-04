@@ -405,7 +405,13 @@ class VerifierPanel:
             g.honest_null(est),
         ]
         if est.exposure_basis:  # 7c v2; absent otherwise, so other reviews are stored as before
-            rows.append(g.exposure_basis(view, self._data, est, at, an, self.cfg.research))
+            from harness.tools.control import proposer_event_studies
+
+            studies = proposer_event_studies(
+                self._store.logs.tool_calls(run_id=self._run_id, agent_id=est.created_by),
+                before=est.created_at,
+            )
+            rows.append(g.exposure_basis(view, self._data, est, at, an, self.cfg.research, studies))
         reasons: list[str] = []
         calls = 0
         is_sampled = False

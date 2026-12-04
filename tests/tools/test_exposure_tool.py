@@ -168,3 +168,133 @@ def test_later_dates() -> None:
     text = "Since 2019; in 2025-06; on Oct 19, 2026; then 2026-10-21, November 2026 and 2027."
     assert later_dates(text, at) == ["2026-10-21", "November 2026", "2027"]
     assert later_dates("No dates here.", at) == []
+
+
+# ------------------------------------------------------------------ the veto (7c v2)
+
+from harness.core.models import MarketEvidence  # noqa: E402
+from harness.store.logs import ToolCallRecord  # noqa: E402
+
+
+def study(ctx: ToolContext, p: float, *, agent: str | None = None, ok: bool = True) -> None:
+    from harness.core.models import ImpactTarget
+
+    tgt = ctx.store.objects.get(TGT)
+    if isinstance(tgt, ImpactTarget) and tgt.ticker is None:  # setup sets it in a replay
+        ctx.store.objects.put(tgt.next_version(created_at=tgt.created_at, ticker="SYN_ENRG"))
+    ctx.store.logs.log_tool_call(
+        ToolCallRecord(
+            run_id=ctx.run_id,
+            role="impact_analyst",
+            agent_id=agent or ctx.agent_id,
+            tool="event_study",
+            args={"ticker": "SYN_ENRG"},
+            result_summary="event study",
+            result={"ticker": "SYN_ENRG", "car": 0.001, "se": 0.004, "p_value": p} if ok else None,
+            ok=ok,
+            error=None if ok else "insufficient_data: too few bars",
+            latency_ms=1.0,
+            as_of=ctx.as_of,
+            created_at=ctx.clock.now() - timedelta(minutes=1),
+        )
+    )
+
+
+def opening(ctx: ToolContext, **kw: Any) -> None:
+    base: dict[str, Any] = dict(
+        id=f"mev_{TGT}_C",
+        created_at=ctx.as_of - timedelta(days=5),
+        target_id=TGT,
+        contract_id="C",
+        venue="VENUE_A",
+        as_of=ctx.as_of - timedelta(days=5),
+        lookback_start=ctx.as_of - timedelta(days=60),
+        status="no_detectable_market_evidence",
+        move_past_threshold=False,
+        move_condition_waived=True,
+        residual_significant=False,
+        placebo_clear=False,
+        move_pts=0.0,
+        beta=0.002,
+        se=0.005,
+        p_value=0.7,
+        placebo_p=0.6,
+        n=300,
+    )
+    ctx.store.objects.put(MarketEvidence.model_validate(base | kw))
+
+
+def refused(res: ToolResult) -> str:
+    assert not res.ok and res.error is not None
+    return res.error.message
+
+
+def test_veto_a_own_event_study_showing_no_reaction(reg: Registry, ctx: ToolContext) -> None:
+    study(ctx, 0.87)
+    assert "shows no reaction" in refused(call(reg, ctx))
+
+
+def test_veto_a_is_lifted_by_a_study_that_shows_a_reaction(reg: Registry, ctx: ToolContext) -> None:
+    study(ctx, 0.87)
+    study(ctx, 0.01)
+    assert call(reg, ctx).ok
+
+
+def test_veto_a_needs_the_proposers_own_successful_study(reg: Registry, ctx: ToolContext) -> None:
+    study(ctx, 0.87, agent="impact_analyst#2")  # someone else's
+    study(ctx, 0.87, ok=False)  # too little data: not a contradiction
+    assert call(reg, ctx).ok
+
+
+def test_veto_b_opening_interval_excludes_the_implied_gap(reg: Registry, ctx: ToolContext) -> None:
+    opening(ctx)  # gap interval 0.002 +- 1.96 x 0.005 = [-0.0078, 0.0118]
+    assert "opening market evidence" in refused(call(reg, ctx, mean=-0.03, sd=0.05))
+    assert call(reg, ctx, mean=-0.005, sd=0.04).ok  # inside: no contradiction
+
+
+def test_veto_b_uses_the_other_sides_estimate_for_the_gap(reg: Registry, ctx: ToolContext) -> None:
+    from harness.core.models import Outcome
+
+    ctx.store.objects.put(
+        Outcome(id="out_C_no", created_at=ctx.as_of, label="C no", components={"C": False})
+    )
+    ctx.store.objects.put(
+        ImpactEstimate(
+            id="est_impact_analyst-3_out_C_no_" + TGT,
+            created_at=ctx.as_of,
+            outcome_id="out_C_no",
+            target_id=TGT,
+            status="estimated",
+            mean=-0.03,
+            sd=0.05,
+            horizon=timedelta(days=1),
+            method="test",
+            created_by="impact_analyst#3",
+        )
+    )
+    opening(ctx)
+    assert call(reg, ctx, mean=-0.03, sd=0.05).ok  # gap 0: inside the interval
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        dict(
+            status="insufficient_data",
+            residual_significant=None,
+            placebo_clear=None,
+            beta=None,
+            se=None,
+            p_value=None,
+            placebo_p=None,
+            n=0,
+            note="placebo: too few shifts",
+        ),
+        dict(move_condition_waived=False),  # not opening-pass evidence
+    ],
+)
+def test_veto_b_needs_opening_evidence_with_enough_data(
+    reg: Registry, ctx: ToolContext, kw: dict[str, Any]
+) -> None:
+    opening(ctx, **kw)
+    assert call(reg, ctx, mean=-0.03, sd=0.05).ok
