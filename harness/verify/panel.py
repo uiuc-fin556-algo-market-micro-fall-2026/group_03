@@ -54,7 +54,6 @@ from harness.core.models import (
     GateResult,
     ImpactEstimate,
     MarketEvidence,
-    Outcome,
     Verification,
     VerificationOutcome,
 )
@@ -276,22 +275,8 @@ class VerifierPanel:
         )
 
     def _evidence_for(self, view: StoreView, est: ImpactEstimate) -> list[MarketEvidence]:
-        """Market evidence the estimate uses: cited through market claims, or combined (4c)."""
-        out: dict[str, MarketEvidence] = {}
-        for c in g.cited_claims(view, est).values():
-            if isinstance(c, Claim) and c.source_id.startswith("mev_"):
-                mid, ver = g.parse_mev_ref(c.source_id)
-                m = view.get(mid, ver)
-                if isinstance(m, MarketEvidence):
-                    out[f"{m.id}@v{m.version}"] = m
-        if self.cfg.analysis.aggregation == "bayesian":
-            outcome = view.get(est.outcome_id)
-            if isinstance(outcome, Outcome) and len(outcome.components) == 1:
-                [cid] = outcome.components
-                m = view.get(f"mev_{est.target_id}_{cid}")
-                if isinstance(m, MarketEvidence) and m.status == "passed":
-                    out[f"{m.id}@v{m.version}"] = m
-        return list(out.values())
+        """Market evidence the estimate uses (:func:`harness.verify.gates.evidence_used`)."""
+        return g.evidence_used(view, est, self.cfg.analysis.aggregation)
 
     def _review_evidence(self, m: MarketEvidence, at: datetime, event: Event) -> Verification:
         rows = [g.market_evidence_point_in_time(m, at), g.placebo([m], self.cfg.analysis)]
@@ -405,13 +390,7 @@ class VerifierPanel:
             g.honest_null(est),
         ]
         if est.exposure_basis:  # 7c v2; absent otherwise, so other reviews are stored as before
-            from harness.tools.control import proposer_event_studies
-
-            studies = proposer_event_studies(
-                self._store.logs.tool_calls(run_id=self._run_id, agent_id=est.created_by),
-                before=est.created_at,
-            )
-            rows.append(g.exposure_basis(view, self._data, est, at, an, self.cfg.research, studies))
+            rows.append(g.exposure_basis(view, self._data, est, at, an, self.cfg.research))
         reasons: list[str] = []
         calls = 0
         is_sampled = False

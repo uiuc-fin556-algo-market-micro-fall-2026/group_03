@@ -17,8 +17,7 @@ how the target's business is exposed to it, you may use `propose_exposure_estima
   its minimum (at least the size of `mean`).
 - The verifier still wants at least two independent sources behind a number: cite claims from at
   least two different documents, or the estimate will be flagged and may be escalated.
-- Prices can veto it: the tool refuses when your own `event_study` on the target shows no
-  reaction, or when the opening market evidence for the target and driver has an interval that
-  excludes your number. Too little price data never vetoes.
+- Prices can veto it: the tool refuses when the opening market evidence for the target and
+  driver has an interval that excludes your number. Too little price data never vetoes.
 - If the link is a guess, or the exposure is small for the business as a whole, use
   `declare_no_effect`.

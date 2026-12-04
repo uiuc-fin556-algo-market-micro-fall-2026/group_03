@@ -2992,3 +2992,57 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
 - **A/B rerun plan (approved):** keep 6M per run and score half-windows, to Oct 28. Reuse `ab_A_s101`; run arm B
   seed 101 again (`ab_B_s101_veto`), then arm A and arm B on seed 102. Total approved spend is raised to 30M
   (12.0M spent).
+
+### 2026-12-04 — 7c v2: A/B ended; veto check (a) dropped; rationale-id repair; the decoy is a known limitation
+- **The user's direction:** get v2 producing real estimates on the existing House x Senate setup, with no new scope.
+  The reasoning reviewer is not tightened. The veto stays only for an actual price contradiction. Fix the
+  shortened-id slip so cells do not end up pending. Record the decoy as a known limitation, with no more synthetic
+  rounds.
+- **A/B record (all runs stopped at the 6M cap or at the end of Oct 28; scored as they stand):**
+
+  | run | code | stop | null control | recovery (5 planted cells) |
+  |---|---|---|---|---|
+  | `ab_A_s101` | v1 | Oct 28 17:00 | pass (0 of 4) | 2 within 1 se, 2 outside, 1 missed, 0 wrong sign |
+  | `ab_B_s101` | v2, no veto | Oct 28 09:00 | **fail**: decoy `estimated` (exposure estimate) | 2 / 2 / 1, 0 wrong sign |
+  | `ab_B_s101_veto` | v2 + veto (a)+(b) | Oct 23 01:00 | **fail**: decoy `pending` (an escalated null) | 2 / 1 / 2, 0 wrong sign |
+  | `ab_A_s102` | v1 | Oct 29 00:00 | **fail**: decoy `estimated` (plain `propose_estimate`) | 2 / 3 / 0, 0 wrong sign |
+  | `ab_B_s102` | v2 + veto | stopped by the user (124 calls) | not scored | not scored |
+
+  Spend: 24.69M tokens of the approved 30M (1,700 calls plus one aborted start of about 10k tokens).
+- **What the decoy showed (known limitation, not fixed):**
+  - The decoy is identical to SYN_ENRG on everything but its prices.
+  - The reasoning reviewer (the unchanged v1 prompt) rejects an analyst's "no source names this company" null as
+    "not evidence that it is unaffected" and asks for a small, wide estimate. Analysts then give the decoy a number.
+  - This happens **with the v1 code too** (`ab_A_s102`, through `propose_estimate` citing the two pledges), so it
+    is not caused by exposure reasoning, though exposure reasoning gives it another path.
+  - The veto's check (a) blocked the decoy's exposure estimate in `ab_B_s101_veto`. The reviewer then rejected the
+    analyst's null twice, and a rationale-id slip escalated it, leaving the cell `pending`.
+  - **Reading for the real run:** a "no detectable effect" on a company that no source names, but that shares a
+    sector with one that is named, may be turned into a small number by review pressure. Treat small, wide
+    estimates on such targets with caution.
+- **Veto check (a) dropped (the user's rule: loosen it if it would block most targets):**
+  - No-cost proxy on the real v2 dataset: the `event_study` tool for each of the 47 targets at each of the 29 policy
+    summary dates before the start. 1,269 of 1,363 studies fail for too little data (fewer than 40 bars before the
+    date), which never vetoes. **Of the 94 that run, 94.7% show no reaction (p >= 0.05).** An analyst who checks
+    one recent pledge date would therefore block about 45 of 47 targets.
+  - "No reaction to a pledge" is also not a contradiction of an outcome effect: it is in different units, and code
+    cannot tell which outcome a pledge points to. So (a) cannot be narrowed to an actual contradiction, and it is
+    removed.
+  - **The veto is now check (b) only.** The opening-pass market evidence with numbers must have a 95% gap interval
+    that excludes the estimate's implied gap. On the real v2 dataset (dry run above), all 94 pairs are armed, but
+    the intervals are wide (median half-width 0.60). **(b) would block 2 of 47 targets** (TSM, NBIS on HOUSE_D) for
+    exposure gaps of +-1% to +-3%, and only on one sign.
+- **Rationale-id repair** (`research.repair_rationale_ids`, a new post-v1 setting, off by default):
+  - The estimate tools write out a shortened claim id when it names exactly one cited claim: `clm_5_001` matches a
+    cited id ending `-5_001`, and `clm_017` one ending `_017`. Ambiguous or unmatched ids are left as written.
+  - The tools then run the unchanged `rationale_ids` gate on the proposal and refuse it at once if it fails, so the
+    analyst fixes it in the same run instead of in revise rounds that end in escalation. The gate and the reviewer
+    are unchanged.
+  - `gates.evidence_used` (moved from the panel, same logic) gives the tool and the gate the same evidence set.
+  - **Measured on past runs:**
+    - shortened ids were 134 of the 170 `rationale_ids` failures (41 of the 50 escalations), in two shapes,
+      `clm_NNN` and `clm_N_NNN`;
+    - of the 35 escalated reviews with a `rationale_ids` failure (v1 real runs and the A/B), expansion alone
+      repairs 28;
+    - the other 7 mention a visible id the estimate does not cite or use, and would now be refused at proposal.
+- **Off still means v1:** the FakeLLM mini replay digests equal `real-replay-v1` (checked again).

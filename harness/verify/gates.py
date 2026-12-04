@@ -24,13 +24,13 @@ from harness.core.models import (
     GateResult,
     ImpactEstimate,
     MarketEvidence,
+    Outcome,
     VersionedModel,
 )
 from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
 from harness.core.timeutils import later_dates
 from harness.data.interfaces import DataSource
 from harness.store import StoreView
-from harness.store.logs import ToolCallRecord
 from harness.store.objects import StoreError
 from harness.tools.knowledge import MIN_QUOTE_CHARS, normalise
 from harness.verify.accepted import claim_flags, flagged_citations
@@ -141,6 +141,25 @@ def operator_flag(view: StoreView, est: ImpactEstimate) -> GateResult:
     return _gate("operator_flag", fails)
 
 
+def evidence_used(view: StoreView, est: ImpactEstimate, aggregation: str) -> list[MarketEvidence]:
+    """Market evidence the estimate uses: cited through market claims, or combined (4c)."""
+    out: dict[str, MarketEvidence] = {}
+    for c in cited_claims(view, est).values():
+        if isinstance(c, Claim) and c.source_id.startswith("mev_"):
+            mid, ver = parse_mev_ref(c.source_id)
+            m = _get(view, mid, ver)
+            if isinstance(m, MarketEvidence):
+                out[f"{m.id}@v{m.version}"] = m
+    if aggregation == "bayesian":
+        outcome = _get(view, est.outcome_id)
+        if isinstance(outcome, Outcome) and len(outcome.components) == 1:
+            [cid] = outcome.components
+            m = _get(view, f"mev_{est.target_id}_{cid}")
+            if isinstance(m, MarketEvidence) and m.status == "passed":
+                out[f"{m.id}@v{m.version}"] = m
+    return list(out.values())
+
+
 def rationale_ids(
     view: StoreView,
     data: DataSource,
@@ -245,15 +264,13 @@ def exposure_basis(
     at: datetime,
     analysis: AnalysisSettings,
     research: ResearchSettings,
-    event_studies: Sequence[ToolCallRecord] = (),
 ) -> GateResult:
     """7c v2: an estimate that rests on labelled exposure facts. Fails when the scenario does not
     allow them, when no sourced claim states the mechanism, when an exposure fact names a time
     after ``at`` or an entity record not visible at ``at``, when the sd is under the floor
     (``exposure_min_sd_multiple`` x ``min_prior_sd``, and at least ``|mean|``), or when prices
-    contradict it (:func:`harness.tools.control.exposure_contradictions`; ``event_studies`` are
-    the proposer's, up to the estimate). The facts never count as sources: ``overconfidence``
-    counts only claims and price windows."""
+    contradict it (:func:`harness.tools.control.exposure_contradictions`). The facts never count
+    as sources: ``overconfidence`` counts only claims and price windows."""
     from harness.tools.control import exposure_contradictions
 
     fails: list[str] = []
@@ -280,8 +297,6 @@ def exposure_basis(
             target_id=est.target_id,
             outcome_id=est.outcome_id,
             mean=est.mean,
-            event_studies=event_studies,
-            alpha=analysis.attribution_alpha,
         )
     return _gate("exposure_basis", fails)
 

@@ -116,11 +116,20 @@ class ResearchSettings(BaseModel):
     exposure_min_sd_multiple: float = Field(default=2.0, gt=0.0)
     # Run the market attributor's code step once per driver in a replay's opening pass.
     opening_market_evidence: bool = False
+    # Estimate tools expand a shortened claim id in the rationale (clm_017, clm_5_001) to the one
+    # cited claim it names, then refuse a rationale that still fails the rationale_ids gate, so
+    # the analyst fixes it in the same run instead of in review rounds (7c v2).
+    repair_rationale_ids: bool = False
 
 
 # Fields added after real-replay-v1; their defaults reproduce v1's behaviour.
 POST_V1_RESEARCH_FIELDS = frozenset(
-    {"exposure_reasoning", "exposure_min_sd_multiple", "opening_market_evidence"}
+    {
+        "exposure_reasoning",
+        "exposure_min_sd_multiple",
+        "opening_market_evidence",
+        "repair_rationale_ids",
+    }
 )
 
 

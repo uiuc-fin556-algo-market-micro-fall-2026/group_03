@@ -14,6 +14,7 @@ proposal or null from the same agent is its next version. See docs/decisions.md.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Literal, Self
@@ -32,7 +33,6 @@ from harness.core.models import (
 )
 from harness.core.timeutils import UtcDatetime, later_dates
 from harness.store import StoreError, StoreView
-from harness.store.logs import ToolCallRecord
 from harness.tools.context import ToolContext
 from harness.tools.knowledge import EstimateRow, agent_slug, check_claims_visible
 from harness.tools.registry import LookbackInput, Tool, ToolInput, ToolOutput, ToolRejected
@@ -122,6 +122,48 @@ def _visible(view: StoreView, object_id: str, kind: type[VersionedModel]) -> boo
         return False
 
 
+# 7c v2 (research.repair_rationale_ids): shortened claim ids the analysts write, e.g. clm_017
+# or clm_5_001 for clm_stance_researcher-5_001. Full ids start with a letter after "clm_".
+SHORT_CLAIM_ID = re.compile(r"\bclm_(\d+(?:_\d+)?)\b")
+
+
+def expand_short_claim_ids(text: str, cited: Sequence[str]) -> str:
+    """Each shortened claim id that names exactly one cited claim, written out in full.
+
+    ``clm_5_001`` matches a cited id ending ``-5_001``; ``clm_017`` one ending ``_017``. A short
+    id matching none or several is left as written (the rationale_ids gate then reports it).
+    """
+
+    def full(m: re.Match[str]) -> str:
+        short, rest = m.group(0), m.group(1)
+        if short in cited:
+            return short
+        hits = [c for c in cited if c.endswith("-" + rest)] or [
+            c for c in cited if c.endswith("_" + rest)
+        ]
+        return hits[0] if len(hits) == 1 else short
+
+    return SHORT_CLAIM_ID.sub(full, text)
+
+
+def _check_rationale_ids(
+    ctx: ToolContext, view: StoreView, est: ImpactEstimate, at: datetime
+) -> None:
+    """The rationale_ids gate, run at proposal so the analyst fixes it now (7c v2)."""
+    from harness.verify import gates
+
+    used = gates.evidence_used(view, est, ctx.analysis.aggregation)
+    res = gates.rationale_ids(view, ctx.data, est, at, used)
+    if res.status == "fail":
+        raise ToolRejected(
+            "rejected",
+            "rationale: "
+            + "; ".join(res.reasons)
+            + ". Write each id in full exactly as stored, cite what you mention, or leave the id "
+            "out.",
+        )
+
+
 def _store_estimate(
     ctx: ToolContext,
     as_of: datetime,
@@ -162,11 +204,15 @@ def _store_estimate(
         created_by=ctx.agent_id,
         exposure_basis=list(exposure_basis),
     )
+    if ctx.research.repair_rationale_ids and rationale:
+        fields["rationale"] = expand_short_claim_ids(rationale, args.claim_ids)
     previous = ctx.store.objects.get(est_id)
     if isinstance(previous, ImpactEstimate):
         est = previous.next_version(created_at=ctx.clock.now(), **fields)
     else:
         est = ImpactEstimate.model_validate({"id": est_id, "created_at": ctx.clock.now(), **fields})
+    if ctx.research.repair_rationale_ids:
+        _check_rationale_ids(ctx, view, est, as_of)
     ctx.store.objects.put(est)
     return EstimateRow.of(est)
 
@@ -195,55 +241,27 @@ EXPOSURE_VETO_Z = 1.959964
 VERIFIER_PREFIXES = ("independent_analyst", "reasoning_reviewer")
 
 
-def proposer_event_studies(
-    logs_rows: Sequence[ToolCallRecord], *, before: datetime
-) -> list[ToolCallRecord]:
-    """The proposer's successful event studies up to ``before`` (the input to check (a))."""
-    return [
-        r
-        for r in logs_rows
-        if r.tool == "event_study" and r.ok and r.result is not None and r.created_at <= before
-    ]
-
-
 def exposure_contradictions(
     view: StoreView,
     *,
     target_id: str,
     outcome_id: str,
     mean: float,
-    event_studies: Sequence[ToolCallRecord],
-    alpha: float,
 ) -> list[str]:
     """7c v2 veto: an exposure-based number is refused only on an actual contradiction in prices.
 
-    (a) The proposer ran ``event_study`` on this target (successfully, so with enough data) and
-        none of those studies shows a reaction (every ``p >= alpha``).
-    (b) The opening-pass market evidence for this target and the outcome's driver ran with enough
-        data (``beta`` and ``se``, not ``insufficient_data``), and its 95% interval for the gap
-        ``mu_yes - mu_no`` excludes the gap this estimate implies. The other side's cell is the
-        mean of its current analyst estimates, or 0 when it has none (ASSUMPTION).
+    The opening-pass market evidence for this target and the outcome's driver ran with enough
+    data (``beta`` and ``se``, not ``insufficient_data``), and its 95% interval for the gap
+    ``mu_yes - mu_no`` excludes the gap this estimate implies. The other side's cell is the mean
+    of its current analyst estimates, or 0 when it has none (ASSUMPTION).
 
-    No study, a failed study, ``insufficient_data`` evidence, or an interval that holds the gap:
-    no veto. See docs/decisions.md "7c v2: the exposure veto".
+    ``insufficient_data`` evidence, evidence that is not opening-pass, a non-single-driver outcome
+    or an interval that holds the gap: no veto. (Check (a), "the proposer's own event study shows
+    no reaction", was dropped: a pledge-day reaction is not in the estimate's units or direction,
+    and on the real data it would block most targets. See docs/decisions.md "7c v2: the exposure
+    veto".)
     """
     out: list[str] = []
-    target = view.get(target_id)
-    ticker = target.ticker if isinstance(target, ImpactTarget) else None
-    # (a) ASSUMPTION: a reaction in any of the proposer's studies on the target lifts the veto
-    mine = [
-        r
-        for r in event_studies
-        if ticker
-        and (r.result or {}).get("ticker", r.args.get("ticker")) == ticker
-        and isinstance((r.result or {}).get("p_value"), int | float)
-    ]
-    if mine and all(float(r.result["p_value"]) >= alpha for r in mine if r.result):
-        ps = ", ".join(f"{float(r.result['p_value']):.3g}" for r in mine if r.result)
-        out.append(
-            f"your own event study on {ticker} shows no reaction (p {ps}, none below {alpha:g})"
-        )
-    # (b)
     outcome = view.get(outcome_id)
     if isinstance(outcome, Outcome) and len(outcome.components) == 1:
         [(cid, side)] = outcome.components.items()
@@ -294,11 +312,6 @@ def propose_exposure_estimate(
         target_id=args.target_id,
         outcome_id=args.outcome_id,
         mean=args.mean,
-        event_studies=proposer_event_studies(
-            ctx.store.logs.tool_calls(run_id=ctx.run_id, agent_id=ctx.agent_id),
-            before=ctx.clock.now(),
-        ),
-        alpha=ctx.analysis.attribution_alpha,
     )
     if veto:
         raise ToolRejected(

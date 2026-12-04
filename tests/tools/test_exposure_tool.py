@@ -229,20 +229,9 @@ def refused(res: ToolResult) -> str:
     return res.error.message
 
 
-def test_veto_a_own_event_study_showing_no_reaction(reg: Registry, ctx: ToolContext) -> None:
+def test_an_event_study_showing_no_reaction_does_not_veto(reg: Registry, ctx: ToolContext) -> None:
+    """Check (a) was dropped: a pledge-day non-reaction is not a contradiction."""
     study(ctx, 0.87)
-    assert "shows no reaction" in refused(call(reg, ctx))
-
-
-def test_veto_a_is_lifted_by_a_study_that_shows_a_reaction(reg: Registry, ctx: ToolContext) -> None:
-    study(ctx, 0.87)
-    study(ctx, 0.01)
-    assert call(reg, ctx).ok
-
-
-def test_veto_a_needs_the_proposers_own_successful_study(reg: Registry, ctx: ToolContext) -> None:
-    study(ctx, 0.87, agent="impact_analyst#2")  # someone else's
-    study(ctx, 0.87, ok=False)  # too little data: not a contradiction
     assert call(reg, ctx).ok
 
 

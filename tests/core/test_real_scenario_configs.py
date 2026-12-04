@@ -260,7 +260,7 @@ def test_the_synthetic_ab_arms_differ_only_in_the_v2_settings() -> None:
 
     a = _yaml(SCENARIOS / "midterms_2026_ab_v1.yaml")
     b = _yaml(SCENARIOS / "midterms_2026_ab_v2.yaml")
-    added = {k: b["research"].pop(k) for k in sorted(POST_V1_RESEARCH_FIELDS)}
+    added = {k: b["research"].pop(k) for k in sorted(POST_V1_RESEARCH_FIELDS) if k in b["research"]}
     assert added == {
         "exposure_min_sd_multiple": 2.0,
         "exposure_reasoning": True,
