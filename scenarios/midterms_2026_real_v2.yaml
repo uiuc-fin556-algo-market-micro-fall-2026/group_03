@@ -1,0 +1,149 @@
+# 2026 US midterms, RECORDED replay v2 (phase 7c v2). Real Kalshi markets and real companies.
+# Status: FROZEN for run real-replay-v2 (phase 7c v2, 2026-12-04). A copy of midterms_2026_real.yaml (frozen for
+# real-replay-v1) that differs ONLY in: this header, `dataset` (midterms_2026_real_v2: Kalshi history from
+# 2026-08-17 and the policy summaries), and the four post-v1 `research` settings at the end of that section. A test
+# checks this (tests/core/test_real_scenario_configs.py). v1 stays the primary result; v2 was designed after v1's
+# results were seen (docs/decisions.md "7c v2: plan approved" and the entries after it).
+#
+# Companion files: the v1 ones (contracts, actors, targets), unchanged; the dataset is built from
+# midterms_2026_real_v2.build.yaml (`make build-real CONFIG=scenarios/midterms_2026_real_v2.build.yaml`). The
+# evaluation reads midterms_2026_real.targets.yaml (pass --targets).
+#
+# Run plan (docs/decisions.md "7c v2 freeze"), same shape as v1: window 2026-10-20T01:00Z -> 2026-11-05T00:00Z,
+# step 1h, LLM orchestrator, model claude-opus-5-5, STOP_ON_BUDGET=1. Stage A (plumbing slice to
+# 2026-10-21T00:00Z, then a fork to 2026-11-03T00:00Z) has 3,000 calls / 30M tokens in total; stage B (fork to
+# 2026-11-05T00:00Z) 1,500 / 15M; the RuleOrchestrator baseline (fork of the slice) 1,500 / 15M. The run caps
+# below are v1's frozen values; the stage caps are set on the command line, as in v1.
+
+id: scn_midterms_2026_real
+question: >-
+  How would control of the House and the Senate affect these companies?
+dataset: data/recorded/midterms_2026_real_v2
+
+# Driver contract ids in the dataset (midterms_2026_real.contracts.yaml), venue kalshi.
+drivers:
+  - HOUSE_D   # Democrats win the House in 2026 (Kalshi CONTROLH-2026-D)
+  - SENATE_D  # Democrats win the Senate in 2026 (Kalshi CONTROLS-2026-D)
+
+driver_labels:
+  HOUSE_D: {yes_label: D wins House, no_label: R holds House}
+  SENATE_D: {yes_label: D wins Senate, no_label: R holds Senate}
+
+# All 47 stocks of the equity manifest, in its order. Each becomes one ImpactTarget (tgt_<ticker>).
+targets:
+  - EQIX  # Equinix
+  - DLR   # Digital Realty
+  - IRM   # Iron Mountain
+  - CRWV  # CoreWeave
+  - NBIS  # Nebius Group
+  - ORCL  # Oracle
+  - VRT   # Vertiv
+  - ETN   # Eaton
+  - PWR   # Quanta Services
+  - NVT   # nVent Electric
+  - DELL  # Dell Technologies
+  - SMCI  # Super Micro Computer
+  - ANET  # Arista Networks
+  - TSLA  # Tesla
+  - FLNC  # Fluence Energy
+  - NEE   # NextEra Energy
+  - BE    # Bloom Energy
+  - GEV   # GE Vernova
+  - CEG   # Constellation Energy
+  - VST   # Vistra
+  - CAT   # Caterpillar
+  - CMI   # Cummins
+  - NVDA  # NVIDIA
+  - AVGO  # Broadcom
+  - AMD   # Advanced Micro Devices
+  - MRVL  # Marvell Technology
+  - MU    # Micron Technology
+  - TSM   # Taiwan Semiconductor Manufacturing Company
+  - AMAT  # Applied Materials
+  - ASML  # ASML Holding
+  - ALAB  # Astera Labs
+  - LRCX  # Lam Research
+  - KLAC  # KLA
+  - MSFT  # Microsoft
+  - AMZN  # Amazon
+  - GOOGL # Alphabet
+  - META  # Meta Platforms
+  - WMT   # Walmart
+  - COST  # Costco Wholesale
+  - PG    # Procter & Gamble
+  - KO    # Coca-Cola
+  - PEP   # PepsiCo
+  - MCD   # McDonald's
+  - JPM   # JPMorgan Chase
+  - BAC   # Bank of America
+  - UNH   # UnitedHealth Group
+  - JNJ   # Johnson & Johnson
+
+domain_tags: [us_politics, midterms_2026, recorded]
+
+trigger_rules:
+  min_move_pts: 5.0          # probability points, 0-100 (as in the synthetic eval; not tuned on these quotes)
+  window: PT1H               # ISO 8601 duration
+  debounce: PT30M
+  liquidity_floor: 0.0       # contracts traded in the window; the quality report found no reverting jumps
+  heartbeat: PT24H           # scheduled sweep
+  material_mean_change: 0.5  # sds of the old forecast
+
+budget:
+  per_event: 400000             # tokens (47 targets: about 6x the synthetic eval's 150000)
+  per_day: 12000000             # tokens; holds the opening pass's day
+  max_llm_calls_per_event: 40
+  max_llm_calls_per_day: 1200   # holds the opening pass's day (about 1,000 calls expected)
+  max_llm_calls_per_run: 2000   # stage A cap; stage B and the baseline set their own on the command line
+  max_tokens_per_run: 20000000  # stage A cap
+  max_steps_per_role: 12
+
+research:
+  analyst_group_size: 4      # targets per impact analyst (12 analysts for 47 targets)
+  min_target_score: 0.5      # target discovery only
+  horizon_days: 1            # one horizon for every estimate: one trading day (daily bars)
+  # venue_of_record: unset   # one venue (kalshi)
+  keep_recent_results: 3
+  role_token_shares:
+    planner: 0.05
+    stance_researcher: 0.35
+    impact_analyst: 0.40
+    reporter: 0.05
+    verifier: 0.10
+  # 7c v2, post-v1 settings (docs/decisions.md 7c v2 entries; all off in v1):
+  exposure_reasoning: true          # propose_exposure_estimate, with the price-contradiction veto
+  exposure_min_sd_multiple: 2.0     # sd >= max(2 x min_prior_sd, |mean|)
+  opening_market_evidence: true     # attributor once per driver at the start; move condition waived there only
+  repair_rationale_ids: true        # shortened claim ids written out; failing rationales refused at proposal
+
+analysis:
+  factor_ids: [MKT, SECTOR_TECH, RATES]  # few, for about 11 daily driver moves; VOL is stamped 16:15 and never used
+  confound_factor_sd: 3.0
+  placebo_windows: 1000
+  bootstrap_draws: 1000
+  event_estimation_bars: 40   # daily bars: about two months; at most 44 exist before 2026-10-20
+  event_window_bars: 1        # the next daily close
+  hac_lags: null              # the rule floor(4 (n/100)^(2/9))
+  attribution_alpha: 0.05
+  attribution_lookback_days: null  # all history up to as_of
+  multiple_testing: holm
+  aggregation: bayesian
+  mc_draws: 20000
+  band_fallback_spread: 0.10  # no bid/ask in the recorded quotes: this spread is used every time
+  neutral_prior_sd: 0.10
+  min_prior_sd: 0.02
+  copula_lookback_days: 60
+  copula_min_obs: 48
+  forecast_shape: true
+
+verify:
+  enabled: true
+  verify_threshold: 0.25
+  double_estimate_min_change: 1.0
+  double_estimate_sample_rate: 0.2
+  double_estimate_threshold: 2.0
+  min_independent_sources: 2
+  max_revisions: 2
+  escalate_change: 3.0
+  high_confidence: 0.8
+  same_gate_failures: 3

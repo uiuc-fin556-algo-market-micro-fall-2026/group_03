@@ -3046,3 +3046,33 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
       repairs 28;
     - the other 7 mention a visible id the estimate does not cite or use, and would now be refused at proposal.
 - **Off still means v1:** the FakeLLM mini replay digests equal `real-replay-v1` (checked again).
+
+### 2026-12-04 — 7c v2 freeze: the real v2 replay's run config (`real-replay-v2`)
+- **Phase:** 7c v2. User go on 2026-12-04 (freeze, plumbing slice, stage A; stop after stage A).
+- **Frozen:** `scenarios/midterms_2026_real_v2.yaml`, tagged `real-replay-v2` before any real v2 LLM run. It is a
+  copy of the v1 scenario that differs only in:
+  - its header;
+  - `dataset: data/recorded/midterms_2026_real_v2`;
+  - four post-v1 research settings, all on: `exposure_reasoning`, `exposure_min_sd_multiple` 2.0,
+    `opening_market_evidence` and `repair_rationale_ids`.
+
+  A test checks this. Same id, drivers, labels, targets, trigger rules, budget fields, analysis, verifier and model
+  (`claude-opus-5-5`). The companion files (contracts, actors, targets) are v1's and unchanged. The dataset is
+  built from `midterms_2026_real_v2.build.yaml` (173,661 quotes, 132 documents).
+- **Run plan** (same shape as v1; step 1h; `ORCH=llm`; `STOP_ON_BUDGET=1`; `HARNESS_LLM_MAX_CONCURRENCY=2`):
+  1. **Plumbing slice** `START=2026-10-20T01:00:00Z END=2026-10-21T00:00:00Z`, with stage A's total caps on the
+     command line (`MAX_LLM_CALLS=3000 MAX_TOKENS=30000000`). It is judged by `run_health.py` only.
+  2. **Stage A:** a fork of the slice (`FROM_RUN`) to `2026-11-03T00:00:00Z`, with 3,000 calls / 30M tokens minus
+     the slice's usage. If the slice is not clean, stop and report.
+  3. **Stop after stage A.** Report how many of the 47 targets have a number, a null or pending, before stage B
+     (user's request). Stage B (1,500 / 15M) and the baseline (1,500 / 15M) each need their own go.
+
+  The file's own run caps stay at v1's frozen 2,000 / 20M, and the stage caps are set on the command line, as in
+  v1. The per-event and per-day caps are v1's (400k / 40 calls; 12M / 1,200 calls).
+- **Seen at freeze time** (no target numbers): a no-LLM smoke replay (`HARNESS_LLM_BACKEND=fake`, scratch folder)
+  over the whole window. It ran 17 days with no degraded day: 55 document events (v1 had 40: the policy summaries
+  inside the window), 15 heartbeats, 2 resolutions and the same 2 market moves as v1 (SENATE_D, 2026-11-04 00:00Z
+  and 02:00Z). The opening pass wrote 94 market-evidence records, all with the move condition waived. (Their
+  statuses were already reported in the veto dry run: all `no_detectable_market_evidence`.)
+- **Evaluation:** v1's rules and code (`harness/eval/recorded.py`) unchanged, with
+  `--targets scenarios/midterms_2026_real.targets.yaml`, reported separately from v1.

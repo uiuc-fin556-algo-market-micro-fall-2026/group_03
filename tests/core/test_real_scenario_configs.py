@@ -275,3 +275,45 @@ def test_the_synthetic_ab_arms_differ_only_in_the_v2_settings() -> None:
     )
     for name in ("midterms_2026_ab_v1.yaml", "midterms_2026_ab_v2.yaml"):
         load_scenario(SCENARIOS / name, created_at=T0)
+
+
+# ------------------------------------------------------------------ 7c v2 freeze (real-replay-v2)
+
+V2 = SCENARIOS / "midterms_2026_real_v2.yaml"
+
+
+def test_v2_scenario_differs_from_v1_only_where_marked() -> None:
+    from harness.core.scenario_config import POST_V1_RESEARCH_FIELDS
+
+    assert "Status: FROZEN for run real-replay-v2" in V2.read_text(encoding="utf-8")
+    v1, v2 = _yaml(SCENARIO), _yaml(V2)
+    assert v2.pop("dataset") == "data/recorded/midterms_2026_real_v2"
+    v1.pop("dataset")
+    added = {k: v2["research"].pop(k) for k in sorted(POST_V1_RESEARCH_FIELDS)}
+    assert added == {
+        "exposure_min_sd_multiple": 2.0,
+        "exposure_reasoning": True,
+        "opening_market_evidence": True,
+        "repair_rationale_ids": True,
+    }
+    assert v1 == v2
+
+
+def test_v2_scenario_loads_with_every_setting_written_out() -> None:
+    from harness.core.models import Budget, TriggerRules
+    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+
+    cfg = load_scenario(V2, created_at=T0)
+    assert cfg.dataset == Path("data/recorded/midterms_2026_real_v2")
+    assert cfg.target_tickers == load_scenario(SCENARIO, created_at=T0).target_tickers
+    raw = _yaml(V2)
+    for name, model in {
+        "trigger_rules": TriggerRules,
+        "budget": Budget,
+        "research": ResearchSettings,
+        "analysis": AnalysisSettings,
+        "verify": VerifySettings,
+    }.items():
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+    r = cfg.research
+    assert r.exposure_reasoning and r.opening_market_evidence and r.repair_rationale_ids
