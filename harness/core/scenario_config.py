@@ -129,6 +129,9 @@ class ResearchSettings(BaseModel):
     # which reads it and writes claims for every sector or policy area in it; during a replay a
     # new document that names no profiled actor is routed to one researcher (by its doc id).
     stance_doc_coverage: bool = False
+    # 7c v2.2 (docs/decisions.md "7c v2.2"). Off by default. propose_exposure_estimate widens an
+    # sd below its floor to the floor and says so in its result, instead of refusing the call.
+    exposure_widen_sd: bool = False
 
 
 # Fields added after real-replay-v1; their defaults reproduce v1's behaviour.
@@ -144,6 +147,10 @@ POST_V1_RESEARCH_FIELDS = frozenset(
 POST_V2_FIELDS: dict[str, frozenset[str]] = {
     "research": frozenset({"commit_to_views", "stance_doc_coverage"}),
     "analysis": frozenset({"market_prior_from_unpassed"}),
+}
+# Fields added after real-replay-v2.1 (7c v2.2); their defaults reproduce v2.1's behaviour.
+POST_V2_1_FIELDS: dict[str, frozenset[str]] = {
+    "research": frozenset({"exposure_widen_sd"}),
 }
 
 

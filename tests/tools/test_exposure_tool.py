@@ -287,3 +287,78 @@ def test_veto_b_needs_opening_evidence_with_enough_data(
 ) -> None:
     opening(ctx, **kw)
     assert call(reg, ctx, mean=-0.03, sd=0.05).ok
+
+
+# ------------------------------------------------------------------ 7c v2.2: widen, not refuse
+
+WIDEN = ResearchSettings(exposure_reasoning=True, exposure_widen_sd=True)
+
+
+@pytest.mark.parametrize(("mean", "sd", "floor"), [(-0.03, 0.039, 0.04), (-0.08, 0.07, 0.08)])
+def test_with_widening_a_narrow_sd_is_stored_at_the_floor(
+    reg: Registry, ctx: ToolContext, mean: float, sd: float, floor: float
+) -> None:
+    args: dict[str, Any] = {
+        "outcome_id": OUT,
+        "target_id": TGT,
+        "mean": mean,
+        "sd": sd,
+        "horizon_days": 1.0,
+        "claim_ids": ["clm_a"],
+        "method": "mechanism plus exposure",
+        "rationale": "the sourced rule cuts output; most of the target's revenue comes from it",
+        "exposure_basis": [{"kind": "model_background", "text": "Most revenue is from it."}],
+    }
+    res = reg.call("a", "propose_exposure_estimate", args, replace(ctx, research=WIDEN))
+    assert res.ok, res.error
+    [est] = ctx.store.objects.query(ImpactEstimate)
+    assert est.sd == pytest.approx(floor) and est.mean == mean
+    assert res.result is not None and res.result["sd"] == pytest.approx(floor)
+    assert f"sd {sd:g} was below the minimum" in res.result["note"]
+    assert f"widened to {floor:g}" in res.result["note"]
+
+
+def test_with_widening_a_wide_sd_is_unchanged_and_has_no_note(
+    reg: Registry, ctx: ToolContext
+) -> None:
+    res = reg.call(
+        "a",
+        "propose_exposure_estimate",
+        {
+            "outcome_id": OUT,
+            "target_id": TGT,
+            "mean": -0.03,
+            "sd": 0.05,
+            "horizon_days": 1.0,
+            "claim_ids": ["clm_a"],
+            "method": "m",
+            "rationale": "r",
+            "exposure_basis": [{"kind": "model_background", "text": "Most revenue is from it."}],
+        },
+        replace(ctx, research=WIDEN),
+    )
+    assert res.ok and res.result is not None
+    assert res.result["sd"] == 0.05 and "note" not in res.result
+
+
+def test_widening_does_not_bypass_the_other_checks(reg: Registry, ctx: ToolContext) -> None:
+    res = reg.call(
+        "a",
+        "propose_exposure_estimate",
+        {
+            "outcome_id": OUT,
+            "target_id": TGT,
+            "mean": -0.03,
+            "sd": 0.01,
+            "horizon_days": 1.0,
+            "claim_ids": ["clm_a"],
+            "method": "m",
+            "rationale": "r",
+            "exposure_basis": [
+                {"kind": "model_background", "text": "After the vote in December 2026 it fell."}
+            ],
+        },
+        replace(ctx, research=WIDEN),
+    )
+    assert not res.ok and "later time" in (res.error.message if res.error else "")
+    assert ctx.store.objects.query(ImpactEstimate) == []

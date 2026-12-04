@@ -168,10 +168,14 @@ def analyst_context(
 
 
 def exposure_addenda(cfg: ScenarioConfig) -> tuple[str, ...]:
-    """The analysts' optional prompt sections: exposure reasoning (7c v2) and committing to a
-    wide, directional view (7c v2.1), each when the scenario turns it on."""
-    out: tuple[str, ...] = ("exposure_reasoning",) if cfg.research.exposure_reasoning else ()
-    return out + (("commit_to_views",) if cfg.research.commit_to_views else ())
+    """The analysts' optional prompt sections: exposure reasoning (7c v2), the widened sd (7c
+    v2.2) and committing to a wide, directional view (7c v2.1), each when the scenario turns it
+    on."""
+    r = cfg.research
+    out: tuple[str, ...] = ("exposure_reasoning",) if r.exposure_reasoning else ()
+    if r.exposure_reasoning and r.exposure_widen_sd:  # 7c v2.2
+        out += ("exposure_widen_sd",)
+    return out + (("commit_to_views",) if r.commit_to_views else ())
 
 
 def run_impact_analyst(

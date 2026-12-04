@@ -19,7 +19,12 @@ from harness.tools.control import TOOLS
 ROOT = Path(__file__).resolve().parents[2]
 ADDENDA = ("exposure_reasoning", "exposure_review")
 # 7c v2.1: held to the same rule (generic, sector-neutral)
-V21_ADDENDA = ("commit_to_views", "commit_to_views_review", "stance_doc_coverage")
+V21_ADDENDA = (
+    "commit_to_views",
+    "commit_to_views_review",
+    "stance_doc_coverage",
+    "exposure_widen_sd",
+)
 DOMAIN = re.compile(r"election|senate|house|candidate|party|congress", re.IGNORECASE)
 # Sector words: none may appear, so the text cannot steer towards a sector (v1's moves included).
 SECTORS = re.compile(

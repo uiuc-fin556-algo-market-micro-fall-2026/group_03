@@ -3247,3 +3247,60 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     over the outcome probabilities at Oct 20.
   - One state at Oct 20 01:00 is not a run: no news, market move or review after the opening pass reached it.
   - The caveats of the v1 entry (one election is one draw, correlated moves, no power factor) all apply.
+
+### 2026-12-04 — 7c v2.2: widen a narrow exposure sd; raise the per-day cap; full-run estimate
+- **Phase:** 7c v2.2, user request 2026-12-04. Built and frozen. **Not run:** it waits for the user's budget go.
+- **1. Widen, not refuse** (`research.exposure_widen_sd`, post-v2.1, off by default, `POST_V2_1_FIELDS`):
+  - When an `sd` is below the floor `max(exposure_min_sd_multiple x min_prior_sd, |mean|)`,
+    `propose_exposure_estimate` stores the estimate at the floor and returns a `note` saying so.
+  - The requested `sd` stays in the tool-call log. Every other check (veto, rationale ids, later dates, entity
+    records) refuses as before.
+  - The analysts get a short, sector-neutral prompt section (`exposure_widen_sd`): do not call again only to widen.
+  - **Why:** in v2.1's opening pass 174 calls were refused for a narrow `sd` (the analysts gave about 0.012
+    against a floor of 0.04 or more), and the resubmissions were a large share of the 8.6M analyst tokens.
+  - The estimate's rationale is not changed, so it may still name the narrower `sd` the analyst meant.
+- **2. Per-day caps raised** in the v2.2 file: 20M tokens and 2,000 calls (v2.1: 12M and 1,200), so the opening
+  pass and its day fit. Per-event caps are unchanged (400k tokens, 40 calls).
+  - The run caps in the file (1,600 calls, 26M tokens) sit just above the high estimate. `MAX_LLM_CALLS` and
+    `MAX_TOKENS` on the command line override them.
+  - Per-role token caps are shares of the run cap, so the cap the user approves also sets them.
+- **3. Full-run estimate**, 2026-10-20T01:00Z to 2026-11-03T00:00Z. This is a model from measured inputs, not a
+  bound; the script is in the session scratchpad, `v22/estimate.py`.
+  - **Inputs:** v2.1's opening (724 calls, 12.0M tokens, incomplete), its per-call sizes by role, 174 narrow
+    refusals, 1.7 review calls per reviewed estimate, and 45 estimates still waiting.
+  - **Inputs, events:** v1's events in the same window (19 new-source, 13 heartbeats; 228 calls, 3.1M tokens), and
+    34 documents in the window.
+  - **Opening pass:** 630 to 820 calls, 9.5M to 12.8M tokens. Low: each refusal cost one analyst turn. High: half,
+    plus 15% for analysts using the freed steps. Both add the 45 waiting reviews.
+  - **Events:** low has 32 events at v1's mix and v2.1's call sizes, about 7.8 calls and 150k tokens each. High has
+    50 events (every document routed, plus 3 market moves), with analysts rerun 3 times as often and each new
+    number reviewed: about 11 calls and 210k tokens each.
+  - **Total:** about **880 to 1,390 calls** and **14.4M to 23.5M tokens**.
+  - **Hard ceiling from the caps:** the opening's day is at most 20M and each event at most 400k. With 50 events
+    that is about 40M, which the run cap stops long before.
+- **No-LLM check** on the real v2 dataset (script `v22/check.py`):
+  - Opening state under v2.2: 47 numbers (all labelled), 0 null, 0 pending.
+  - v2.1's 174 refused narrow-`sd` proposals, sent again through the v2.2 tool on a copy of its store, gave:
+    - 170 stored, widened 1.1x to 10x (median 2.7x);
+    - 4 still refused (2 price vetoes, 2 rationale ids).
+  - Re-aggregated at 01:00Z, that store has 47 numbers, 0 null, 0 pending.
+  - FakeLLM mini replay digests are unchanged: off still means v1 (rule `43dc306d…`, llm `8a77a024…`,
+    verified `34445500…`).
+- **Tests:** tool (widened at the floor with a note; a wide `sd` unchanged without one; other checks still refuse),
+  prompt section (follows its setting; sector-neutral), scenario files (v2.2 differs from v2.1 only in the header,
+  the four budget caps and the new setting; every setting written out), and the earlier freezes still load.
+
+### 2026-12-04 — 7c v2.2 freeze: `real-replay-v2.2`
+- **Frozen:** `scenarios/midterms_2026_real_v2_2.yaml`, tagged `real-replay-v2.2` before any v2.2 LLM run. It is a
+  copy of the v2.1 file (unchanged, still tagged `real-replay-v2.1`) that differs only in:
+  - its header;
+  - `budget.per_day` 20M, `max_llm_calls_per_day` 2,000, `max_llm_calls_per_run` 1,600 and `max_tokens_per_run`
+    26M;
+  - `research.exposure_widen_sd: true`.
+
+  A test checks this. Same scenario id and dataset (`midterms_2026_real_v2`).
+- **Run plan, on the user's budget go only:**
+  - A fresh run from 2026-10-20T01:00Z to 2026-11-03T00:00Z, `ORCH=llm`, `STOP_ON_BUDGET=1`, concurrency 2, on
+    the caps the user approves.
+  - Only 7.97M of stage A's 30M approval is left, below the estimate's low end, so the run needs a new approval.
+  - If it hits a cap, stop and report.

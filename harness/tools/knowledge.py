@@ -108,12 +108,15 @@ class EstimateRow(ToolOutput):
     rationale: str | None
     created_by: str | None
     exposure_basis: list[dict[str, Any]] | None = None  # 7c v2; left out when there is none
+    note: str | None = None  # 7c v2.2: what the tool changed (a widened sd); left out when none
 
     @model_serializer(mode="wrap")
     def _drop_empty_exposure(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
-        if isinstance(data, dict) and self.exposure_basis is None:
-            data.pop("exposure_basis", None)
+        if isinstance(data, dict):
+            for key in ("exposure_basis", "note"):
+                if getattr(self, key) is None:
+                    data.pop(key, None)
         return data
 
     @classmethod

@@ -321,7 +321,16 @@ def propose_exposure_estimate(
             + ". Use declare_no_effect, or propose_estimate with directly sourced evidence.",
         )
     floor = exposure_floor(ctx, args.mean)
-    if args.sd < floor - 1e-12:
+    sd, note = args.sd, None
+    if args.sd < floor - 1e-12 and ctx.research.exposure_widen_sd:
+        # 7c v2.2: widen to the floor instead of refusing (the request stays in the tool log)
+        sd = floor
+        note = (
+            f"sd {args.sd:g} was below the minimum for an estimate that rests on an exposure "
+            f"fact; it was widened to {floor:g} and stored. Propose again only if the widened "
+            "interval no longer says what you mean."
+        )
+    elif args.sd < floor - 1e-12:
         raise ToolRejected(
             "rejected",
             f"sd {args.sd:g} is too narrow for an estimate that rests on an exposure fact: "
@@ -338,17 +347,18 @@ def propose_exposure_estimate(
         elif f.entity_id:
             raise ToolRejected("rejected", "entity_id is only for an entity_record fact")
         facts.append(ExposureFact(kind=f.kind, text=f.text, entity_id=f.entity_id))
-    return _store_estimate(
+    row = _store_estimate(
         ctx,
         as_of,
         args,
         status="estimated",
         mean=args.mean,
-        sd=args.sd,
+        sd=sd,
         method=args.method,
         rationale=args.rationale,
         exposure_basis=facts,
     )
+    return row if note is None else row.model_copy(update={"note": note})
 
 
 def declare_no_effect(args: NoEffectIn, ctx: ToolContext, as_of: datetime) -> EstimateRow:

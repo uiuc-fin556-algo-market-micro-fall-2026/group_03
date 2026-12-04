@@ -48,6 +48,11 @@ def test_analyst_and_reviewer_sections_follow_the_settings() -> None:
     both = cfg(commit_to_views=True, exposure_reasoning=True)
     assert exposure_addenda(both) == ("exposure_reasoning", "commit_to_views")
     assert review_addenda(both) == ("exposure_review", "commit_to_views_review")
+    # 7c v2.2: the widened-sd section, only with exposure reasoning on
+    widen = cfg(commit_to_views=True, exposure_reasoning=True, exposure_widen_sd=True)
+    assert exposure_addenda(widen) == ("exposure_reasoning", "exposure_widen_sd", "commit_to_views")
+    assert exposure_addenda(cfg(exposure_widen_sd=True)) == ()
+    assert review_addenda(widen) == review_addenda(both)
 
 
 def test_the_commit_section_overrides_the_null_preference_and_asks_to_resubmit() -> None:

@@ -341,6 +341,12 @@ scenario without them runs exactly as v2:
   the wide neutral prior blended with it. The forecast's method is then `bayesian_market_prior`, and one that rests
   on nothing else keeps the label "no detectable effect" (`no_detectable_label`) next to its number.
 
+One setting was added in phase 7c v2.2, off by default (a scenario without it runs exactly as v2.1):
+- `research.exposure_widen_sd: true` (with `exposure_reasoning`) makes `propose_exposure_estimate` store an `sd`
+  below its minimum at the minimum, and say so in the result's `note`, instead of refusing the call. The requested
+  `sd` stays in the tool-call log. The analysts get a short prompt section saying so. Every other check still
+  refuses as before.
+
 The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
 `analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse
 to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,

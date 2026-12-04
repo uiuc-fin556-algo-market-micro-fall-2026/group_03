@@ -61,6 +61,7 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
     from harness.core.models import Budget, TriggerRules
     from harness.core.scenario_config import (
         POST_V1_RESEARCH_FIELDS,
+        POST_V2_1_FIELDS,
         POST_V2_FIELDS,
         AnalysisSettings,
         ResearchSettings,
@@ -78,8 +79,10 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
         "verify": VerifySettings,
     }
     for name, model in sections.items():
-        added_later = POST_V2_FIELDS.get(name, frozenset()) | (
-            POST_V1_RESEARCH_FIELDS if name == "research" else frozenset()
+        added_later = (
+            POST_V2_FIELDS.get(name, frozenset())
+            | POST_V2_1_FIELDS.get(name, frozenset())
+            | (POST_V1_RESEARCH_FIELDS if name == "research" else frozenset())
         )
         missing = set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - added_later
         assert not missing, (name, missing)
@@ -87,6 +90,7 @@ def test_scenario_is_frozen_with_every_setting_written_out() -> None:
     research = ResearchSettings()
     assert not research.exposure_reasoning and not research.opening_market_evidence
     assert not research.commit_to_views and not research.stance_doc_coverage
+    assert not research.exposure_widen_sd
     assert not AnalysisSettings().market_prior_from_unpassed
 
 
@@ -307,6 +311,7 @@ def test_v2_scenario_differs_from_v1_only_where_marked() -> None:
 def test_v2_scenario_loads_with_every_setting_written_out() -> None:
     from harness.core.models import Budget, TriggerRules
     from harness.core.scenario_config import (
+        POST_V2_1_FIELDS,
         POST_V2_FIELDS,
         AnalysisSettings,
         ResearchSettings,
@@ -324,7 +329,7 @@ def test_v2_scenario_loads_with_every_setting_written_out() -> None:
         "analysis": AnalysisSettings,
         "verify": VerifySettings,
     }.items():
-        later = POST_V2_FIELDS.get(name, frozenset())
+        later = POST_V2_FIELDS.get(name, frozenset()) | POST_V2_1_FIELDS.get(name, frozenset())
         assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - later, name
     r = cfg.research
     assert r.exposure_reasoning and r.opening_market_evidence and r.repair_rationale_ids
@@ -356,7 +361,12 @@ def test_v2_1_scenario_differs_from_v2_only_where_marked() -> None:
 
 def test_v2_1_scenario_loads_with_every_setting_written_out() -> None:
     from harness.core.models import Budget, TriggerRules
-    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+    from harness.core.scenario_config import (
+        POST_V2_1_FIELDS,
+        AnalysisSettings,
+        ResearchSettings,
+        VerifySettings,
+    )
 
     cfg = load_scenario(V21, created_at=T0)
     assert cfg.dataset == Path("data/recorded/midterms_2026_real_v2")
@@ -371,6 +381,60 @@ def test_v2_1_scenario_loads_with_every_setting_written_out() -> None:
         "analysis": AnalysisSettings,
         "verify": VerifySettings,
     }.items():
-        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+        later = POST_V2_1_FIELDS.get(name, frozenset())
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"} - later, name
     r = cfg.research
     assert r.commit_to_views and r.stance_doc_coverage and cfg.analysis.market_prior_from_unpassed
+    assert not r.exposure_widen_sd  # v2.1 as frozen
+
+
+# ---------------------------------------------------------- 7c v2.2 freeze (real-replay-v2.2)
+
+V22 = SCENARIOS / "midterms_2026_real_v2_2.yaml"
+V22_BUDGET = {
+    "per_day": 20_000_000,
+    "max_llm_calls_per_day": 2000,
+    "max_llm_calls_per_run": 1600,
+    "max_tokens_per_run": 26_000_000,
+}
+
+
+def test_v2_2_scenario_differs_from_v2_1_only_where_marked() -> None:
+    from harness.core.scenario_config import POST_V2_1_FIELDS
+
+    assert "Status: FROZEN for run real-replay-v2.2" in V22.read_text(encoding="utf-8")
+    v21, v22 = _yaml(V21), _yaml(V22)
+    added = {
+        f"{section}.{k}": v22[section].pop(k)
+        for section, keys in POST_V2_1_FIELDS.items()
+        for k in sorted(keys)
+    }
+    assert added == {"research.exposure_widen_sd": True}
+    raised = {k: v22["budget"].pop(k) for k in V22_BUDGET}
+    assert raised == V22_BUDGET
+    for k in V22_BUDGET:
+        v21["budget"].pop(k)
+    assert v21 == v22
+
+
+def test_v2_2_scenario_loads_with_every_setting_written_out() -> None:
+    from harness.core.models import Budget, TriggerRules
+    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+
+    cfg = load_scenario(V22, created_at=T0)
+    assert cfg.dataset == Path("data/recorded/midterms_2026_real_v2")
+    assert cfg.scenario.id == load_scenario(V21, created_at=T0).scenario.id
+    raw = _yaml(V22)
+    for name, model in {
+        "trigger_rules": TriggerRules,
+        "budget": Budget,
+        "research": ResearchSettings,
+        "analysis": AnalysisSettings,
+        "verify": VerifySettings,
+    }.items():
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+    r, b = cfg.research, cfg.scenario.budget
+    assert r.exposure_widen_sd and r.exposure_reasoning and r.commit_to_views
+    # the opening pass's day fits: v2.1 used 724 calls / 12.0M before its per-day cap stopped it
+    assert b.per_day > 12_004_566 and b.max_llm_calls_per_day > 724
+    assert (b.per_event, b.max_llm_calls_per_event) == (400_000, 40)  # unchanged
