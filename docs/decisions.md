@@ -3218,3 +3218,32 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - verifier: 131 accepted, 45 awaiting review (the budget stopped the panel), 1 escalated.
 - **Forecast status at 2026-10-20T01:00Z:** 47 of 47 targets have a number, none labelled "no detectable effect";
   0 null, 0 pending. Numbers are not recorded here.
+
+### 2026-12-04 — 7c v2.1 evaluation: the opening state, beside v1
+- **Accepted** (user, 2026-12-04): v2.1 stage A's state at 2026-10-20T01:00Z
+  (`runs/replay_20261204T040625Z_dee666`, stopped at the per-day cap) is v2.1's result. No more v2.1 run.
+- **Evaluation code** (no frozen rule changed):
+  - `evaluate_run(..., state_at=)` reads a run at an accepted state before the clear time: its evidence as stored
+    then, still conditioned on the realized outcome and scored against the same realized returns. An unfinished
+    run is read only this way, and only at or before its last stored forecast. The report names the run read early.
+  - `--compare-run` puts a second LLM run where the rule baseline was, with labels; the report goes only into the
+    first run's folder, so v1's own `real-eval.md` is unchanged. The negative-control table shows both runs'
+    numbers. A "labelled no detectable effect" row was added to the summary tables.
+- **Run:** v2.1 read at 2026-10-20T01:00Z beside the v1 LLM run (stages A+B,
+  `runs/replay_20261202T233632Z_133258`), targets `scenarios/midterms_2026_real.targets.yaml`, same clear time
+  (2026-11-04T01:16Z, both D). Report: `runs/replay_20261204T040625Z_dee666/real-eval.md` (git-ignored); per-target
+  and control numbers stay there.
+- **Result (1 trading day):**
+  - v2.1 has 47 numbers (none labelled), against v1's 47 nulls, so v1 has nothing to score.
+  - Primary 23: 80% coverage 19/23, 95% 21/23; mean error −0.046; mean absolute error 0.063 against 0.061 for a
+    zero-effect forecast; sign right 14/23.
+  - All 47: 80% coverage 41/47, 95% 44/47; mean absolute error 0.053 against 0.048 for zero; sign right 25/47.
+  - The six 80% misses are all power, grid and data-center names: the sector drop no estimate foresaw.
+- **Reading:**
+  - The coverage comes from wide intervals (median 80% width 0.25 against a mean absolute realized move of about
+    0.05), not from accurate means. The means do no better than zero and the signs are close to a coin flip.
+  - **Negative controls:** all four have unlabelled numbers, so all four fail the accepted rule (v1: all pass,
+    trivially). Their realized-row numbers differ from the stored forecasts' numbers in the run log, which average
+    over the outcome probabilities at Oct 20.
+  - One state at Oct 20 01:00 is not a run: no news, market move or review after the opening pass reached it.
+  - The caveats of the v1 entry (one election is one draw, correlated moves, no power factor) all apply.

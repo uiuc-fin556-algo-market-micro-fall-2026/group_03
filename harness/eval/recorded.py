@@ -23,6 +23,12 @@ them as written:
 - **Negative controls:** ``role: negative_control`` should be "no detectable effect".
 - **Stability:** forecast versions per target from the changelog, split by trigger kind.
 
+A run that stopped before ``T`` can be read at an earlier ``state_at`` instead, when the user has
+accepted that state as the run's result (7c v2.1): the evidence as stored at ``state_at``, still
+conditioned on the realized outcome and scored against the same realized returns. The report
+says so next to the run. The second run can be another LLM run instead of the rule baseline
+(``labels``); the JSON keys stay ``llm`` and ``rule``, and ``labels`` names what they hold.
+
 Also shown, and labelled as added after the freeze (before any result was computed): the mean
 absolute error against that of a zero-effect forecast, the event-study p-value of each realized
 abnormal return, and the escalation analysis the user asked for (estimates whose review was
@@ -48,6 +54,7 @@ import yaml
 from harness.agents.setup import outcome_id
 from harness.core.models import DriverMarket, Forecast, ImpactEstimate, ImpactTarget
 from harness.core.scenario_config import ScenarioConfig, load_scenario
+from harness.core.timeutils import ensure_utc
 from harness.data.filestore import FileStoreAdapter
 from harness.data.interfaces import DataSource
 from harness.eval.math_tier import to_jsonable
@@ -252,14 +259,17 @@ class RunEval:
     escalations: dict[str, Any]
     llm: dict[str, int]
     extra: dict[str, Any] = field(default_factory=dict)
+    state_at: str | None = None  # set when the run is read before the clear time (7c v2.1)
 
 
-def _open(run_dir: Path) -> tuple[dict[str, Any], ScenarioConfig, FileStoreAdapter]:
+def _open(
+    run_dir: Path, *, allow_unfinished: bool = False
+) -> tuple[dict[str, Any], ScenarioConfig, FileStoreAdapter]:
     path = run_dir / "run_manifest.json"
     if not path.is_file():
         raise RecordedEvalError(f"{run_dir}: no run_manifest.json")
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    if not manifest.get("finished"):
+    if not manifest.get("finished") and not allow_unfinished:
         raise RecordedEvalError(f"{run_dir}: the run did not finish")
     cfg = load_scenario(Path(manifest["scenario_path"]), created_at=parse_time(manifest["start"]))
     data = FileStoreAdapter(Path(manifest.get("dataset_path") or cfg.dataset))
@@ -351,9 +361,14 @@ def escalation_analysis(
 
 
 def evaluate_run(
-    run_dir: Path, roles: dict[str, TargetRole], *, clear: ClearTime | None = None
+    run_dir: Path,
+    roles: dict[str, TargetRole],
+    *,
+    clear: ClearTime | None = None,
+    state_at: datetime | None = None,
 ) -> tuple[RunEval, ClearTime]:
-    manifest, cfg, data = _open(run_dir)
+    # an unfinished run is read only at an accepted state it reached (checked below)
+    manifest, cfg, data = _open(run_dir, allow_unfinished=state_at is not None)
     sc = cfg.scenario
     end = parse_time(manifest["end"])
     run_id = manifest["run_id"]
@@ -363,11 +378,30 @@ def evaluate_run(
         markets = store.objects.as_of(end).query(DriverMarket)
         if clear is None:
             clear = clear_time(data, {m.contract_id: m.venue for m in markets})
-        if end < clear.at:
+        read_at = clear.at
+        if state_at is not None:
+            read_at = ensure_utc(state_at)
+            if not parse_time(manifest["start"]) <= read_at < clear.at:
+                raise RecordedEvalError(
+                    f"{run_dir}: state_at {read_at} is not between the run's start and the clear "
+                    "time"
+                )
+        elif end < clear.at:
             raise RecordedEvalError(f"{run_dir}: the run ends {end}, before the clear time")
-        view = store.objects.as_of(clear.at)
+        if not manifest.get("finished"):
+            reached = max(
+                (f.created_at for f in store.objects.as_of(end).query(Forecast)), default=None
+            )
+            if reached is None or read_at > reached:
+                raise RecordedEvalError(
+                    f"{run_dir}: the run did not finish and its last forecast is at {reached}, "
+                    f"before state_at {read_at}"
+                )
+        view = store.objects.as_of(read_at)
         end_view = store.objects.as_of(end)
         targets = sorted(view.query(ImpactTarget), key=lambda t: t.id)
+        if not targets:
+            raise RecordedEvalError(f"{run_dir}: no targets stored at {read_at}")
         fc = Forecaster(
             store,
             data,
@@ -376,7 +410,7 @@ def evaluate_run(
             analysis=cfg.analysis,
             verify=cfg.verify,
         )
-        agg = fc.compute([t.id for t in targets], clear.at, fixed=dict(clear.realized))
+        agg = fc.compute([t.id for t in targets], read_at, fixed=dict(clear.realized))
         by_target = {f.target_id: f for f in agg.forecasts}
         realized_outcomes = {outcome_id(c, v) for c, v in clear.realized.items()}
         rows = []
@@ -437,6 +471,7 @@ def evaluate_run(
                 "calls": len(calls),
                 "tokens": sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in calls),
             },
+            state_at=None if state_at is None else read_at.isoformat(),
         )
     return ev, clear
 
@@ -587,13 +622,22 @@ def evaluate(
     targets_file: Path,
     *,
     synthetic_runs: list[Path] = (),  # type: ignore[assignment]
+    llm_state_at: datetime | None = None,
+    labels: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    """``llm_state_at``: read the first run at that time (module docstring). ``labels``: names
+    for the two runs (keys of :data:`DEFAULT_LABELS`) when the second is not the rule baseline."""
     roles = load_target_roles(targets_file)
-    llm, clear = evaluate_run(llm_run, roles)
-    base, _ = evaluate_run(baseline_run, roles, clear=clear)
+    if llm_state_at is None:
+        llm, clear = evaluate_run(llm_run, roles)
+        base, _ = evaluate_run(baseline_run, roles, clear=clear)
+    else:  # the clear time comes from the second run, which reached it
+        base, clear = evaluate_run(baseline_run, roles)
+        llm, _ = evaluate_run(llm_run, roles, clear=clear, state_at=llm_state_at)
     affected = affected_targets(base)
     affected_realized = affected_targets(base, realized_only=True)
     out = {
+        "labels": {**DEFAULT_LABELS, **(labels or {})},
         "clear": asdict(clear),
         "runs": {"llm": _run_dict(llm), "rule": _run_dict(base)},
         "comparison": compare(llm, base),
@@ -630,6 +674,16 @@ def _run_dict(ev: RunEval) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ markdown
 
+DEFAULT_LABELS = {
+    "title": "Recorded 2026 midterm replay: evaluation (`real-replay-v1`)",
+    "llm": "LLM run (stages A+B)",  # the run line under "What was scored"
+    "rule": "Rule baseline",
+    "llm_col": "LLM orchestrator",  # summary table columns
+    "rule_col": "Rule baseline",
+    "llm_short": "LLM",  # table headers and row names
+    "rule_short": "Rule",
+}
+
 
 def _pct(c: dict[str, Any]) -> str:
     return "–" if not c["n"] else f"{100 * c['share']:.0f}% ({c['hits']}/{c['n']})"
@@ -650,20 +704,23 @@ def _num(x: float | None, fmt: str = "+.4f") -> str:
     return "–" if x is None else format(x, fmt)
 
 
-def _summary_table(cmp: dict[str, Any], key: str) -> list[str]:
+def _summary_table(
+    cmp: dict[str, Any], key: str, labels: dict[str, str] = DEFAULT_LABELS
+) -> list[str]:
     a, b = cmp[key]["llm"], cmp[key]["rule"]
 
     def row(label: str, f: Any) -> str:
         return f"| {label} | {f(a)} | {f(b)} |"
 
     return [
-        "| | LLM orchestrator | Rule baseline |",
+        f"| | {labels['llm_col']} | {labels['rule_col']} |",
         "|---|---|---|",
         row("Targets", lambda s: s["targets"]),
         row(
             "Forecast status",
             lambda s: ", ".join(f"{k} {v}" for k, v in sorted(s["status"].items())),
         ),
+        row('Labelled "no detectable effect"', lambda s: s.get("no_detectable_label", 0)),
         row("Scored (number and realized return)", lambda s: s["scored"]),
         row("Coverage, 80% interval", lambda s: _pct(s["coverage_80"])),
         row("Coverage, 95% interval", lambda s: _pct(s["coverage_95"])),
@@ -704,8 +761,10 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         else "no such trade: the latest resolved_at"
     )
     sci = r["short_claim_ids"]
+    lb = {**DEFAULT_LABELS, **r.get("labels", {})}
+    short = {"llm": lb["llm_short"], "rule": lb["rule_short"]}
     lines = [
-        "# Recorded 2026 midterm replay: evaluation (`real-replay-v1`)",
+        f"# {lb['title']}",
         "",
         'Rules fixed before any result: `docs/decisions.md` "7c freeze" (and "7c evaluation '
         'reading" for how they are applied). Lines marked * were added after the freeze, before '
@@ -723,52 +782,63 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
     ]
     for name, run in runs.items():
         lines.append(
-            f"- **{'LLM run (stages A+B)' if name == 'llm' else 'Rule baseline'}:** "
+            f"- **{lb[name]}:** "
             f"`{run['run_dir']}` (orchestrator {run['orchestrator']}, commit "
             f"`{(run['git_commit'] or '')[:7]}`, {run['window'][0]} → {run['window'][1]}); "
             f"{run['llm']['calls']:,} LLM calls, {run['llm']['tokens']:,} tokens."
         )
+    for name, run in runs.items():
+        if run.get("state_at"):
+            lines.append(
+                f"- **{lb[name]} is read at {run['state_at']}, not at the clear time:** it stopped "
+                "before the clear time, and that state was accepted as its result "
+                "(docs/decisions.md). Its forecasts are still conditioned on the realized outcome "
+                "and scored against the same realized returns."
+            )
     lines += [
         "",
         "## Primary result: 23 original thematic stocks, 1 trading day",
         "",
-        *_summary_table(cmp, "primary_1d"),
+        *_summary_table(cmp, "primary_1d", lb),
         "",
         "## Secondary result: all 47 targets, 1 trading day (labelled secondary)",
         "",
-        *_summary_table(cmp, "all_1d"),
+        *_summary_table(cmp, "all_1d", lb),
         "",
         "## Secondary check: 5 trading days against the same 1-day forecast",
         "",
         "Primary set:",
         "",
-        *_summary_table(cmp, "primary_5d"),
+        *_summary_table(cmp, "primary_5d", lb),
         "",
         "All 47:",
         "",
-        *_summary_table(cmp, "all_5d"),
+        *_summary_table(cmp, "all_5d", lb),
         "",
         '## Negative controls (should be "no detectable effect")',
         "",
         "A control passes with status `no_detectable_effect` or, from 7c v2.1, a market-prior "
         'number labelled "no detectable effect"; its actual number is listed either way.',
         "",
-        "| Control | LLM run: realized-outcome forecast | LLM: mean | LLM: 80% | Passed "
-        "| Rule baseline | Realized 1-day AR | p * |",
-        "|---|---|---|---|---|---|---|---|",
+        f"| Control | {lb['llm_short']}: realized-outcome forecast | {lb['llm_short']}: mean | "
+        f"{lb['llm_short']}: 80% | {lb['llm_short']}: passed | {lb['rule_short']}: "
+        f"realized-outcome forecast | {lb['rule_short']}: mean | {lb['rule_short']}: 80% | "
+        f"{lb['rule_short']}: passed | Realized 1-day AR | p * |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for a, b in zip(r["controls"]["llm"], r["controls"]["rule"], strict=True):
         lines.append(
             f"| {a['ticker']} | {_control_status(a)} (end of run: {a['final_status']}) | "
             f"{_num(a.get('mean'))} | {_control_iv(a)} | {'yes' if a['passed'] else 'no'} | "
             f"{_control_status(b)} (end of run: {b['final_status']}) | "
+            f"{_num(b.get('mean'))} | {_control_iv(b)} | {'yes' if b['passed'] else 'no'} | "
             f"{_num(a['realized_1d'])} | {_num(a['realized_1d_p'], '.3f')} |"
         )
     lines += [
         "",
         "## The realized moves on their own *",
         "",
-        "With no number in any realized cell, the question left is whether the targets were quiet. "
+        "Whether the targets were quiet, apart from any forecast. "
         "Under no effect about 5% of targets would show a significant 1-day abnormal return by "
         "chance (event-study t-test; Holm within each set).",
         "",
@@ -797,42 +867,43 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
     for name, run in runs.items():
         for kind, v in run["stability"]["by_trigger"].items():
             lines.append(
-                f"| {name} | {kind} | {v['changes']} | {v['material']} | {v['minor']} | "
+                f"| {short[name]} | {kind} | {v['changes']} | {v['material']} | {v['minor']} | "
                 f"{v['status_or_numbers']} | {v['before_clear']} | {v['after_clear']} |"
             )
     lines += ["", "Per target, before the clear time:", ""]
     for name, run in runs.items():
         p = run["stability"]["per_target_before_clear"]
         lines.append(
-            f"- {name}: mean {_num(p['mean'], '.2f')}, median {p['median']}, max {p['max']}, "
+            f"- {short[name]}: mean {_num(p['mean'], '.2f')}, median {p['median']}, "
+            f"max {p['max']}, "
             f"never changed {p['targets_never_changed']}."
         )
     set_aside = sci["comparison_set_aside"]
     lines += [
         "",
-        "## Escalations with shortened claim ids (baseline) *",
+        f"## Escalations with shortened claim ids ({lb['rule']}) *",
         "",
-        f"- Baseline escalations citing a short claim id: {sci['baseline_escalations']} "
-        f"({sci['baseline_escalations_before_clear']} before the clear time); LLM run: "
+        f"- {lb['rule']} escalations citing a short claim id: {sci['baseline_escalations']} "
+        f"({sci['baseline_escalations_before_clear']} before the clear time); {lb['llm']}: "
         f"{sci['llm_escalations']}.",
-        f"- Baseline estimates they touch: {sci['baseline_estimates']} "
+        f"- {lb['rule']} estimates they touch: {sci['baseline_estimates']} "
         f"({sci['baseline_estimates_before_clear']} escalated before the clear time, "
         f"{sci['baseline_estimates_realized_cells']} of those in a realized-outcome cell).",
         f"- Targets touched (any cell, before the clear time): {len(sci['targets_affected'])} "
         f"({', '.join(t.removeprefix('tgt_') for t in sci['targets_affected']) or 'none'}); in a "
         f"realized cell: {len(sci['targets_affected_realized_cells'])}.",
-        f"- Estimates held back from the realized cells at the clear time (baseline): "
+        f"- Estimates held back from the realized cells at the clear time ({lb['rule']}): "
         f"{sci['held_in_realized_cells_at_clear'] or 'none'}.",
         "",
         "With every touched target set aside, in both runs:",
         "",
         "Primary set, 1 day:",
         "",
-        *_summary_table(set_aside, "primary_1d"),
+        *_summary_table(set_aside, "primary_1d", lb),
         "",
         "All 47, 1 day:",
         "",
-        *_summary_table(set_aside, "all_1d"),
+        *_summary_table(set_aside, "all_1d", lb),
         "",
         "## Synthetic vs real",
         "",
@@ -855,7 +926,8 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         c = cmp["all_1d"][name]["coverage_80"]
         ctl = r["controls"][name]
         lines.append(
-            f"| real {name} | {run['window'][0]} → {run['window'][1]} | {len(run['rows'])} | "
+            f"| real {short[name]} | {run['window'][0]} → {run['window'][1]} | "
+            f"{len(run['rows'])} | "
             f"{c['hits']}/{c['n']} | {sum(1 for x in ctl if not x['passed'])}/{len(ctl)} | "
             f"{run['llm']['calls']:,} | {run['escalations']['escalations_total']} | "
             f"{_num(run['stability']['per_target_before_clear']['mean'], '.2f')} |"
@@ -866,8 +938,9 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
     lines += [
         "## Per target (1 trading day)",
         "",
-        "| Target | Set | Role | LLM: status | LLM: mean | LLM: 80% | Rule: status | Rule: mean | "
-        "Rule: 80% | Realized AR | p * |",
+        f"| Target | Set | Role | {lb['llm_short']}: status | {lb['llm_short']}: mean | "
+        f"{lb['llm_short']}: 80% | {lb['rule_short']}: status | {lb['rule_short']}: mean | "
+        f"{lb['rule_short']}: 80% | Realized AR | p * |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for a, b in zip(runs["llm"]["rows"], runs["rule"]["rows"], strict=True):

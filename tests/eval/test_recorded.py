@@ -376,4 +376,77 @@ def test_the_report_renders_from_the_json(run: Path, tmp_path: Path, at_root: No
     assert "One election is one draw" in md
     assert "## Findings\n\nA plain finding." in md
     assert "| SYN_NUL1 |" in md and "| SYN_ENRG |" in md
-    assert "| Control | LLM run: realized-outcome forecast | LLM: mean | LLM: 80% | Passed" in md
+    assert "| Control | LLM: realized-outcome forecast | LLM: mean | LLM: 80% | LLM: passed" in md
+    assert "| Rule: mean | Rule: 80% | Rule: passed |" in md
+    assert "# Recorded 2026 midterm replay: evaluation (`real-replay-v1`)" in md
+    assert "is read at" not in md
+
+    # 7c v2.1: another LLM run in the second column, the first read before the clear time
+    result["labels"] = {
+        "title": "v2.1 beside v1",
+        "llm": "v2.1 run",
+        "rule": "v1 run",
+        "llm_col": "v2.1",
+        "rule_col": "v1",
+        "llm_short": "v2.1",
+        "rule_short": "v1",
+    }
+    result["runs"]["llm"]["state_at"] = "2026-11-02T03:00:00+00:00"
+    md = render_markdown(result)
+    assert "# v2.1 beside v1" in md and "| | v2.1 | v1 |" in md
+    assert "- **v2.1 run is read at 2026-11-02T03:00:00+00:00, not at the clear time:**" in md
+    assert "| v2.1: mean | v2.1: 80% | v2.1: passed |" in md and "| v1: mean |" in md
+    assert "Rule baseline" not in md and "| Rule:" not in md
+    assert "| LLM orchestrator |" not in md
+    assert "(v1 run) *" in md  # the escalation section names the second run
+
+
+def test_a_run_can_be_read_at_an_accepted_state_before_the_clear_time(
+    run: Path, at_root: None
+) -> None:
+    clear = ClearTime(
+        datetime(2026, 11, 4, 6, tzinfo=UTC), "trades", {"HOUSE_D": False, "SENATE_D": False}, {}
+    )
+    at = datetime(2026, 11, 2, 3, tzinfo=UTC)
+    early, _ = evaluate_run(run, _roles(), clear=clear, state_at=at)
+    late, _ = evaluate_run(run, _roles(), clear=clear)
+    assert early.state_at == at.isoformat() and late.state_at is None
+    assert sorted(r.ticker for r in early.rows) == sorted(_roles())
+
+    def version(ref: str | None) -> int:
+        assert ref is not None
+        return int(ref.rsplit("@v", 1)[1])
+
+    for e, x in zip(early.rows, late.rows, strict=True):
+        assert version(e.stored_forecast) <= version(x.stored_forecast)
+        assert e.final_status == x.final_status  # the run's end is read the same way
+    assert sum(version(r.stored_forecast) for r in early.rows) < sum(
+        version(r.stored_forecast) for r in late.rows
+    )
+
+
+@pytest.mark.parametrize(
+    "at", [datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 4, 6, tzinfo=UTC)]
+)
+def test_the_accepted_state_must_lie_between_the_start_and_the_clear_time(
+    run: Path, at_root: None, at: datetime
+) -> None:
+    clear = ClearTime(datetime(2026, 11, 4, 6, tzinfo=UTC), "trades", {"HOUSE_D": False}, {})
+    with pytest.raises(RecordedEvalError, match="state_at"):
+        evaluate_run(run, _roles(), clear=clear, state_at=at)
+
+
+def test_an_unfinished_run_is_read_only_at_a_state_it_reached(
+    run: Path, tmp_path: Path, at_root: None
+) -> None:
+    stopped = tmp_path / "stopped"
+    shutil.copytree(run, stopped)
+    path = stopped / "run_manifest.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "finished": False}))
+    clear = ClearTime(datetime(2026, 11, 4, 6, tzinfo=UTC), "trades", {"HOUSE_D": False}, {})
+    with pytest.raises(RecordedEvalError, match="did not finish"):
+        evaluate_run(stopped, _roles(), clear=clear)
+    ev, _ = evaluate_run(
+        stopped, _roles(), clear=clear, state_at=datetime(2026, 11, 2, 3, tzinfo=UTC)
+    )
+    assert ev.state_at is not None

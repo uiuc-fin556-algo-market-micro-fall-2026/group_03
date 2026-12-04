@@ -432,6 +432,21 @@ reading"). It reads each run's store and dataset and the scenario's `.targets.ya
 written findings section. **You should see** one coverage line per set and orchestrator and `wrote real-eval.md
 …` (exit 0); exit 2 when a driver is unresolved, a target is missing from the targets file or a run is missing.
 
+To compare two LLM runs instead (for example v2.1 beside v1), and to read a run that stopped before the clear
+time at a state the user accepted as its result:
+
+```
+uv run python scripts/eval_recorded.py --llm-run <new_run_id> --compare-run <old_run_id> \
+    [--llm-state-at 2026-10-20T01:00:00Z] [--llm-label v2.1] [--compare-label v1] [--title "..."] \
+    --targets scenarios/midterms_2026_real.targets.yaml
+```
+
+`--compare-run` replaces `--baseline-run`; the report is written only into `--llm-run`'s folder, so the compared
+run's own `real-eval.md` stays as it was. `--llm-state-at` reads `--llm-run` at that time (between its start and
+the clear time, and no later than its last stored forecast; an unfinished run is accepted only this way); the
+clear time then comes from the compared run, and the report says which run was read early. The v2 and v2.1
+scenario files have no `.targets.yaml` companion of their own, so pass `--targets`.
+
 ### Scoring against the synthetic truth (phase 4)
 
 ```

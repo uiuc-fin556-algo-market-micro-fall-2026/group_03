@@ -101,6 +101,7 @@ make replay SCENARIO=... START=... END=... [STEP=1h] [ORCH=rule|llm] [RESUME=run
              # [STOP_ON_BUDGET=1] exit 3 at a run/day cap instead of degrading to rules (then raise it and RESUME)
 uv run python scripts/run_health.py runs/<run_id>   # a run's errors, empty cells, budget fallbacks, look-ahead signals (no forecasts)
 uv run python scripts/eval_recorded.py --llm-run <id> --baseline-run <id>   # 7c evaluation on recorded data -> runs/<id>/real-eval.md (no LLM)
+             # or --compare-run <id> [--llm-state-at T] [--llm-label/--compare-label]: two LLM runs, report in --llm-run only
 make score RUN=<run_id>          # score a finished replay vs its synthetic truth (no LLM) -> runs/<run_id>/score.md
 make score-math SEEDS=n [FIRST_SEED=n] [WORKERS=n] [CALIBRATION=1]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
 make eval        # make score-math SEEDS=20: the phase 4 acceptance run (not part of make check)
