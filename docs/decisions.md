@@ -3172,3 +3172,20 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     (`MAX_LLM_CALLS=2120 MAX_TOKENS=19974255`). The fork re-aggregates all 47 targets at its first step.
   - If it hits a cap, stop and report.
   - Stage B and the baseline each need their own go.
+
+### 2026-12-04 — 7c v2.1: evaluation rule accepted; stage A is a fresh run, not a fork
+- **Evaluation rule accepted** (user, 2026-12-04): a negative control passes with status `no_detectable_effect`
+  or with a market-prior number labelled "no detectable effect". The report's negative-control table now lists
+  each control's actual number next to its status and label: mean, 80% interval and passed. The eval JSON carries
+  `mean` and `interval_80` per control. This is evaluation code only; the frozen scenario and the run code are
+  unchanged.
+- **Run plan changed** (user): no fork of v2's slice. Stage A is a **fresh v2.1 run** from 2026-10-20T01:00Z with
+  its own opening pass, so the new analyst and researcher prompts reach all 47 targets and all 46 policy
+  summaries.
+  - Window: to `2026-11-03T00:00:00Z`.
+  - Caps: what is left of stage A's approved 30M (`MAX_LLM_CALLS=2120 MAX_TOKENS=19974255`), with
+    `STOP_ON_BUDGET=1`, `ORCH=llm` and concurrency 2.
+  - **The cap is not raised.** If it is hit, stop and report the number / null / pending count and how far the
+    run got.
+  - The frozen file's header still describes the fork plan. The file is unchanged, since it is tagged; this entry
+    supersedes the header's run plan.

@@ -233,6 +233,7 @@ def test_a_labelled_market_prior_number_passes_the_negative_control() -> None:
     plain = _row("M", 0.004, (-0.1, 0.1), 0.0, role="negative_control")
     out = {c["ticker"]: c for c in controls([labelled, plain])}
     assert out["N"]["passed"] and out["N"]["no_detectable_label"]
+    assert out["N"]["mean"] == 0.004 and out["N"]["interval_80"] == (-0.1, 0.1)  # actual number
     assert not out["M"]["passed"]
     assert summarize([labelled, plain])["no_detectable_label"] == 1
 
@@ -375,3 +376,4 @@ def test_the_report_renders_from_the_json(run: Path, tmp_path: Path, at_root: No
     assert "One election is one draw" in md
     assert "## Findings\n\nA plain finding." in md
     assert "| SYN_NUL1 |" in md and "| SYN_ENRG |" in md
+    assert "| Control | LLM run: realized-outcome forecast | LLM: mean | LLM: 80% | Passed" in md

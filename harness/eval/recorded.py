@@ -514,6 +514,9 @@ def controls(rows: list[TargetRow]) -> list[dict[str, Any]]:
                 # 7c v2.1: a labelled market-prior number still says "no detectable effect"
                 "passed": r.status == "no_detectable_effect" or r.no_detectable_label,
                 "no_detectable_label": r.no_detectable_label,
+                # 7c v2.1: the control's actual number, shown next to its label in the report
+                "mean": r.mean,
+                "interval_80": r.intervals.get("0.8"),
                 "realized_1d": None if one is None else one.car,
                 "realized_1d_p": None if one is None else one.p_value,
             }
@@ -632,6 +635,17 @@ def _pct(c: dict[str, Any]) -> str:
     return "–" if not c["n"] else f"{100 * c['share']:.0f}% ({c['hits']}/{c['n']})"
 
 
+def _control_status(c: dict[str, Any]) -> str:
+    return str(c["status"]) + (
+        ' (label "no detectable effect")' if c.get("no_detectable_label") else ""
+    )
+
+
+def _control_iv(c: dict[str, Any]) -> str:
+    iv = c.get("interval_80")
+    return "none" if not iv else f"{_num(iv[0])} to {_num(iv[1])}"
+
+
 def _num(x: float | None, fmt: str = "+.4f") -> str:
     return "–" if x is None else format(x, fmt)
 
@@ -736,15 +750,19 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         "",
         '## Negative controls (should be "no detectable effect")',
         "",
-        "| Control | LLM run: realized-outcome forecast | Rule baseline | Realized 1-day AR "
-        "| p * |",
-        "|---|---|---|---|---|",
+        "A control passes with status `no_detectable_effect` or, from 7c v2.1, a market-prior "
+        'number labelled "no detectable effect"; its actual number is listed either way.',
+        "",
+        "| Control | LLM run: realized-outcome forecast | LLM: mean | LLM: 80% | Passed "
+        "| Rule baseline | Realized 1-day AR | p * |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for a, b in zip(r["controls"]["llm"], r["controls"]["rule"], strict=True):
         lines.append(
-            f"| {a['ticker']} | {a['status']} (end of run: {a['final_status']}) | {b['status']} "
-            f"(end of run: {b['final_status']}) | {_num(a['realized_1d'])} | "
-            f"{_num(a['realized_1d_p'], '.3f')} |"
+            f"| {a['ticker']} | {_control_status(a)} (end of run: {a['final_status']}) | "
+            f"{_num(a.get('mean'))} | {_control_iv(a)} | {'yes' if a['passed'] else 'no'} | "
+            f"{_control_status(b)} (end of run: {b['final_status']}) | "
+            f"{_num(a['realized_1d'])} | {_num(a['realized_1d_p'], '.3f')} |"
         )
     lines += [
         "",
