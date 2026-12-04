@@ -3189,3 +3189,32 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     run got.
   - The frozen file's header still describes the fork plan. The file is unchanged, since it is tagged; this entry
     supersedes the header's run plan.
+
+### 2026-12-04 — 7c v2.1 run log: stage A stopped at the per-day cap in its opening pass
+- **Run** `replay_20261204T040625Z_dee666`: commit `fa2cb0a` (scenario `midterms_2026_real_v2_1.yaml`, tag
+  `real-replay-v2.1`). A fresh run from 2026-10-20T01:00Z to 2026-11-03T00:00Z, `ORCH=llm`, concurrency 2, caps
+  2,120 calls / 19,974,255 tokens, `STOP_ON_BUDGET=1`.
+- **Stopped** (exit 3) with "per_day reached at 2026-10-20T01:00:00Z". The opening pass (planner, researchers,
+  analysts, opening attributor step, verifier panel and the first forecasts) used up the frozen per-day cap of
+  12M tokens. No simulated hour ran.
+  - There is no day checkpoint, so the run cannot be resumed. The cap was not raised (the user's rule).
+- **Usage:** 724 calls, 12,004,566 tokens. By role:
+  - impact analysts: 446 calls, 8.63M tokens
+  - reasoning reviewer: 163 calls, 1.40M tokens
+  - independent analysts: 66 calls, 1.07M tokens
+  - stance researchers: 42 calls, 0.85M tokens
+  - planner: 7 calls, 0.05M tokens
+
+  Stage A's approved 30M now stands at 1,604 calls and 22,030,311 tokens spent.
+- **`run_health.py`:**
+  - not finished, no degraded day, no budget fallback, no look-ahead signal, 1 escalation, 1 malformed LLM reply;
+  - 11 pending cells: 9 analysts finished without an estimate, 2 ran out of role budget;
+  - 189 refused tool calls, **174 of them `propose_exposure_estimate` with `sd` too narrow** (analysts resubmitting
+    after each refusal), 7 rationale ids and 5 price vetoes (TSM, NBIS on HOUSE_D).
+- **Work done:**
+  - 201 estimates: 186 with a number (167 exposure estimates), 4 null, 11 pending;
+  - 129 claims from 51 documents, 27 of them policy summaries;
+  - 94 opening market-evidence records;
+  - verifier: 131 accepted, 45 awaiting review (the budget stopped the panel), 1 escalated.
+- **Forecast status at 2026-10-20T01:00Z:** 47 of 47 targets have a number, none labelled "no detectable effect";
+  0 null, 0 pending. Numbers are not recorded here.
