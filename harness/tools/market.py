@@ -51,12 +51,16 @@ class SearchIn(LookbackInput):
 
 
 class ContractRow(ToolOutput):
+    """A contract as an agent sees it. The scheduled close (``resolves_at``) is left out (7c v3):
+    a market's real close time comes from when the outcome was called, so it hints at the result.
+    ``resolved_at`` and ``resolution`` are shown only once public (the data interface hides them
+    before)."""
+
     contract_id: str
     venue: str
     title: str
     outcome_label: str
     opens_at: datetime
-    resolves_at: datetime
     resolved_at: datetime | None
     resolution: str | None
 
@@ -96,7 +100,12 @@ def get_market_history(args: HistoryIn, ctx: ToolContext, as_of: datetime) -> Hi
 
 def search_markets(args: SearchIn, ctx: ToolContext, as_of: datetime) -> SearchOut:
     found = ctx.data.markets.search_contracts(args.query, as_of=as_of)
-    return SearchOut(contracts=[ContractRow(**c.model_dump()) for c in found])
+    return SearchOut(
+        contracts=[
+            ContractRow(**c.model_dump(exclude={"resolves_at"}))  # 7c v3: never the close time
+            for c in found
+        ]
+    )
 
 
 TOOLS = [

@@ -139,3 +139,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 # lists exactly the tools it did before.
 EXPOSURE_TOOL = "propose_exposure_estimate"
 EXPOSURE_ROLES: tuple[str, ...] = ("impact_analyst", "independent_analyst")
+# 7c v3: read-only market tools for the roles that weigh evidence contracts, in a scenario that
+# lists any (harness.tools.default_registry ``market_reads``)
+MARKET_READ_TOOLS: tuple[str, ...] = ("get_market_snapshot", "get_market_history", "search_markets")
+MARKET_READ_ROLES: tuple[str, ...] = ("impact_analyst", "independent_analyst", "stance_researcher")

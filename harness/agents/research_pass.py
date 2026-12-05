@@ -93,7 +93,10 @@ def run_research_pass(
     if max_concurrency < 1:
         raise ValueError("max_concurrency must be at least 1")
     as_of = ensure_utc(as_of)
-    registry = registry or default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
+    registry = registry or default_registry(
+        exposure_reasoning=cfg.research.exposure_reasoning,
+        market_reads=bool(cfg.evidence_contracts),
+    )
     clock = clock or ReplayClock(start=as_of, end=as_of)  # fixed: a static pass has one moment
     if clock.now() != as_of:
         raise ValueError("the clock must stand at as_of (ctx.as_of == clock.now())")

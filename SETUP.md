@@ -370,7 +370,12 @@ Two scenario sections were added in phase 7c v3; both are optional, and a scenar
   Analysts of a scoped outcome see each target's fact and a prompt section on reasoning from a stated position to
   the target's exposure. At least one driver must stay unscoped.
 - `evidence_contracts: [<contract id>, ...]` lists dataset contracts that are not drivers. Every role's scenario block
-  lists those open at the time (id, title, outcome), to be read with the market tools.
+  lists those open at the time (id, title, outcome). In such a scenario the analysts, independent analysts and stance
+  researchers also get the read-only market tools (`get_market_snapshot`, `get_market_history`, `search_markets`)
+  to read their prices.
+
+No tool shows a contract's scheduled close time (`resolves_at`): a real market closes when its outcome is called,
+so the close time hints at the result (`tests/test_no_close_time.py`).
 
 The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
 `analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse

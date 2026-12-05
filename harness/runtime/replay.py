@@ -373,7 +373,10 @@ class ReplayRunner:
     async def _loop(self, store: RunStore, manifest: dict[str, Any], resume: bool) -> ReplayResult:
         s, cfg = self.settings, self.cfg
         budget = cfg.scenario.budget
-        registry = default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
+        registry = default_registry(
+            exposure_reasoning=cfg.research.exposure_reasoning,
+            market_reads=bool(cfg.evidence_contracts),
+        )
         if resume:
             rows = store.logs.replay_days(run_id=self.run_id)
             if not rows:
@@ -813,7 +816,10 @@ class ReplayRunner:
         from harness.tools import ToolContext
 
         s, cfg = self.settings, self.cfg
-        registry = default_registry(exposure_reasoning=cfg.research.exposure_reasoning)
+        registry = default_registry(
+            exposure_reasoning=cfg.research.exposure_reasoning,
+            market_reads=bool(cfg.evidence_contracts),
+        )
         for m in setup.driver_markets:
             agent_id = executor.registry.next_id("market_attributor")
             ctx = ToolContext(

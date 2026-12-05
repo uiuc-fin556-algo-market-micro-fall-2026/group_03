@@ -3475,3 +3475,22 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     results come from `read_eval_only` only. That scorer code is written after the run.
   - **Where each forecast comes from:** split into the governor terms, the House/Senate terms and research. This
     reuses the change split (research vs odds) and adds a split by driver group.
+
+### 2026-12-05 — 7c v3: no close times for agents; market reads for the evidence contracts
+- **User sign-off (2026-12-05):** the 18 exposure pairs, and the v3 contract and actor files, as drafted.
+- **Close times** (user check before the run). A market's real close time comes from when its outcome was called,
+  for example GOV_TX_D at 2026-11-04T04:20Z, so it hints at the result.
+  - **Audit:** the only path to an agent was `search_markets`. Its contract rows carried `resolves_at` (= the close
+    time). The scenario block, router context, other tools and prompts never showed it. `resolved_at` and
+    `resolution` are hidden by the data interface until public.
+  - **Fix:** `search_markets` no longer returns `resolves_at`.
+  - **Test:** `tests/test_no_close_time.py` checks three things. No tool's output schema has a close-time field.
+    `search_markets` shows none. In a FakeLLM replay whose planner searches the markets, no request contains a
+    close-time field, or an unresolved contract's close time, before that time.
+- **Market reads** (a correction to the v3 report). Only the planner and the market attributor could call the market
+  tools, so the analysts and researchers could not read the evidence contracts' prices as the design said.
+  - In a scenario with `evidence_contracts`, the analysts, independent analysts and stance researchers now also get
+    `get_market_snapshot`, `get_market_history` and `search_markets` (read-only).
+  - Other scenarios keep their permissions. The FakeLLM digests still equal v1's.
+- **The v3 scenario file is unchanged** (still tagged `real-replay-v3`). The run uses the commit that adds these two
+  code changes.

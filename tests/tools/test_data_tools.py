@@ -231,10 +231,7 @@ def test_no_result_is_stamped_after_as_of_even_when_asking_later(
 ) -> None:
     res = call(reg, ctx, name, **args, as_of=LATER.isoformat())
     assert res.ok and res.as_of_clipped and res.as_of == AS_OF
-    stamps = _datetimes(res.result)
-    # `resolves_at` of a contract is a schedule, not an observation; it may lie ahead.
-    if name == "search_markets":
-        stamps = [ts(c["opens_at"]) for c in res.result["contracts"]]  # type: ignore[index]
+    stamps = _datetimes(res.result)  # 7c v3: no scheduled close time is shown any more
     assert all(t <= AS_OF for t in stamps), [t for t in stamps if t > AS_OF]
 
 
