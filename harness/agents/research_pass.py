@@ -22,6 +22,7 @@ from typing import Literal
 
 from harness.agents.planner import PlanOutcome, run_planner
 from harness.agents.roles import (
+    analyst_cells,
     analyst_groups,
     assign_documents,
     run_impact_analyst,
@@ -153,10 +154,15 @@ def run_research_pass(
         [researcher(i, p) for i, p in enumerate(plan.actor_profiles, start=1)], max_concurrency
     )
 
-    cells: list[tuple[str, Outcome, list[ImpactTarget]]] = []
-    for outcome in s.outcomes:
-        for group in analyst_groups(plan.targets, cfg.research.analyst_group_size):
-            cells.append((f"impact_analyst#{len(cells) + 1}", outcome, group))
+    cells: list[tuple[str, Outcome, list[ImpactTarget]]] = [
+        (f"impact_analyst#{i}", outcome, group)
+        for i, (outcome, group) in enumerate(
+            analyst_cells(
+                s.outcomes, plan.targets, s.driver_markets, cfg.research.analyst_group_size
+            ),
+            start=1,
+        )
+    ]
     analyst_cap = cap("impact_analyst", len(cells))
 
     def analyst(

@@ -680,3 +680,20 @@ def test_registered_verifier_instances_survive_a_rebuild(store: RunStore) -> Non
     inst = again.get("independent_analyst#1")
     assert inst is not None and inst.role == "independent_analyst"
     assert again.live_for_cell("out_C_yes", "tgt_a") is None  # never mistaken for the analyst
+
+
+def test_a_spawn_outside_a_scoped_drivers_targets_is_rejected(store: RunStore) -> None:
+    """7c v3: a scoped driver's outcome has cells for its targets only."""
+    from harness.core.models import DriverMarket
+
+    mkt = store.objects.get("mkt_E")
+    assert isinstance(mkt, DriverMarket)
+    store.objects.put(mkt.next_version(created_at=T0, target_scope=["tgt_a"]))
+    ex = executor(store)
+    bad = Spawn(role="impact_analyst", outcome_id="out_E_yes", target_ids=["tgt_a", "tgt_b"], **R())
+    [out] = run(ex, [bad])
+    assert out.status != "executed"
+    assert any("does not apply to tgt_b" in e for e in out.errors)
+    good = Spawn(role="impact_analyst", outcome_id="out_E_no", target_ids=["tgt_a"], **R())
+    [ok] = run(executor(store), [good], rnd=2)
+    assert ok.status == "executed"

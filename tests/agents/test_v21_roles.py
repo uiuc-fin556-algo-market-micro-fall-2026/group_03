@@ -110,3 +110,47 @@ def test_the_stance_prompt_has_the_coverage_section_only_when_on(
     has = prompts.load_addendum("stance_doc_coverage") in seen["system"]
     assert has is on
     assert ("doc_001" in seen["system"]) is on
+
+
+def test_scoped_drivers_add_their_section_and_scope_the_opening_analysts() -> None:
+    """7c v3: the section follows driver_scopes; an outcome's analysts cover its targets only."""
+    from harness.agents.roles import analyst_cells
+    from harness.core.models import DriverMarket, ImpactTarget, Outcome
+    from harness.core.scenario_config import DriverScope
+
+    base = cfg(commit_to_views=True)
+    assert "scoped_drivers" not in exposure_addenda(base)
+    scoped = replace(base, driver_scopes={"G": DriverScope(targets={"b": "fact"})})
+    assert exposure_addenda(scoped)[-1] == "scoped_drivers"
+
+    def mkt(cid: str, scope: list[str] | None) -> DriverMarket:
+        return DriverMarket(
+            id=f"mkt_{cid}",
+            created_at=T0,
+            contract_id=cid,
+            venue="v",
+            title=cid,
+            outcome_id=f"out_{cid}_yes",
+            resolves_at=T0 + timedelta(days=30),
+            target_scope=scope,
+        )
+
+    outs = [
+        Outcome(id=f"out_{c}_{s}", created_at=T0, label="x", components={c: s == "yes"})
+        for c in ("A", "G", "N")
+        for s in ("yes", "no")
+    ]
+    targets = [
+        ImpactTarget(id=f"tgt_{t}", created_at=T0, target_id=t, kind="asset", ticker=t)
+        for t in "abcde"
+    ]
+    cells = analyst_cells(outs, targets, [mkt("A", None), mkt("G", ["tgt_b"]), mkt("N", [])], 4)
+    got = [(o.id, [t.id for t in g]) for o, g in cells]
+    assert got == [
+        ("out_A_yes", ["tgt_a", "tgt_b", "tgt_c", "tgt_d"]),
+        ("out_A_yes", ["tgt_e"]),
+        ("out_A_no", ["tgt_a", "tgt_b", "tgt_c", "tgt_d"]),
+        ("out_A_no", ["tgt_e"]),
+        ("out_G_yes", ["tgt_b"]),
+        ("out_G_no", ["tgt_b"]),
+    ]  # N applies to no target: no analyst

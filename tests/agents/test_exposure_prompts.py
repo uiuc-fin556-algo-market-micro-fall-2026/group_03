@@ -24,6 +24,7 @@ V21_ADDENDA = (
     "commit_to_views_review",
     "stance_doc_coverage",
     "exposure_widen_sd",
+    "scoped_drivers",  # 7c v3
 )
 DOMAIN = re.compile(r"election|senate|house|candidate|party|congress", re.IGNORECASE)
 # Sector words: none may appear, so the text cannot steer towards a sector (v1's moves included).

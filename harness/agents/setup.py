@@ -50,6 +50,7 @@ class SetupResult:
     outcomes: list[Outcome]
     targets: list[ImpactTarget]  # configured targets (empty in a discovery run)
     notes: list[str] = field(default_factory=list)
+    evidence: list[ContractInfo] = field(default_factory=list)  # 7c v3: evidence_contracts open
 
     @property
     def discovery(self) -> bool:
@@ -163,7 +164,19 @@ def set_up(
         outcomes=outcomes,
         targets=targets,
         notes=notes,
+        evidence=evidence_contracts(cfg, open_contracts),
     )
+
+
+def evidence_contracts(cfg: ScenarioConfig, contracts: list[ContractInfo]) -> list[ContractInfo]:
+    """The scenario's evidence contracts among ``contracts``, in the config's order, one venue
+    each (the first alphabetically). A contract not open yet is left out (7c v3)."""
+    out = []
+    for cid in cfg.evidence_contracts:
+        venues = sorted((c for c in contracts if c.contract_id == cid), key=lambda c: c.venue)
+        if venues:
+            out.append(venues[0])
+    return out
 
 
 def scenario_block(cfg: ScenarioConfig, s: SetupResult) -> str:
@@ -173,10 +186,20 @@ def scenario_block(cfg: ScenarioConfig, s: SetupResult) -> str:
     for m in s.driver_markets:
         info = s.contracts[m.contract_id]
         lines.append(f"- {m.contract_id}: {info.title} (venue of record {m.venue})")
+        if m.target_scope is not None:  # 7c v3
+            scope = ", ".join(m.target_scope) or "none"
+            lines.append(f"  applies only to these targets (others have no term for it): {scope}")
         for o in s.outcomes:
             if m.contract_id in o.components:
                 lines.append(f"  - outcome {o.id}: {o.label}")
     lines.append("")
+    if cfg.evidence_contracts:  # 7c v3: prices to read, never drivers
+        lines.append(
+            "Other contracts, evidence only (not drivers; read them with the market tools):"
+        )
+        for c in s.evidence:
+            lines.append(f"- {c.contract_id}: {c.title}: {c.outcome_label}")
+        lines.append("")
     if s.discovery:
         lines.append("Targets: the scenario lists no targets (target discovery).")
     else:

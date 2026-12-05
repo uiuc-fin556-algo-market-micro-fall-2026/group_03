@@ -36,6 +36,7 @@ from harness.core.models import (
     Outcome,
     VersionedModel,
 )
+from harness.core.scope import outcome_scope, scopes
 from harness.runtime.instances import RoleInstance, RoleRegistry
 from harness.runtime.sources import iso
 from harness.store import DirectiveRecord, EscalationRecord, RunStore, StoreView
@@ -586,6 +587,15 @@ class DirectiveExecutor:
             ]
             if errs:
                 return errs
+            outcome = view.get(d.outcome_id)
+            if isinstance(outcome, Outcome):  # 7c v3: only the cells a scoped driver has
+                sc = outcome_scope(outcome, scopes(view.query(DriverMarket)))
+                outside = [t for t in d.target_ids if sc is not None and t not in sc]
+                if outside:
+                    return [
+                        f"outcome {d.outcome_id} does not apply to {', '.join(outside)} "
+                        "(its driver's scope)"
+                    ]
             for t in d.target_ids:
                 live = self.registry.live_for_cell(d.outcome_id, t)
                 if live is not None:

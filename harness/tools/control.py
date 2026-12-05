@@ -22,6 +22,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from harness.core.models import (
+    DriverMarket,
     ExposureFact,
     ImpactEstimate,
     ImpactTarget,
@@ -31,6 +32,7 @@ from harness.core.models import (
     PriceRef,
     VersionedModel,
 )
+from harness.core.scope import outcome_scope, scopes
 from harness.core.timeutils import UtcDatetime, later_dates
 from harness.store import StoreError, StoreView
 from harness.tools.context import ToolContext
@@ -181,6 +183,16 @@ def _store_estimate(
         raise ToolRejected("rejected", f"unknown outcome {args.outcome_id!r} at {as_of}")
     if not _visible(view, args.target_id, ImpactTarget):
         raise ToolRejected("rejected", f"unknown target {args.target_id!r} at {as_of}")
+    outcome = view.get(args.outcome_id)
+    if isinstance(outcome, Outcome):  # 7c v3: a scoped driver's cells exist for its targets only
+        sc = outcome_scope(outcome, scopes(view.query(DriverMarket)))
+        if sc is not None and args.target_id not in sc:
+            raise ToolRejected(
+                "rejected",
+                f"outcome {args.outcome_id} does not apply to {args.target_id} in this scenario "
+                f"(its driver applies only to {', '.join(sorted(sc)) or 'no target'}); "
+                "make no estimate for this cell",
+            )
     check_claims_visible(view, list(args.claim_ids), as_of)
     for ref in args.price_refs:
         if ref.end > as_of:

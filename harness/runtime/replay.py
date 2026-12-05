@@ -35,8 +35,9 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from harness.agents.research_pass import analyst_groups, run_research_pass
-from harness.agents.setup import SetupResult, scenario_block, set_up
+from harness.agents.research_pass import run_research_pass
+from harness.agents.roles import analyst_cells
+from harness.agents.setup import SetupResult, evidence_contracts, scenario_block, set_up
 from harness.core.clock import ReplayClock
 from harness.core.models import (
     DriverMarket,
@@ -219,6 +220,7 @@ def load_setup(cfg: ScenarioConfig, store: RunStore, data: DataSource, at: datet
         contracts=contracts,
         outcomes=sorted(outcomes, key=lambda o: order[o.id]),
         targets=targets,
+        evidence=evidence_contracts(cfg, list(infos.values())),
     )
 
 
@@ -719,11 +721,12 @@ class ReplayRunner:
                     run=run_summary(r),
                     at=s.start,
                 )
-            cells = [
-                (o, g)
-                for o in setup.outcomes
-                for g in analyst_groups(pr.plan.targets, cfg.research.analyst_group_size)
-            ]
+            cells = analyst_cells(
+                setup.outcomes,
+                pr.plan.targets,
+                setup.driver_markets,
+                cfg.research.analyst_group_size,
+            )
             for (outcome, group), r in zip(cells, pr.analysts, strict=True):
                 executor.adopt(
                     r.agent_id,

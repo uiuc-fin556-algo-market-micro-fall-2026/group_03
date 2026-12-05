@@ -101,3 +101,24 @@ def test_the_router_and_attributor_reach_only_the_scoped_targets(stored) -> None
     assert dependent_targets(view, "GOV_XX") == (["tgt_SYN_XXUT"], False)
     targets, fallback = dependent_targets(view, "HOUSE_D")
     assert fallback and len(targets) == 4
+
+
+def test_evidence_contracts_are_listed_in_the_scenario_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.agents.setup import scenario_block
+
+    monkeypatch.chdir(ROOT)
+    text = MINI.read_text().replace(
+        "drivers: [HOUSE_D, SENATE_D, GOV_XX]", "drivers: [HOUSE_D, SENATE_D]"
+    )
+    p = tmp_path / "e.yaml"
+    p.write_text(text + "\nevidence_contracts: [GOV_XX, NOT_IN_DATA]\n")
+    cfg = load_scenario(p, created_at=T0)
+    data = FileStoreAdapter(ROOT / cfg.dataset)
+    with RunStore.open(tmp_path / "e.sqlite", scenario_id=cfg.scenario.id) as store:
+        s = set_up(cfg, data=data, store=store.objects, as_of=T0)
+    assert [c.contract_id for c in s.evidence] == ["GOV_XX"]  # one venue; unknown ones left out
+    block = scenario_block(cfg, s)
+    assert "evidence only" in block and "- GOV_XX:" in block and "NOT_IN_DATA" not in block
+    assert "evidence only" not in scenario_block(load_scenario(MINI, created_at=T0), s)
