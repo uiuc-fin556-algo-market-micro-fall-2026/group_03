@@ -305,7 +305,7 @@ which are v1's plus the state races. Build settings added for it:
   stops the build).
 
 The race results are in `data/eval_only/state_race_results_2026.json` (git-ignored). The builder, the replay and
-every tool never read that file; only the evaluation's truth path does (see "Evaluating a replay on recorded data").
+every tool never read that file; only the evaluation reads it, through `harness/eval/eval_only.py` (`tests/test_eval_only_sealed.py` enforces this).
 
 ### A static research run (phase 2)
 

@@ -8,7 +8,7 @@
 # - opens_at: stand-in, the first trade of the event in the export (the build's `opens_at: first_trade` sets it the
 #   same way); close_time = markets.json close_time;
 # - resolution: null. The export carries no result, so these contracts are never resolved in the dataset. The
-#   results are in data/eval_only/ and are read only by the evaluation's truth path (harness/eval/state_truth.py).
+#   results are in data/eval_only/ and are read only by the evaluation's truth path (harness/eval/eval_only.py).
 # - role: driver for the D side of the 10 key governor races (user decision 2026-12-05, "key governors as
 #   drivers"); everything else is reference: in the dataset, readable by the market tools, never a driver.
 # Michigan has three outcomes (D, R and an independent, GOV_MI_MD): GOV_MI_D is still "a Democrat wins" (binary).
