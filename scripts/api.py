@@ -12,6 +12,7 @@ Prints no environment values.
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -32,8 +33,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--runs-dir", type=Path, default=Path("runs"))
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--run", help="the run the app opens when its URL names none")
     args = ap.parse_args(argv)
-    app = create_web_app(args.runs_dir, open_data, hosts=allowed_hosts(args.port))
+    try:
+        app = create_web_app(
+            args.runs_dir, open_data, hosts=allowed_hosts(args.port), default_run=args.run
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(
         f"App on port {args.port}: http://localhost:{args.port}/ "
         f"(API: http://localhost:{args.port}/api/docs; runs: {args.runs_dir})"

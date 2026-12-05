@@ -62,6 +62,7 @@ def create_web_app(
     hosts: Iterable[str] | None = None,
     env: Mapping[str, str] | None = None,
     stream_poll: float = 0.5,
+    default_run: str | None = None,
 ) -> FastAPI:
     allowed = frozenset(hosts if hosts is not None else allowed_hosts())
     api = create_app(
@@ -72,6 +73,7 @@ def create_web_app(
         hosts=allowed,
         env=env,
         stream_poll=stream_poll,
+        default_run=default_run,
     )
     web = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     web.state.api = api

@@ -84,7 +84,7 @@ eval:
 # The web app (phase 5): the frontend at http://localhost:8000/ and the API under /api (FastAPI +
 # uvicorn), over runs/. `make api` is the same server. Optional: RUNS=dir (default runs), PORT=n.
 app:
-	uv run python scripts/api.py --runs-dir $(or $(RUNS),runs) --port $(or $(PORT),8000)
+	uv run python scripts/api.py --runs-dir $(or $(RUNS),runs) --port $(or $(PORT),8000) $(if $(RUN),--run $(RUN),)
 
 api: app
 

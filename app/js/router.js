@@ -27,6 +27,15 @@ export function parseHash(hash) {
   return { view, params };
 }
 
+/** The run to open: the one the URL names, else the server's default run, else the first. */
+export function pickRun(runs, wanted, fallback) {
+  return (
+    runs.find((r) => r.run_id === wanted) ||
+    runs.find((r) => r.run_id === fallback) ||
+    runs[0]
+  );
+}
+
 export function buildHash(view, params = {}) {
   const v = VIEWS.includes(view) ? view : "overview";
   const q = new URLSearchParams();

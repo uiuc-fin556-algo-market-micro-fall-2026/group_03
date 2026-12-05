@@ -68,6 +68,7 @@ class ScenarioSummary(Out):
 
 class ScenarioList(Out):
     scenarios: list[ScenarioSummary]
+    default_run: str | None = None  # the run the frontend opens when the URL names none
 
 
 class DiscoveryCounts(Out):

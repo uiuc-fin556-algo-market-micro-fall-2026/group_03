@@ -7,7 +7,7 @@ import { clear, h, mount } from "./dom.js";
 import { dayTime, day, isoZ, prob, timelineCount } from "./format.js";
 import { icon } from "./icons.js";
 import { openEscalations } from "./operator.js";
-import { buildHash, parseHash } from "./router.js";
+import { buildHash, parseHash, pickRun } from "./router.js";
 import {
   axisLabels,
   floorToStep,
@@ -54,14 +54,15 @@ const FRAME_WAIT_MS = 5000;
 async function boot() {
   const { view, params } = parseHash(location.hash);
   let list;
+  let defaultRun;
   try {
-    list = (await get("/scenarios")).scenarios;
+    ({ scenarios: list, default_run: defaultRun } = await get("/scenarios"));
   } catch (e) {
     mount(root, h("div", { class: "error" }, `The API did not answer: ${e.message}`));
     return;
   }
   const runs = list.flatMap((sc) => sc.runs.map((r) => ({ ...r, question: sc.question })));
-  const run = runs.find((r) => r.run_id === params.run) || runs[0];
+  const run = pickRun(runs, params.run, defaultRun);
   if (!run) {
     mount(root, h("div", { class: "view" }, h("h1", {}, "No runs yet"),
       h("p", { class: "ink2" }, "Run a replay (make replay …) or start one from the API, then reload.")));

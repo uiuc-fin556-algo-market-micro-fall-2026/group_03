@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from api_run import END, SCENARIO_ID, START
-from conftest import SHORT_END
+from pathlib import Path
+
+import pytest
+from api_run import END, LOCAL, SCENARIO_ID, START
+from conftest import SHORT_END, open_data
 from fastapi.testclient import TestClient
 
+from harness.api.app import create_app
 from harness.core.models import ImpactTarget
 from harness.store import RunStore
 
@@ -68,3 +72,16 @@ def test_as_of_with_an_offset_is_read_as_utc(client: TestClient) -> None:
 def test_before_the_run_started_the_scenario_did_not_exist(client: TestClient) -> None:
     early = START.replace(hour=5).isoformat()
     assert client.get(f"/scenarios/{SCENARIO_ID}", params={"as_of": early}).status_code == 404
+
+
+def test_a_default_run_is_listed_and_must_exist(runs_root: Path) -> None:
+    plain = create_app(runs_root, open_data)
+    with TestClient(plain, base_url=LOCAL) as c:
+        assert "default_run" not in c.get("/scenarios").json()  # unset: absent
+    plain.state.registry.close()
+    app = create_app(runs_root, open_data, default_run="api_short")
+    with TestClient(app, base_url=LOCAL) as c:
+        assert c.get("/scenarios").json()["default_run"] == "api_short"
+    app.state.registry.close()
+    with pytest.raises(ValueError, match="no_such_run"):
+        create_app(runs_root, open_data, default_run="no_such_run")

@@ -75,10 +75,14 @@ def create_app(
     hosts: Iterable[str] | None = None,
     env: Mapping[str, str] | None = None,
     stream_poll: float = 0.5,
+    default_run: str | None = None,
 ) -> FastAPI:
     """The API over ``runs_root``. ``hosts``: the ``host:port`` values requests may name
-    (default localhost and 127.0.0.1 on port 8000); see :mod:`harness.api.security`."""
+    (default localhost and 127.0.0.1 on port 8000); see :mod:`harness.api.security`.
+    ``default_run``: the run the frontend opens when its URL names none (it must exist)."""
     registry = RunRegistry(runs_root)
+    if default_run is not None and default_run not in {r.run_id for r in registry.runs()}:
+        raise ValueError(f"default run {default_run!r} is not under {runs_root}")
     app = FastAPI(title="Research harness API", version="0.5b", docs_url="/docs")
     app.state.registry = registry
     app.state.open_data = open_data
@@ -154,7 +158,7 @@ def create_app(
         for sid, runs in sorted(by_id.items()):
             runs.sort(key=lambda r: (r.created_at, r.run_id), reverse=True)
             out.append(queries.scenario_summary(registry, sid, runs))
-        return ScenarioList(scenarios=out)
+        return ScenarioList(scenarios=out, default_run=default_run)
 
     @app.get("/scenarios/{scenario_id}", response_model=ScenarioDetail, **NO_NONE)
     def get_scenario(

@@ -108,7 +108,7 @@ uv run python scripts/eval_recorded.py --llm-run <id> --baseline-run <id>   # 7c
 make score RUN=<run_id>          # score a finished replay vs its synthetic truth (no LLM) -> runs/<run_id>/score.md
 make score-math SEEDS=n [FIRST_SEED=n] [WORKERS=n] [CALIBRATION=1]   # math-tier score vs synthetic truth (no LLM) -> runs/eval_math_*/score.md
 make eval        # make score-math SEEDS=20: the phase 4 acceptance run (not part of make check)
-make app         # web app on port 8000: frontend at /, API under /api (make api = same); http://localhost:8000/
+make app [RUN=run_id]   # web app on port 8000: frontend at /, API under /api (make api = same); RUN = the run it opens
 make test-js     # frontend logic tests (node --test, no npm packages); part of make check
 ```
 

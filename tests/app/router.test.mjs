@@ -44,3 +44,13 @@ test("an old run's error gets its own title; other errors keep the server's word
   assert.deepEqual(other, { kind: "error", title: "This view could not be shown", text: "no target 'X'" });
   assert.equal(errorText(new Error("boom")).text, "boom");
 });
+
+test("pickRun: the URL's run, else the server's default run, else the first", async () => {
+  const { pickRun } = await import("../../app/js/router.js");
+  const runs = [{ run_id: "a" }, { run_id: "b" }, { run_id: "c" }];
+  assert.equal(pickRun(runs, "c", "b").run_id, "c");
+  assert.equal(pickRun(runs, undefined, "b").run_id, "b");
+  assert.equal(pickRun(runs, "gone", "b").run_id, "b");
+  assert.equal(pickRun(runs, undefined, undefined).run_id, "a");
+  assert.equal(pickRun([], "a", "b"), undefined);
+});

@@ -537,9 +537,14 @@ review, escalations). With 2–3 seeds the coverage lines are reported, not judg
 
 ```
 make app
+make app RUN=replay_20261205T021740Z_a60389   # open on this run (7c v3, the final real run)
 ```
 
-serves the web app (FastAPI on uvicorn, port 8000) over the runs under `runs/`: the frontend at
+`RUN=` names the run the frontend opens when its URL names none (the run must be under `runs/`; else the server
+refuses to start). Without it the frontend opens the newest run of the first scenario. A link can always pick a
+run itself: `http://localhost:8000/#overview?run=<run_id>`.
+
+`make app` serves the web app (FastAPI on uvicorn, port 8000) over the runs under `runs/`: the frontend at
 <http://localhost:8000/> and the API under `/api` (its endpoint list, which you can try out, is at
 <http://localhost:8000/api/docs>). `make api` is the same command. The VS Code route forwards port 8000 by itself.
 On the `scripts/dev.sh` route the port is published on `127.0.0.1` only (a container created before that setting
