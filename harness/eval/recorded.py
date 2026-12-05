@@ -58,8 +58,11 @@ from harness.core.scenario_config import ScenarioConfig, load_scenario
 from harness.core.timeutils import ensure_utc
 from harness.data.filestore import FileStoreAdapter
 from harness.data.interfaces import DataSource
+from harness.data.recorded.config import load_contracts
+from harness.eval.eval_only import EvalOnlyError, read_eval_only
 from harness.eval.math_tier import to_jsonable
 from harness.eval.records import parse_time
+from harness.quant.aggregate import Cell
 from harness.quant.event_study import event_study
 from harness.quant.holm import holm
 from harness.quant.regression import InsufficientData
@@ -146,6 +149,54 @@ def clear_time(
         at = pd.Timestamp(frame.index[ok.to_numpy()][0]).to_pydatetime()
         return ClearTime(at, "trades", realized, resolved)
     return ClearTime(last_resolved, "resolved_at", realized, resolved)
+
+
+def sealed_outcomes(name: str, contracts_file: Path, *, root: Path = Path(".")) -> dict[str, bool]:
+    """Realized yes/no of contracts the dataset leaves unresolved (7c v3), keyed by contract id.
+
+    ``name`` is a sealed results file, read only through :func:`read_eval_only`: a JSON object
+    ``{venue ticker: {"result": "yes" | "no", ...}}``. ``contracts_file`` (the scenario's contract
+    mapping) gives each contract's ticker; tickers it does not map are skipped. Added after the
+    run, before any result was computed (docs/decisions.md "7c v3 evaluation").
+    """
+    try:
+        raw = read_eval_only(name, root=root)
+    except EvalOnlyError as exc:
+        raise RecordedEvalError(str(exc)) from exc
+    if not isinstance(raw, dict):
+        raise RecordedEvalError(f"{name}: expected an object keyed by ticker")
+    ids = {c.ticker: c.contract_id for c in load_contracts(contracts_file).contracts}
+    out: dict[str, bool] = {}
+    for ticker, entry in raw.items():
+        cid = ids.get(ticker)
+        if cid is None:
+            continue
+        result = entry.get("result") if isinstance(entry, dict) else None
+        if result not in ("yes", "no"):
+            raise RecordedEvalError(f"{name}: {ticker} has result {result!r}, not yes/no")
+        out[cid] = result == "yes"
+    return out
+
+
+def realized_drivers(
+    markets: Sequence[DriverMarket], clear: ClearTime, outcomes: dict[str, bool] | None
+) -> dict[str, bool]:
+    """The drivers fixed to their realized outcome: the clear time's (resolved in the dataset),
+    plus, when sealed results are given (7c v3), every other driver from them; a driver missing
+    from them is then an error. Without sealed results the other drivers keep their market odds,
+    as before."""
+    fixed = dict(clear.realized)
+    if outcomes is None:
+        return fixed
+    for m in sorted(markets, key=lambda m: m.contract_id):
+        if m.contract_id in fixed:
+            continue
+        if m.contract_id not in outcomes:
+            raise RecordedEvalError(
+                f"driver {m.contract_id} is not resolved in the dataset and has no sealed result"
+            )
+        fixed[m.contract_id] = outcomes[m.contract_id]
+    return fixed
 
 
 # ------------------------------------------------------------------ realized abnormal returns
@@ -367,6 +418,7 @@ def evaluate_run(
     *,
     clear: ClearTime | None = None,
     state_at: datetime | None = None,
+    outcomes: dict[str, bool] | None = None,
 ) -> tuple[RunEval, ClearTime]:
     # an unfinished run is read only at an accepted state it reached (checked below)
     manifest, cfg, data = _open(run_dir, allow_unfinished=state_at is not None)
@@ -377,8 +429,15 @@ def evaluate_run(
     realized_cache: dict[tuple[str, int], Realized | None] = {}
     with RunStore.open(run_dir / "store.sqlite", scenario_id=sc.id, readonly=True) as store:
         markets = store.objects.as_of(end).query(DriverMarket)
-        if clear is None:
-            clear = clear_time(data, {m.contract_id: m.venue for m in markets})
+        if clear is None:  # from the drivers the dataset resolves (sealed ones are not)
+            clear = clear_time(
+                data,
+                {
+                    m.contract_id: m.venue
+                    for m in markets
+                    if outcomes is None or m.contract_id not in outcomes
+                },
+            )
         read_at = clear.at
         if state_at is not None:
             read_at = ensure_utc(state_at)
@@ -411,9 +470,12 @@ def evaluate_run(
             analysis=cfg.analysis,
             verify=cfg.verify,
         )
-        agg = fc.compute([t.id for t in targets], read_at, fixed=dict(clear.realized))
+        driver_markets = view.query(DriverMarket)
+        fixed = realized_drivers(driver_markets, clear, outcomes)
+        scoped = sorted({t for m in driver_markets if m.target_scope for t in m.target_scope})
+        agg = fc.compute([t.id for t in targets], read_at, fixed=fixed)
         by_target = {f.target_id: f for f in agg.forecasts}
-        realized_outcomes = {outcome_id(c, v) for c, v in clear.realized.items()}
+        realized_outcomes = {outcome_id(c, v) for c, v in fixed.items()}
         rows = []
         for t in targets:
             ticker = t.ticker or t.target_id
@@ -473,6 +535,11 @@ def evaluate_run(
                 "tokens": sum((c.tokens_in or 0) + (c.tokens_out or 0) for c in calls),
             },
             state_at=None if state_at is None else read_at.isoformat(),
+            extra={
+                "realized_drivers": fixed,
+                "read_at": read_at.isoformat(),
+                "scoped_targets": scoped,
+            },
         )
     return ev, clear
 
@@ -711,6 +778,165 @@ def forecast_changes(
     }
 
 
+def _cell_parts(cell: Cell | None) -> tuple[float, float] | None:
+    """A cell's mean as (research, market): the research prior's mean (0 for the neutral prior)
+    and the market evidence's shift from it. A null cell is (0, 0) in the math only, as in the
+    aggregator; a pending or missing cell is None."""
+    if cell is None:
+        return None
+    if cell.status == "no_detectable_effect":
+        return 0.0, 0.0
+    if cell.status != "estimated" or cell.mean is None:
+        return None
+    prior = cell.mean if cell.prior_mean is None else cell.prior_mean
+    return prior, cell.mean - prior
+
+
+def _add(acc: dict[str, float | None], key: str, x: float | None) -> None:
+    if key in acc and acc[key] is None:
+        return
+    acc[key] = None if x is None else (acc.get(key) or 0.0) + x
+
+
+def driver_split(
+    run_dir: Path,
+    t0: datetime,
+    t1: datetime,
+    realized: dict[str, bool],
+    *,
+    allow_unfinished: bool = False,
+) -> dict[str, Any]:
+    """Where each target's forecast comes from, by driver group (7c v3 evaluation, added at the
+    user's request after the run, before any result was computed; context, not a metric).
+
+    A target's forecast is the sum of one term per driver that applies to it (its scope). The
+    groups are the unscoped drivers (every target) and the scoped ones. Each term is read from
+    the cells :meth:`Forecaster.compute` builds, exactly (no Monte Carlo):
+
+    - **realized row at ``t1``:** each term is the cell of the driver's realized side, split
+      into the research prior's mean and the market evidence's shift from it;
+    - **unconditional at ``t1``:** ``p * yes + (1 - p) * no`` with the market odds at ``t1``;
+    - **change ``t0`` → ``t1``** of the unconditional term: research (the cells' change, at the
+      average odds) and odds (the odds' change, at the average yes - no gap). Per term this is
+      the Shapley split of :func:`forecast_changes`, exact for a product, so the parts add up to
+      the change; the odds part is kept per group.
+
+    The Monte Carlo means of the forecasts differ from these sums by simulation noise and the
+    band clipping of the odds only.
+    """
+    manifest, cfg, data = _open(run_dir, allow_unfinished=allow_unfinished)
+    sc = cfg.scenario
+    t0, t1 = ensure_utc(t0), ensure_utc(t1)
+    if not t0 < t1:
+        raise RecordedEvalError(f"{run_dir}: split window {t0} -> {t1} is empty")
+    with RunStore.open(run_dir / "store.sqlite", scenario_id=sc.id, readonly=True) as store:
+        fc = Forecaster(
+            store,
+            data,
+            scenario_id=sc.id,
+            rules=sc.trigger_rules,
+            analysis=cfg.analysis,
+            verify=cfg.verify,
+        )
+        targets = sorted(store.objects.as_of(t1).query(ImpactTarget), key=lambda t: t.id)
+        ids = [t.id for t in targets]
+        markets = sorted(store.objects.as_of(t1).query(DriverMarket), key=lambda m: m.contract_id)
+        c0, c1 = fc.compute(ids, t0).cells, fc.compute(ids, t1).cells
+        mc1 = {f.target_id: f.mean for f in fc.compute(ids, t1).forecasts}
+        p0, p1 = fc.probabilities(markets, t0), fc.probabilities(markets, t1)
+    groups = {
+        "unscoped": [m.contract_id for m in markets if m.target_scope is None],
+        "scoped": [m.contract_id for m in markets if m.target_scope is not None],
+    }
+    rows: list[dict[str, Any]] = []
+    for t in targets:
+        acc: dict[str, float | None] = {}
+        applied: dict[str, list[str]] = {"unscoped": [], "scoped": []}
+        for m in markets:
+            if m.target_scope is not None and t.id not in m.target_scope:
+                continue
+            g = "unscoped" if m.target_scope is None else "scoped"
+            applied[g].append(m.contract_id)
+            cid = m.contract_id
+            parts = {
+                k: _cell_parts(cells.get((outcome_id(cid, yes), t.id)))
+                for k, cells, yes in (
+                    ("y0", c0, True),
+                    ("n0", c0, False),
+                    ("y1", c1, True),
+                    ("n1", c1, False),
+                )
+            }
+            side = parts["y1" if realized[cid] else "n1"] if cid in realized else None
+            _add(acc, f"realized_{g}_research", None if side is None else side[0])
+            _add(acc, f"realized_{g}_market", None if side is None else side[1])
+            mean = {k: None if v is None else v[0] + v[1] for k, v in parts.items()}
+            q0, q1 = p0.get(cid), p1.get(cid)
+            y1, n1 = mean["y1"], mean["n1"]
+            known1 = q1 is not None and y1 is not None and n1 is not None
+            _add(acc, f"term_{g}", q1 * y1 + (1 - q1) * n1 if known1 else None)  # type: ignore[operator]
+            y0, n0 = mean["y0"], mean["n0"]
+            if known1 and q0 is not None and y0 is not None and n0 is not None:
+                assert q1 is not None and y1 is not None and n1 is not None
+                pbar = (q0 + q1) / 2
+                _add(acc, "change_research", pbar * (y1 - y0) + (1 - pbar) * (n1 - n0))
+                _add(acc, f"change_odds_{g}", (q1 - q0) * ((y0 - n0) + (y1 - n1)) / 2)
+            else:
+                _add(acc, "change_research", None)
+                _add(acc, f"change_odds_{g}", None)
+        for g in ("unscoped", "scoped"):  # a group with no term adds nothing
+            for k in (f"realized_{g}_research", f"realized_{g}_market", f"term_{g}"):
+                acc.setdefault(k, 0.0)
+            acc.setdefault(f"change_odds_{g}", 0.0)
+        acc.setdefault("change_research", 0.0)
+        real = [acc[k] for k in acc if k.startswith("realized_")]
+        terms = [acc["term_unscoped"], acc["term_scoped"]]
+        chg = [acc["change_research"], acc["change_odds_unscoped"], acc["change_odds_scoped"]]
+        rows.append(
+            {
+                "ticker": t.ticker or t.target_id,
+                "target_id": t.id,
+                "drivers": applied,
+                **acc,
+                "realized_total": None if None in real else sum(real),
+                "term_total": None if None in terms else sum(terms),
+                "mc_mean_t1": mc1.get(t.id),
+                "change": None if None in chg else sum(chg),
+            }
+        )
+
+    def mean_abs(key: str, rs: list[dict[str, Any]]) -> float | None:
+        return _fmean(abs(r[key]) for r in rs if r[key] is not None)
+
+    keys = [
+        "realized_unscoped_research",
+        "realized_unscoped_market",
+        "realized_scoped_research",
+        "realized_scoped_market",
+        "realized_total",
+        "term_unscoped",
+        "term_scoped",
+        "change_research",
+        "change_odds_unscoped",
+        "change_odds_scoped",
+        "change",
+    ]
+    with_scoped = [r for r in rows if r["drivers"]["scoped"]]
+    return {
+        "run_dir": str(run_dir),
+        "t0": t0.isoformat(),
+        "t1": t1.isoformat(),
+        "groups": groups,
+        "realized": {c: realized[c] for c in sorted(realized)},
+        "odds": {"t0": p0, "t1": p1},
+        "rows": rows,
+        "summary": {
+            "all": {"n": len(rows), **{k: mean_abs(k, rows) for k in keys}},
+            "with_scoped": {"n": len(with_scoped), **{k: mean_abs(k, with_scoped) for k in keys}},
+        },
+    }
+
+
 def _width(f: Forecast | None) -> float | None:
     if f is None:
         return None
@@ -733,8 +959,13 @@ def evaluate(
     labels: dict[str, str] | None = None,
     extra_runs: Sequence[tuple[str, Path, datetime | None]] = (),
     changes_from: datetime | None = None,
+    outcomes: dict[str, bool] | None = None,
+    split_from: datetime | None = None,
 ) -> dict[str, Any]:
-    """``llm_state_at``: read the first run at that time (module docstring). ``labels``: names
+    """``outcomes``: realized outcomes of drivers the dataset leaves unresolved
+    (:func:`sealed_outcomes`). ``split_from``: add :func:`driver_split` for the first run, from
+    that time to the time it is read at. ``llm_state_at``: read the first run at that time
+    (module docstring). ``labels``: names
     for the two runs (keys of :data:`DEFAULT_LABELS`) when the second is not the rule baseline.
     ``extra_runs``: (key, run folder, state_at or None) for more columns, read under the same
     clear time and rules; ``labels`` names them as ``key``, ``key_col`` and ``key_short``.
@@ -742,16 +973,16 @@ def evaluate(
     time it is read at."""
     roles = load_target_roles(targets_file)
     if llm_state_at is None:
-        llm, clear = evaluate_run(llm_run, roles)
-        base, _ = evaluate_run(baseline_run, roles, clear=clear)
+        llm, clear = evaluate_run(llm_run, roles, outcomes=outcomes)
+        base, _ = evaluate_run(baseline_run, roles, clear=clear, outcomes=outcomes)
     else:  # the clear time comes from the second run, which reached it
-        base, clear = evaluate_run(baseline_run, roles)
-        llm, _ = evaluate_run(llm_run, roles, clear=clear, state_at=llm_state_at)
+        base, clear = evaluate_run(baseline_run, roles, outcomes=outcomes)
+        llm, _ = evaluate_run(llm_run, roles, clear=clear, state_at=llm_state_at, outcomes=outcomes)
     extra: dict[str, RunEval] = {}
     for key, path, at in extra_runs:
         if key in ("llm", "rule") or key in extra:
             raise RecordedEvalError(f"extra run key {key!r} is taken")
-        extra[key], _ = evaluate_run(path, roles, clear=clear, state_at=at)
+        extra[key], _ = evaluate_run(path, roles, clear=clear, state_at=at, outcomes=outcomes)
     affected = affected_targets(base)
     affected_realized = affected_targets(base, realized_only=True)
     evs = {"llm": llm, **extra, "rule": base}
@@ -761,6 +992,16 @@ def evaluate(
         changes = forecast_changes(
             llm_run, changes_from, t1, allow_unfinished=llm_state_at is not None
         )
+    split = None
+    if split_from is not None:
+        split = driver_split(
+            llm_run,
+            split_from,
+            clear.at if llm_state_at is None else ensure_utc(llm_state_at),
+            llm.extra["realized_drivers"],
+            allow_unfinished=llm_state_at is not None,
+        )
+    scoped = set(llm.extra["scoped_targets"])
     out = {
         "labels": {**DEFAULT_LABELS, **(labels or {})},
         "order": list(evs),
@@ -769,6 +1010,12 @@ def evaluate(
         "comparison": compare(llm, base, extra=extra),
         "controls": {k: controls(ev.rows) for k, ev in evs.items()},
         "changes": changes,
+        "driver_split": split,
+        "comparison_scoped": (
+            compare(llm, base, extra=extra, drop={r.target_id for r in llm.rows} - scoped)
+            if scoped
+            else None
+        ),
         "realized_moves": realized_moves(llm.rows),
         "short_claim_ids": {
             "baseline_escalations": base.escalations["matching"],
@@ -912,6 +1159,20 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         "the 40 bars before the first close after the clear time; over 1 trading day (primary) "
         "and 5 (secondary).",
     ]
+    sealed = {
+        k: v
+        for run in runs.values()
+        for k, v in run.get("extra", {}).get("realized_drivers", {}).items()
+        if k not in clear["realized"]
+    }
+    if sealed:
+        lines.append(
+            "- **Realized outcome of the drivers the dataset leaves unresolved** * (sealed "
+            "results, read only by the evaluation): "
+            + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in sorted(sealed.items()))
+            + ". The clear time is still computed from the drivers resolved in the dataset, as "
+            "frozen, so every run is scored against the same realized returns."
+        )
     for name, run in runs.items():
         lines.append(
             f"- **{lb[name]}:** "
@@ -937,6 +1198,19 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         "",
         *_summary_table(cmp, "all_1d", lb, order),
         "",
+    ]
+    if r.get("comparison_scoped"):
+        n = r["comparison_scoped"]["all_1d"][order[0]]["targets"]
+        lines += [
+            f"## Targets with scoped-driver terms ({n}), 1 trading day *",
+            "",
+            "The same metrics on the targets that some scoped driver applies to in "
+            f"{lb['llm']}, for every run.",
+            "",
+            *_summary_table(r["comparison_scoped"], "all_1d", lb, order),
+            "",
+        ]
+    lines += [
         "## Secondary check: 5 trading days against the same 1-day forecast",
         "",
         "Primary set:",
@@ -1075,6 +1349,8 @@ def render_markdown(r: dict[str, Any], notes: str | None = None) -> str:
         lines += ["## Findings", "", notes.strip(), ""]
     if r.get("changes"):
         lines += _changes_section(r["changes"], lb["llm"])
+    if r.get("driver_split"):
+        lines += _split_section(r["driver_split"], lb["llm"])
 
     def iv(x: dict[str, Any]) -> str:
         v = x["intervals"].get("0.8")
@@ -1132,6 +1408,88 @@ def _changes_section(ch: dict[str, Any], label: str) -> list[str]:
             f"{_num(x['change'])} | {_num(x['research'])} | {_num(x['odds'])} | "
             f"{_num(x['stored_mean_t0'])} | {_num(x['stored_mean_t1'])} | "
             f"{_num(x['width_80_t0'], '.3f')} | {_num(x['width_80_t1'], '.3f')} |"
+        )
+    return [*lines, ""]
+
+
+def _split_section(sp: dict[str, Any], label: str) -> list[str]:
+    g = sp["groups"]
+    un = ", ".join(g["unscoped"]) or "none"
+    sc = ", ".join(g["scoped"]) or "none"
+
+    def summary(key: str) -> str:
+        x = sp["summary"][key]
+        return (
+            f"| {'All targets' if key == 'all' else 'With scoped terms'} ({x['n']}) | "
+            + " | ".join(
+                _num(x[k], ".4f")
+                for k in (
+                    "realized_unscoped_research",
+                    "realized_unscoped_market",
+                    "realized_scoped_research",
+                    "realized_scoped_market",
+                    "realized_total",
+                    "term_unscoped",
+                    "term_scoped",
+                    "change_research",
+                    "change_odds_unscoped",
+                    "change_odds_scoped",
+                )
+            )
+            + " |"
+        )
+
+    head = (
+        "| {first} | Realized: unscoped research | Realized: unscoped market | Realized: scoped "
+        "research | Realized: scoped market | Realized row | Unconditional: unscoped | "
+        "Unconditional: scoped | Change: research | Change: unscoped odds | Change: scoped odds |"
+    )
+    lines = [
+        f"## Where {label}'s forecasts come from, by driver group *",
+        "",
+        "Added at the user's request after the run, before any result was computed (context, not "
+        f"a metric). Unscoped drivers (every target): {un}. Scoped drivers (their scope's targets "
+        f"only): {sc}. A forecast is the sum of one term per driver that applies to the target; "
+        "the terms are read from the cells exactly, not by Monte Carlo.",
+        "",
+        "- **Realized row** (at "
+        f"{sp['t1']}): each driver's realized-side cell, split into the research prior (the "
+        "analysts' estimates; 0 where research gave no number) and the market evidence's shift "
+        "from it. The four parts add up to the realized-row mean.",
+        "- **Unconditional** (at the same time): each term weighted by its market odds.",
+        f"- **Change** {sp['t0']} → {sp['t1']} of the unconditional sum: research (the cells' "
+        "change at the average odds) and each group's odds (the odds' change at the average "
+        "yes − no gap). They add up to the change.",
+        "",
+        "Mean absolute parts:",
+        "",
+        head.format(first="Set"),
+        "|---" * 11 + "|",
+        summary("all"),
+        summary("with_scoped"),
+        "",
+        head.format(first="Target") + " Scoped drivers | Monte Carlo mean |",
+        "|---" * 13 + "|",
+    ]
+    for x in sp["rows"]:
+        lines.append(
+            f"| {x['ticker']} | "
+            + " | ".join(
+                _num(x[k])
+                for k in (
+                    "realized_unscoped_research",
+                    "realized_unscoped_market",
+                    "realized_scoped_research",
+                    "realized_scoped_market",
+                    "realized_total",
+                    "term_unscoped",
+                    "term_scoped",
+                    "change_research",
+                    "change_odds_unscoped",
+                    "change_odds_scoped",
+                )
+            )
+            + f" | {', '.join(x['drivers']['scoped']) or '–'} | {_num(x['mc_mean_t1'])} |"
         )
     return [*lines, ""]
 

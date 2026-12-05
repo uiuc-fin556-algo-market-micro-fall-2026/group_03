@@ -489,6 +489,24 @@ time and rules (at its own accepted state time when one is given); only `--llm-r
 it is read at, split into research (the evidence stored in between) and odds (the driver market odds), each the
 average over the two orders so they add up to the change.
 
+**7c v3 (state races).** Some driver contracts (the governor races) are never resolved in the dataset; their
+results are delivered separately under `data/eval_only/` (git-ignored) and only the evaluation reads them:
+
+```
+uv run python scripts/eval_recorded.py --llm-run <v3_run_id> --llm-state-at 2026-11-03T20:00:00Z \
+    --compare-run <v1_run_id> --also-run <v2.2_run_id>,v2.2,2026-11-03T00:00:00Z \
+    --sealed-results <results file name> [--contracts scenarios/midterms_2026_real_v3.contracts.yaml] \
+    --changes-from 2026-10-20T01:00:00Z --split-from 2026-10-20T01:00:00Z \
+    --targets scenarios/midterms_2026_real.targets.yaml
+```
+
+`--sealed-results` takes a bare file name in `data/eval_only/`; `--contracts` maps its tickers to contract ids
+(default: the run's scenario's `.contracts.yaml`). Every driver the dataset leaves unresolved then needs a result
+there, and the realized row fixes it too; the clear time still comes from the drivers resolved in the dataset.
+`--split-from <UTC time>` adds where each forecast comes from by driver group (unscoped vs scoped drivers): the
+realized row split into research priors and market evidence, the unconditional terms, and the change from that
+time split into research and each group's odds.
+
 ### Scoring against the synthetic truth (phase 4)
 
 ```

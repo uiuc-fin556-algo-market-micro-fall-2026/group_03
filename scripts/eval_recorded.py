@@ -6,6 +6,7 @@
     uv run python scripts/eval_recorded.py --llm-run <run_id> --compare-run <run_id>
         [--llm-state-at <UTC time>] [--llm-label ..] [--compare-label ..] [--title ..]
         [--also-run <run_id>,<label>[,<UTC time>] ...] [--changes-from <UTC time>] [...]
+        [--sealed-results <file name> [--contracts <path>]] [--split-from <UTC time>]
 
 Scores the LLM-orchestrator run and the RuleOrchestrator baseline side by side, using the rules
 fixed in docs/decisions.md "7c freeze" (harness/eval/recorded.py). ``--targets`` defaults to the
@@ -22,6 +23,12 @@ its result; the clear time then comes from the second run. ``--also-run`` adds a
 another run (read at its own state time when one is given), under the same clear time and rules.
 ``--changes-from`` adds how each of ``--llm-run``'s forecasts changed from that time to the time
 it is read at, split into research and odds.
+
+``--sealed-results`` (7c v3) names the sealed results file of the drivers the dataset leaves
+unresolved (a bare file name; only the evaluation's access path reads it); ``--contracts`` maps
+its tickers to contract ids (default: ``--llm-run``'s scenario's ``.contracts.yaml``).
+``--split-from`` adds where each of ``--llm-run``'s forecasts comes from by driver group (the
+realized row, the unconditional forecast, and its change from that time).
 """
 
 from __future__ import annotations
@@ -33,7 +40,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from harness.eval.recorded import RecordedEvalError, evaluate, write_eval  # noqa: E402
+from harness.eval.recorded import (  # noqa: E402
+    RecordedEvalError,
+    evaluate,
+    sealed_outcomes,
+    write_eval,
+)
 from harness.eval.records import parse_time  # noqa: E402
 
 
@@ -50,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--also-run", action="append", default=[])
     parser.add_argument("--changes-from")
     parser.add_argument("--targets", type=Path)
+    parser.add_argument("--sealed-results")
+    parser.add_argument("--contracts", type=Path)
+    parser.add_argument("--split-from")
     parser.add_argument("--synthetic-run", action="append", default=[])
     parser.add_argument("--notes", type=Path)
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
@@ -81,10 +96,17 @@ def main(argv: list[str] | None = None) -> int:
             labels = labels or {}
             labels |= {key: parts[1], f"{key}_col": parts[1], f"{key}_short": parts[1]}
         changes_from = parse_time(args.changes_from) if args.changes_from else None
-        targets = args.targets
-        if targets is None:
+
+        def scenario_file(suffix: str) -> Path:
             manifest = json.loads((llm / "run_manifest.json").read_text("utf-8"))
-            targets = Path(manifest["scenario_path"]).with_suffix(".targets.yaml")
+            return Path(manifest["scenario_path"]).with_suffix(suffix)
+
+        targets = args.targets or scenario_file(".targets.yaml")
+        outcomes = None
+        if args.sealed_results:
+            contracts = args.contracts or scenario_file(".contracts.yaml")
+            outcomes = sealed_outcomes(args.sealed_results, contracts)
+        split_from = parse_time(args.split_from) if args.split_from else None
         result = evaluate(
             llm,
             base,
@@ -94,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
             labels=labels,
             extra_runs=extra,
             changes_from=changes_from,
+            outcomes=outcomes,
+            split_from=split_from,
         )
         notes = args.notes.read_text("utf-8") if args.notes else None
     except (RecordedEvalError, FileNotFoundError, KeyError, ValueError) as exc:
