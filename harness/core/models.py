@@ -231,6 +231,16 @@ class DriverMarket(VersionedModel):
     outcome_id: NonBlankStr
     resolves_at: UtcDatetime
     resolution: Resolution | None = None
+    # 7c v3: the target ids this driver applies to; None = every target. A scoped driver is drawn
+    # independently of every other driver. Left out of the stored form when None.
+    target_scope: list[NonBlankStr] | None = None
+
+    @model_serializer(mode="wrap")
+    def _drop_unscoped(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and self.target_scope is None:
+            data.pop("target_scope", None)
+        return data
 
 
 class Outcome(VersionedModel):

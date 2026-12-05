@@ -232,6 +232,19 @@ class DriverLabels(BaseModel):
     no_label: NonBlankStr
 
 
+class DriverScope(BaseModel):
+    """The targets one driver applies to (7c v3), each with the fact that links it to the driver.
+
+    A scoped driver gets cells, research and a forecast term only for these targets; every other
+    target has no term for it (not a null: nothing). Its outcome is drawn independently of every
+    other driver. A driver without a scope applies to every target, as before.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    targets: dict[Token, NonBlankStr] = Field(default_factory=dict)  # ticker -> exposure fact
+
+
 class _ScenarioFile(BaseModel):
     """The shape of a scenario YAML file, before it becomes a ``Scenario``."""
 
@@ -242,6 +255,9 @@ class _ScenarioFile(BaseModel):
     dataset: NonBlankStr
     drivers: list[Token] = Field(min_length=1)
     driver_labels: dict[str, DriverLabels] = Field(default_factory=dict)
+    driver_scopes: dict[str, DriverScope] = Field(default_factory=dict)  # 7c v3
+    # 7c v3: dataset contracts that are not drivers but whose prices the agents are pointed to
+    evidence_contracts: list[Token] = Field(default_factory=list)
     targets: list[Token] = Field(default_factory=list)
     trigger_rules: TriggerRules = Field(default_factory=TriggerRules)
     budget: Budget = Field(default_factory=Budget)
@@ -257,6 +273,20 @@ class _ScenarioFile(BaseModel):
         unknown = sorted(set(self.driver_labels) - set(self.drivers))
         if unknown:
             raise ValueError(f"driver_labels for contracts that are not drivers: {unknown}")
+        unknown = sorted(set(self.driver_scopes) - set(self.drivers))
+        if unknown:
+            raise ValueError(f"driver_scopes for contracts that are not drivers: {unknown}")
+        if len(self.driver_scopes) == len(self.drivers):
+            raise ValueError("driver_scopes: at least one driver must apply to every target")
+        if self.targets:
+            for cid, sc in self.driver_scopes.items():
+                outside = sorted(set(sc.targets) - set(self.targets))
+                if outside:
+                    raise ValueError(f"driver_scopes.{cid}: not targets of the scenario: {outside}")
+        _unique("evidence_contracts", self.evidence_contracts)
+        both = sorted(set(self.evidence_contracts) & set(self.drivers))
+        if both:
+            raise ValueError(f"evidence_contracts that are drivers: {both}")
         return self
 
 
@@ -274,6 +304,8 @@ class ScenarioConfig:
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
     verify: VerifySettings = field(default_factory=VerifySettings)
     driver_labels: dict[str, DriverLabels] = field(default_factory=dict)  # phase 5e, optional
+    driver_scopes: dict[str, DriverScope] = field(default_factory=dict)  # 7c v3, optional
+    evidence_contracts: tuple[str, ...] = ()  # 7c v3, optional
 
 
 def driver_market_id(contract_id: str) -> str:
@@ -373,6 +405,8 @@ def load_scenario(path: Path, *, created_at: datetime) -> ScenarioConfig:
         analysis=spec.analysis,
         verify=spec.verify,
         driver_labels=dict(spec.driver_labels),
+        driver_scopes=dict(spec.driver_scopes),
+        evidence_contracts=tuple(spec.evidence_contracts),
         source_path=path,
         config_hash=sha256(raw).hexdigest(),
     )

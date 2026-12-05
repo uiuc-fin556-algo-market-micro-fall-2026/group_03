@@ -40,10 +40,10 @@ from harness.core.models import (
     ImpactTarget,
     MarketEvidence,
 )
-from harness.quant.aggregate import AggregateResult, Cell, Driver, combine_cell
+from harness.quant.aggregate import AggregateResult, Cell, Driver, combine_cell, target_drivers
 from harness.quant.band import ProbabilityBand
 from harness.quant.combine import CellPrior, DriverPosterior, combine_driver
-from harness.quant.joint import JointOutcomeModel
+from harness.quant.joint import BlockJoint, JointOutcomeModel
 from harness.quant.montecarlo import LEVELS, DriverDraw, Shape, mc_seed, simulate
 
 
@@ -180,7 +180,13 @@ def aggregate_bayesian(
         refs: list[str] = []
         draws: list[DriverDraw] = []
         target_cells: list[Cell] = []
-        for d in drivers:
+        active = target_drivers(drivers, target.id)
+        n_core = sum(1 for d in active if d.target_scope is None)
+        # 7c v3: scoped drivers are drawn independently, after the unscoped drivers' joint model
+        joint: JointOutcomeModel = (
+            bayes.joint if n_core == len(active) else BlockJoint(bayes.joint, n_core)
+        )
+        for d in active:
             yes, no = (
                 combine_cell(oid, target.id, [e for e in mine if e.outcome_id == oid], claims)
                 for oid in (d.yes_outcome_id, d.no_outcome_id)
@@ -246,7 +252,7 @@ def aggregate_bayesian(
             ),
             market_evidence_refs=refs,
             probability_band_sd=band_sd,
-            joint_model=bayes.joint.name,
+            joint_model=joint.name,
         )
         if pending or any(c.status == "pending" for c in target_cells):
             forecasts.append(Forecast(status="pending", **base))  # type: ignore[arg-type]
@@ -257,7 +263,7 @@ def aggregate_bayesian(
         seed = mc_seed(scenario_id, target.id)
         mc = simulate(
             draws,
-            bayes.joint,
+            joint,
             n=bayes.mc_draws,
             seed=seed,
             levels=levels,

@@ -243,8 +243,8 @@ def driver_controls(
     for m in sorted(
         ctx.store.objects.as_of(as_of).query(DriverMarket), key=lambda m: m.contract_id
     ):
-        if m.contract_id == exclude:
-            continue
+        if m.contract_id == exclude or m.target_scope is not None:
+            continue  # 7c v3: scoped drivers are independent; they are not controls
         quotes = ctx.data.markets.get_history(
             m.contract_id, start - QUOTE_LOOKBACK, as_of=as_of, venue=m.venue
         )

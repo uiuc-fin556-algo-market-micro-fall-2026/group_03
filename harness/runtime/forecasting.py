@@ -178,7 +178,8 @@ def _drivers(view: StoreView) -> tuple[list[DriverMarket], list[Driver]]:
         }
         yes = single.get(True, f"out_{m.contract_id}_yes")
         no = single.get(False, f"out_{m.contract_id}_no")
-        drivers.append(Driver(m.contract_id, yes, no))
+        scope = None if m.target_scope is None else frozenset(m.target_scope)
+        drivers.append(Driver(m.contract_id, yes, no, scope))
     return markets, drivers
 
 

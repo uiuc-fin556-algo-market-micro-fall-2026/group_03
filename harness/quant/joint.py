@@ -64,6 +64,28 @@ class GaussianCopula:
         return out
 
 
+class BlockJoint:
+    """The first ``n_core`` drivers from ``core``; every later driver independently (7c v3: a
+    scoped driver is independent of every other driver). The core draws come first from the same
+    generator, so with no later driver this equals ``core``."""
+
+    def __init__(self, core: JointOutcomeModel, n_core: int) -> None:
+        if n_core < 0:
+            raise ValueError("n_core must be >= 0")
+        self.core = core
+        self.n_core = n_core
+        self.name = f"{core.name}+independent"
+
+    def sample(self, p: FloatArray, rng: np.random.Generator) -> BoolArray:
+        k = self.n_core
+        if k > p.shape[1]:
+            raise ValueError("more core drivers than drivers")
+        head = self.core.sample(p[:, :k], rng) if k else np.zeros((p.shape[0], 0), dtype=bool)
+        tail = rng.random(p[:, k:].shape) < p[:, k:]
+        out: BoolArray = np.concatenate([head, tail], axis=1)
+        return out
+
+
 @dataclass(frozen=True)
 class CorrelationEstimate:
     contract_ids: tuple[str, ...]

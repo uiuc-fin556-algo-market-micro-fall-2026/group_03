@@ -58,6 +58,23 @@ class Driver:
     contract_id: str
     yes_outcome_id: str
     no_outcome_id: str
+    # 7c v3: the target ids it applies to (None: every target); a scoped driver is independent
+    target_scope: frozenset[str] | None = None
+
+    def applies_to(self, target_id: str) -> bool:
+        return self.target_scope is None or target_id in self.target_scope
+
+
+def target_drivers(drivers: Sequence[Driver], target_id: str) -> list[Driver]:
+    """The drivers that apply to ``target_id``: unscoped first (in order), then scoped (7c v3).
+
+    A target outside a driver's scope has no term for it: no cells and nothing in the forecast.
+    With no scoped driver this is ``drivers`` unchanged.
+    """
+    mine = [d for d in drivers if d.applies_to(target_id)]
+    return [d for d in mine if d.target_scope is None] + [
+        d for d in mine if d.target_scope is not None
+    ]
 
 
 @dataclass(frozen=True)
@@ -281,7 +298,7 @@ def _aggregate(
         pending = False
         used: dict[str, float] = {}
         target_cells: list[Cell] = []
-        for d in drivers:
+        for d in target_drivers(drivers, target.id):
             pair = []
             for oid in (d.yes_outcome_id, d.no_outcome_id):
                 c = combine_cell(oid, target.id, [e for e in mine if e.outcome_id == oid], claims)

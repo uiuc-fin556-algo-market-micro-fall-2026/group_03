@@ -118,6 +118,11 @@ def set_up(
                 outcome_id=outcome_id(cid, True),
                 resolves_at=chosen.resolves_at,
                 resolution=resolution,
+                target_scope=(
+                    [target_id(t) for t in cfg.driver_scopes[cid].targets]
+                    if cid in cfg.driver_scopes
+                    else None
+                ),
             )
         )
         words = cfg.driver_labels.get(cid)  # phase 5e: the scenario's own words, if any

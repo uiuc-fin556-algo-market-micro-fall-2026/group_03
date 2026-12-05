@@ -170,8 +170,10 @@ def bayes_inputs(
     Market evidence comes from ``view`` (the store as it was at ``as_of``). The joint model is
     the Gaussian copula ASSUMPTION (docs/decisions.md "Joint outcomes: Gaussian copula").
     """
-    ids = [m.contract_id for m in markets]
-    hist = probability_history(data, markets, as_of, timedelta(days=analysis.copula_lookback_days))
+    # 7c v3: the copula joins the unscoped drivers only; scoped ones are drawn independently
+    core = [m for m in markets if m.target_scope is None]
+    ids = [m.contract_id for m in core]
+    hist = probability_history(data, core, as_of, timedelta(days=analysis.copula_lookback_days))
     corr = logit_change_correlation(hist, ids, min_obs=analysis.copula_min_obs)
     if corr.note:
         log.info("copula: %s", corr.note)

@@ -306,8 +306,12 @@ class Router:
 
 
 def dependent_targets(view: StoreView, contract_id: str) -> tuple[list[str], bool]:
-    """Targets with a current estimate on an outcome involving the driver; all targets (and
-    ``True``) when there are none. Used by the router and the market attributor (4b)."""
+    """A scoped driver's targets (7c v3). Otherwise: targets with a current estimate on an
+    outcome involving the driver; all targets (and ``True``) when there are none. Used by the
+    router and the market attributor (4b)."""
+    for m in view.query(DriverMarket, contract_id=contract_id):
+        if m.target_scope is not None:  # 7c v3: a scoped driver concerns its targets only
+            return sorted(m.target_scope), False
     outs = {o.id for o in view.query(Outcome) if contract_id in o.components}
     related = sorted({e.target_id for e in view.query(ImpactEstimate) if e.outcome_id in outs})
     if related:
