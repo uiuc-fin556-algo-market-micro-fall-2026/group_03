@@ -293,6 +293,20 @@ policy-position summaries, in the same format as `documents_summaries.jsonl`). T
 unchanged. The build stops if the two Kalshi archives overlap in time, repeat a `trade_id` or have different
 `markets.json`, or if a `doc_id` appears in both document files.
 
+**v3 dataset (phase 7c v3, state races).** `make build-real CONFIG=scenarios/midterms_2026_real_v3.build.yaml` builds
+`data/recorded/midterms_2026_real_v3/`. On top of the v2 inputs it needs `data/raw/kalshi/state_races_2026/`
+(`trades_all.csv` and `markets.json`, plain files) and `data/raw/news/state_race_summaries_v3.jsonl` with
+`state_race_news_v3_verified.tsv`. It uses the v3 contract and actor files (`scenarios/midterms_2026_real_v3.*`),
+which are v1's plus the state races. Build settings added for it:
+- `kalshi.folders`: further contracts as plain files in a folder. Their tickers must not appear in any other source;
+  their trades may overlap the others in time. Their `markets.json` may be an object keyed by ticker, without
+  results. Such contracts have `resolution: null` in the contracts file and are never resolved in the dataset.
+- `tag_sources[].unknown_names: ignore`: names in the column that are not actors are skipped (the default `error`
+  stops the build).
+
+The race results are in `data/eval_only/state_race_results_2026.json` (git-ignored). The builder, the replay and
+every tool never read that file; only the evaluation's truth path does (see "Evaluating a replay on recorded data").
+
 ### A static research run (phase 2)
 
 ```

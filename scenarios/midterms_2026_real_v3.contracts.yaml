@@ -1,0 +1,1182 @@
+# Contract mapping for the recorded 2026 replay v3 (phase 7c v3: state races). DRAFTED 2026-12-05 by Claude Code
+# for the user's review; not yet signed off. It is v1's signed-off mapping (midterms_2026_real.contracts.yaml), copied
+# unchanged from `venue:` to the end of its contracts, plus the 96 state-race markets of
+# data/raw/kalshi/state_races_2026/ (markets.json + trades_all.csv), generated from markets.json:
+# - contract ids: GOV_<state>_<side> (GOVPARTY<state>-26/27/28-<side>), LEG_<chamber>_<side> (KXSTATELEG-*),
+#   DCM_<code> (KXDATACENTERMEASURES-26NOV03-<code>);
+# - title = the event title, outcome_label = markets.json `outcome`, rules_primary = `rules`;
+# - opens_at: stand-in, the first trade of the event in the export (the build's `opens_at: first_trade` sets it the
+#   same way); close_time = markets.json close_time;
+# - resolution: null. The export carries no result, so these contracts are never resolved in the dataset. The
+#   results are in data/eval_only/ and are read only by the evaluation's truth path (harness/eval/state_truth.py).
+# - role: driver for the D side of the 10 key governor races (user decision 2026-12-05, "key governors as
+#   drivers"); everything else is reference: in the dataset, readable by the market tools, never a driver.
+# Michigan has three outcomes (D, R and an independent, GOV_MI_MD): GOV_MI_D is still "a Democrat wins" (binary).
+venue: kalshi
+raw_archive: data/raw/kalshi/kalshi_midterms_2026_4w.zip
+trades_member: trades_all.csv
+markets_member: markets.json
+
+contracts:
+  # ---------------------------------------------------------------- drivers
+  - contract_id: HOUSE_D
+    role: driver
+    ticker: CONTROLH-2026-D
+    event_ticker: CONTROLH-2026
+    title: Will Democrats win the House in 2026?
+    outcome_label: Democrats win the House
+    rules_primary: >-
+      If the Democratic Party has won control of the House in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:00.228279Z"   # stand-in: first CONTROLH-2026 trade in the export
+    close_time: "2026-11-04T05:02:53Z"        # = resolves_at = resolved_at
+    resolution: "yes"
+
+  - contract_id: SENATE_D
+    role: driver
+    ticker: CONTROLS-2026-D
+    event_ticker: CONTROLS-2026
+    title: Will Democrats win the U.S. Senate in 2026?
+    outcome_label: Democrats win the Senate
+    rules_primary: >-
+      If the Democratic Party has won control of the U.S. Senate in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:13.229234Z"   # stand-in: first CONTROLS-2026 trade in the export
+    close_time: "2026-11-04T04:46:52Z"
+    resolution: "yes"
+
+  # ---------------------------------------------------------------- reference: the other side of each chamber
+  - contract_id: HOUSE_R
+    role: reference
+    ticker: CONTROLH-2026-R
+    event_ticker: CONTROLH-2026
+    title: Will Republicans win the House in 2026?
+    outcome_label: Republicans win the House
+    rules_primary: >-
+      If the Republican Party has won control of the House in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:00.228279Z"
+    close_time: "2026-11-04T05:02:53Z"
+    resolution: "no"
+
+  - contract_id: SENATE_R
+    role: reference
+    ticker: CONTROLS-2026-R
+    event_ticker: CONTROLS-2026
+    title: Will Republicans win the U.S. Senate in 2026?
+    outcome_label: Republicans win the Senate
+    rules_primary: >-
+      If the Republican Party has won control of the U.S. Senate in 2026, then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:13.229234Z"
+    close_time: "2026-11-04T04:46:52Z"
+    resolution: "no"
+
+  # ---------------------------------------------------------------- reference: balance-of-power combo
+  - contract_id: CONTROL_DD
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-DD
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Democratic AND Senate Control be Democratic for Feb 2027?
+    outcome_label: Democrats win the House and the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Democratic, Senate Control: Democratic,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"   # stand-in: first KXBALANCEPOWERCOMBO-27FEB trade in the export
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "yes"
+
+  - contract_id: CONTROL_DR
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-DR
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Democratic AND Senate Control be Republican for Feb 2027?
+    outcome_label: Democrats win the House, Republicans win the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Democratic, Senate Control: Republican,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"
+
+  - contract_id: CONTROL_RD
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-RD
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Republican AND Senate Control be Democratic for Feb 2027?
+    outcome_label: Republicans win the House, Democrats win the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Republican, Senate Control: Democratic,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"
+
+  - contract_id: CONTROL_RR
+    role: reference
+    ticker: KXBALANCEPOWERCOMBO-27FEB-RR
+    event_ticker: KXBALANCEPOWERCOMBO-27FEB
+    title: Will House Control be Republican AND Senate Control be Republican for Feb 2027?
+    outcome_label: Republicans win the House and the Senate
+    rules_primary: >-
+      If ALL of the following occur: House Control: Republican, Senate Control: Republican,
+      then the market resolves to Yes.
+    opens_at: "2026-10-20T00:00:59.754720Z"
+    close_time: "2026-11-04T05:03:42Z"
+    resolution: "no"
+
+  # ---------------------------------------------------------------- v3 drivers (D side) and their R/other side: the 10 key governor races
+  - contract_id: GOV_TX_D
+    role: driver
+    ticker: GOVPARTYTX-26-D
+    event_ticker: GOVPARTYTX-26
+    title: "Texas Governor winner?"
+    outcome_label: "Gina Hinojosa"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Texas pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:47.989732Z"   # stand-in: first GOVPARTYTX-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:20:15Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_TX_R
+    role: reference
+    ticker: GOVPARTYTX-26-R
+    event_ticker: GOVPARTYTX-26
+    title: "Texas Governor winner?"
+    outcome_label: "Greg Abbott"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Texas pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:47.989732Z"   # stand-in: first GOVPARTYTX-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:20:15Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OH_D
+    role: driver
+    ticker: GOVPARTYOH-26-D
+    event_ticker: GOVPARTYOH-26
+    title: "Ohio Governor winner?"
+    outcome_label: "Amy Acton"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Ohio pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:07:10.288214Z"   # stand-in: first GOVPARTYOH-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T03:54:12Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OH_R
+    role: reference
+    ticker: GOVPARTYOH-26-R
+    event_ticker: GOVPARTYOH-26
+    title: "Ohio Governor winner?"
+    outcome_label: "Vivek Ramaswamy"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Ohio pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:07:10.288214Z"   # stand-in: first GOVPARTYOH-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T03:54:12Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_GA_D
+    role: driver
+    ticker: GOVPARTYGA-26-D
+    event_ticker: GOVPARTYGA-26
+    title: "Georgia Governor winner?"
+    outcome_label: "Keisha Lance Bottoms"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Georgia pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:02.787729Z"   # stand-in: first GOVPARTYGA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:27:31Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_GA_R
+    role: reference
+    ticker: GOVPARTYGA-26-R
+    event_ticker: GOVPARTYGA-26
+    title: "Georgia Governor winner?"
+    outcome_label: "Rick Jackson"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Georgia pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:02.787729Z"   # stand-in: first GOVPARTYGA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:27:31Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_PA_D
+    role: driver
+    ticker: GOVPARTYPA-26-D
+    event_ticker: GOVPARTYPA-26
+    title: "Pennsylvania Governor winner?"
+    outcome_label: "Josh Shapiro"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Pennsylvania pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T13:24:31.561574Z"   # stand-in: first GOVPARTYPA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:13:54Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_PA_R
+    role: reference
+    ticker: GOVPARTYPA-26-R
+    event_ticker: GOVPARTYPA-26
+    title: "Pennsylvania Governor winner?"
+    outcome_label: "Stacy Garrity"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Pennsylvania pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T13:24:31.561574Z"   # stand-in: first GOVPARTYPA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:13:54Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_AZ_D
+    role: driver
+    ticker: GOVPARTYAZ-26-D
+    event_ticker: GOVPARTYAZ-26
+    title: "Arizona Governor winner?"
+    outcome_label: "Katie Hobbs"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Arizona pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:55:30.447198Z"   # stand-in: first GOVPARTYAZ-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:04:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_AZ_R
+    role: reference
+    ticker: GOVPARTYAZ-26-R
+    event_ticker: GOVPARTYAZ-26
+    title: "Arizona Governor winner?"
+    outcome_label: "Andy Biggs"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Arizona pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:55:30.447198Z"   # stand-in: first GOVPARTYAZ-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:04:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NV_D
+    role: driver
+    ticker: GOVPARTYNV-26-D
+    event_ticker: GOVPARTYNV-26
+    title: "Nevada Governor winner?"
+    outcome_label: "Aaron Ford"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Nevada pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T12:47:11.577545Z"   # stand-in: first GOVPARTYNV-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T10:09:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NV_R
+    role: reference
+    ticker: GOVPARTYNV-26-R
+    event_ticker: GOVPARTYNV-26
+    title: "Nevada Governor winner?"
+    outcome_label: "Joe Lombardo"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Nevada pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T12:47:11.577545Z"   # stand-in: first GOVPARTYNV-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T10:09:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_IA_D
+    role: driver
+    ticker: GOVPARTYIA-26-D
+    event_ticker: GOVPARTYIA-26
+    title: "Iowa Governor winner?"
+    outcome_label: "Rob Sand"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Iowa pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:02:57.795744Z"   # stand-in: first GOVPARTYIA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:16:25Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_IA_R
+    role: reference
+    ticker: GOVPARTYIA-26-R
+    event_ticker: GOVPARTYIA-26
+    title: "Iowa Governor winner?"
+    outcome_label: "Zach Lahn"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Iowa pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:02:57.795744Z"   # stand-in: first GOVPARTYIA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:16:25Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_WI_D
+    role: driver
+    ticker: GOVPARTYWI-26-D
+    event_ticker: GOVPARTYWI-26
+    title: "Wisconsin Governor winner?"
+    outcome_label: "David Crowley"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Wisconsin pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:08:18.861529Z"   # stand-in: first GOVPARTYWI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:29:55Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_WI_R
+    role: reference
+    ticker: GOVPARTYWI-26-R
+    event_ticker: GOVPARTYWI-26
+    title: "Wisconsin Governor winner?"
+    outcome_label: "Tom Tiffany"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Wisconsin pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:08:18.861529Z"   # stand-in: first GOVPARTYWI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T04:29:55Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MI_D
+    role: driver
+    ticker: GOVPARTYMI-26-D
+    event_ticker: GOVPARTYMI-26
+    title: "Michigan Governor winner?"
+    outcome_label: "Jocelyn Benson"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Michigan pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:55:35.936106Z"   # stand-in: first GOVPARTYMI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:18:07Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MI_MD
+    role: reference
+    ticker: GOVPARTYMI-26-MD
+    event_ticker: GOVPARTYMI-26
+    title: "Michigan Governor winner?"
+    outcome_label: "Mike Duggan"
+    rules_primary: "If Mike Duggan is inaugurated as the governor of Michigan pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:55:35.936106Z"   # stand-in: first GOVPARTYMI-26 trade in the export (real open 2025-01-28T15:00:00Z)
+    close_time: "2026-11-04T08:18:07Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MI_R
+    role: reference
+    ticker: GOVPARTYMI-26-R
+    event_ticker: GOVPARTYMI-26
+    title: "Michigan Governor winner?"
+    outcome_label: "John James"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Michigan pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:55:35.936106Z"   # stand-in: first GOVPARTYMI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:18:07Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_FL_D
+    role: driver
+    ticker: GOVPARTYFL-26-D
+    event_ticker: GOVPARTYFL-26
+    title: "Florida Governor winner?"
+    outcome_label: "David Jolly"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Florida pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:51:38.257516Z"   # stand-in: first GOVPARTYFL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:12:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_FL_R
+    role: reference
+    ticker: GOVPARTYFL-26-R
+    event_ticker: GOVPARTYFL-26
+    title: "Florida Governor winner?"
+    outcome_label: "Byron Donalds"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Florida pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:51:38.257516Z"   # stand-in: first GOVPARTYFL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:12:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  # ---------------------------------------------------------------- v3 reference (evidence only): the other governor races
+  - contract_id: GOV_AL_D
+    role: reference
+    ticker: GOVPARTYAL-26-D
+    event_ticker: GOVPARTYAL-26
+    title: "Alabama Governor winner?"
+    outcome_label: "Doug Jones"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Alabama pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T20:45:48.014617Z"   # stand-in: first GOVPARTYAL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:18:23Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_AL_R
+    role: reference
+    ticker: GOVPARTYAL-26-R
+    event_ticker: GOVPARTYAL-26
+    title: "Alabama Governor winner?"
+    outcome_label: "Tommy Tuberville"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Alabama pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T20:45:48.014617Z"   # stand-in: first GOVPARTYAL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:18:23Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CA_D
+    role: reference
+    ticker: GOVPARTYCA-26-D
+    event_ticker: GOVPARTYCA-26
+    title: "California Governor winner?"
+    outcome_label: "Xavier Becerra"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of California pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T03:32:37.414841Z"   # stand-in: first GOVPARTYCA-26 trade in the export (real open 2025-01-10T15:00:00Z)
+    close_time: "2026-11-04T04:08:03Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CA_R
+    role: reference
+    ticker: GOVPARTYCA-26-R
+    event_ticker: GOVPARTYCA-26
+    title: "California Governor winner?"
+    outcome_label: "Steve Hilton"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of California pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T03:32:37.414841Z"   # stand-in: first GOVPARTYCA-26 trade in the export (real open 2025-01-10T15:00:00Z)
+    close_time: "2026-11-04T04:08:03Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CO_D
+    role: reference
+    ticker: GOVPARTYCO-26-D
+    event_ticker: GOVPARTYCO-26
+    title: "Colorado Governor winner?"
+    outcome_label: "Phil Weiser"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Colorado pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T16:27:04.325072Z"   # stand-in: first GOVPARTYCO-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:11:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CO_R
+    role: reference
+    ticker: GOVPARTYCO-26-R
+    event_ticker: GOVPARTYCO-26
+    title: "Colorado Governor winner?"
+    outcome_label: "Victor Marx"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Colorado pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T16:27:04.325072Z"   # stand-in: first GOVPARTYCO-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:11:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CT_D
+    role: reference
+    ticker: GOVPARTYCT-26-D
+    event_ticker: GOVPARTYCT-26
+    title: "Connecticut Governor winner?"
+    outcome_label: "Ned Lamont"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Connecticut pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-21T13:17:58.920596Z"   # stand-in: first GOVPARTYCT-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:55:38Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_CT_R
+    role: reference
+    ticker: GOVPARTYCT-26-R
+    event_ticker: GOVPARTYCT-26
+    title: "Connecticut Governor winner?"
+    outcome_label: "Ryan Fazio"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Connecticut pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-21T13:17:58.920596Z"   # stand-in: first GOVPARTYCT-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:55:38Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_IL_D
+    role: reference
+    ticker: GOVPARTYIL-26-D
+    event_ticker: GOVPARTYIL-26
+    title: "Illinois Governor winner?"
+    outcome_label: "JB Pritzker"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Illinois pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T17:49:51.635839Z"   # stand-in: first GOVPARTYIL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:08:29Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_IL_R
+    role: reference
+    ticker: GOVPARTYIL-26-R
+    event_ticker: GOVPARTYIL-26
+    title: "Illinois Governor winner?"
+    outcome_label: "Darren Bailey"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Illinois pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T17:49:51.635839Z"   # stand-in: first GOVPARTYIL-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:08:29Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_KS_D
+    role: reference
+    ticker: GOVPARTYKS-27-D
+    event_ticker: GOVPARTYKS-27
+    title: "Kansas Governor winner?"
+    outcome_label: "Cindy Holscher"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Kansas pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T02:27:31.446893Z"   # stand-in: first GOVPARTYKS-27 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-12T22:49:08Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_KS_R
+    role: reference
+    ticker: GOVPARTYKS-27-R
+    event_ticker: GOVPARTYKS-27
+    title: "Kansas Governor winner?"
+    outcome_label: "Ty Masterson"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Kansas pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T02:27:31.446893Z"   # stand-in: first GOVPARTYKS-27 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-12T22:49:08Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MA_D
+    role: reference
+    ticker: GOVPARTYMA-26-D
+    event_ticker: GOVPARTYMA-26
+    title: "Massachusetts Governor winner?"
+    outcome_label: "Maura Healey"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Massachusetts pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T05:47:48.715329Z"   # stand-in: first GOVPARTYMA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:12:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MA_R
+    role: reference
+    ticker: GOVPARTYMA-26-R
+    event_ticker: GOVPARTYMA-26
+    title: "Massachusetts Governor winner?"
+    outcome_label: "Mike Minogue"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Massachusetts pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T05:47:48.715329Z"   # stand-in: first GOVPARTYMA-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:12:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MD_D
+    role: reference
+    ticker: GOVPARTYMD-26-D
+    event_ticker: GOVPARTYMD-26
+    title: "Maryland Governor winner?"
+    outcome_label: "Wes Moore"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Maryland pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T06:20:21.946644Z"   # stand-in: first GOVPARTYMD-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:13:25Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MD_R
+    role: reference
+    ticker: GOVPARTYMD-26-R
+    event_ticker: GOVPARTYMD-26
+    title: "Maryland Governor winner?"
+    outcome_label: "Dan Cox"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Maryland pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T06:20:21.946644Z"   # stand-in: first GOVPARTYMD-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:13:25Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_ME_D
+    role: reference
+    ticker: GOVPARTYME-26-D
+    event_ticker: GOVPARTYME-26
+    title: "Maine Governor winner?"
+    outcome_label: "Hannah Pingree"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Maine pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T07:52:29.976630Z"   # stand-in: first GOVPARTYME-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:00:20Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_ME_R
+    role: reference
+    ticker: GOVPARTYME-26-R
+    event_ticker: GOVPARTYME-26
+    title: "Maine Governor winner?"
+    outcome_label: "Robert Charles"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Maine pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T07:52:29.976630Z"   # stand-in: first GOVPARTYME-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:00:20Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_ME_RBEN
+    role: reference
+    ticker: GOVPARTYME-26-RBEN
+    event_ticker: GOVPARTYME-26
+    title: "Maine Governor winner?"
+    outcome_label: "Rick Bennett"
+    rules_primary: "If Rick Bennett is inaugurated as the governor of Maine pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T07:52:29.976630Z"   # stand-in: first GOVPARTYME-26 trade in the export (real open 2026-07-20T23:00:00Z)
+    close_time: "2026-11-04T05:00:20Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MN_D
+    role: reference
+    ticker: GOVPARTYMN-26-D
+    event_ticker: GOVPARTYMN-26
+    title: "Minnesota Governor winner?"
+    outcome_label: "Amy Klobuchar"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Minnesota pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T15:52:32.122476Z"   # stand-in: first GOVPARTYMN-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:13:34Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_MN_R
+    role: reference
+    ticker: GOVPARTYMN-26-R
+    event_ticker: GOVPARTYMN-26
+    title: "Minnesota Governor winner?"
+    outcome_label: "Lisa Demuth"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Minnesota pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T15:52:32.122476Z"   # stand-in: first GOVPARTYMN-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:13:34Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NE_D
+    role: reference
+    ticker: GOVPARTYNE-26-D
+    event_ticker: GOVPARTYNE-26
+    title: "Nebraska Governor winner?"
+    outcome_label: "Lynne Walz"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Nebraska pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:42:05.793149Z"   # stand-in: first GOVPARTYNE-26 trade in the export (real open 2025-07-03T14:00:00Z)
+    close_time: "2026-11-04T08:01:50Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NE_R
+    role: reference
+    ticker: GOVPARTYNE-26-R
+    event_ticker: GOVPARTYNE-26
+    title: "Nebraska Governor winner?"
+    outcome_label: "Jim Pillen"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Nebraska pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:42:05.793149Z"   # stand-in: first GOVPARTYNE-26 trade in the export (real open 2025-07-03T14:00:00Z)
+    close_time: "2026-11-04T08:01:50Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NH_D
+    role: reference
+    ticker: GOVPARTYNH-28-D
+    event_ticker: GOVPARTYNH-28
+    title: "New Hampshire Governor winner?"
+    outcome_label: "Cinde Warmington"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of New Hampshire pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T19:29:23.239422Z"   # stand-in: first GOVPARTYNH-28 trade in the export (real open 2025-07-15T14:00:00Z)
+    close_time: "2026-11-04T05:48:20Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NH_R
+    role: reference
+    ticker: GOVPARTYNH-28-R
+    event_ticker: GOVPARTYNH-28
+    title: "New Hampshire Governor winner?"
+    outcome_label: "Kelly Ayotte"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of New Hampshire pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T19:29:23.239422Z"   # stand-in: first GOVPARTYNH-28 trade in the export (real open 2025-07-15T14:00:00Z)
+    close_time: "2026-11-04T05:48:20Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NM_D
+    role: reference
+    ticker: GOVPARTYNM-26-D
+    event_ticker: GOVPARTYNM-26
+    title: "New Mexico Governor winner?"
+    outcome_label: "Deb Haaland"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of New Mexico pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T20:27:28.510415Z"   # stand-in: first GOVPARTYNM-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T03:48:10Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NM_R
+    role: reference
+    ticker: GOVPARTYNM-26-R
+    event_ticker: GOVPARTYNM-26
+    title: "New Mexico Governor winner?"
+    outcome_label: "Greggory D. Hull"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of New Mexico pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T20:27:28.510415Z"   # stand-in: first GOVPARTYNM-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T03:48:10Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NY_D
+    role: reference
+    ticker: GOVPARTYNY-26-D
+    event_ticker: GOVPARTYNY-26
+    title: "New York Governor winner?"
+    outcome_label: "Kathy Hochul"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of New York pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:10:45.113732Z"   # stand-in: first GOVPARTYNY-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:10:02Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_NY_R
+    role: reference
+    ticker: GOVPARTYNY-26-R
+    event_ticker: GOVPARTYNY-26
+    title: "New York Governor winner?"
+    outcome_label: "Bruce Blakeman"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of New York pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:10:45.113732Z"   # stand-in: first GOVPARTYNY-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T02:10:02Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OK_D
+    role: reference
+    ticker: GOVPARTYOK-26-D
+    event_ticker: GOVPARTYOK-26
+    title: "Oklahoma Governor winner?"
+    outcome_label: "Cyndi Munson"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Oklahoma pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-19T04:57:57.056760Z"   # stand-in: first GOVPARTYOK-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:10:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OK_R
+    role: reference
+    ticker: GOVPARTYOK-26-R
+    event_ticker: GOVPARTYOK-26
+    title: "Oklahoma Governor winner?"
+    outcome_label: "Mike Mazzei"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Oklahoma pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-19T04:57:57.056760Z"   # stand-in: first GOVPARTYOK-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:10:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OR_D
+    role: reference
+    ticker: GOVPARTYOR-26-D
+    event_ticker: GOVPARTYOR-26
+    title: "Oregon Governor winner?"
+    outcome_label: "Tina Kotek"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Oregon pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:56.380050Z"   # stand-in: first GOVPARTYOR-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:58:51Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_OR_R
+    role: reference
+    ticker: GOVPARTYOR-26-R
+    event_ticker: GOVPARTYOR-26
+    title: "Oregon Governor winner?"
+    outcome_label: "Christine Drazan"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Oregon pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:41:56.380050Z"   # stand-in: first GOVPARTYOR-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T08:58:51Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_RI_D
+    role: reference
+    ticker: GOVPARTYRI-26-D
+    event_ticker: GOVPARTYRI-26
+    title: "Rhode Island Governor winner?"
+    outcome_label: "Helena Foulkes"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Rhode Island pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T04:02:32.515716Z"   # stand-in: first GOVPARTYRI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:40:51Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_RI_KBLO
+    role: reference
+    ticker: GOVPARTYRI-26-KBLO
+    event_ticker: GOVPARTYRI-26
+    title: "Rhode Island Governor winner?"
+    outcome_label: "Ken Block"
+    rules_primary: "If Ken Block is inaugurated as the governor of Rhode Island pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T04:02:32.515716Z"   # stand-in: first GOVPARTYRI-26 trade in the export (real open 2026-04-20T20:00:00Z)
+    close_time: "2026-11-04T01:40:51Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_RI_R
+    role: reference
+    ticker: GOVPARTYRI-26-R
+    event_ticker: GOVPARTYRI-26
+    title: "Rhode Island Governor winner?"
+    outcome_label: "Aaron Guckian"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Rhode Island pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T04:02:32.515716Z"   # stand-in: first GOVPARTYRI-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T01:40:51Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_SC_D
+    role: reference
+    ticker: GOVPARTYSC-26-D
+    event_ticker: GOVPARTYSC-26
+    title: "South Carolina Governor winner?"
+    outcome_label: "Jermaine Johnson"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of South Carolina pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T19:18:55.737300Z"   # stand-in: first GOVPARTYSC-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:43:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_SC_R
+    role: reference
+    ticker: GOVPARTYSC-26-R
+    event_ticker: GOVPARTYSC-26
+    title: "South Carolina Governor winner?"
+    outcome_label: "Alan Wilson"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of South Carolina pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T19:18:55.737300Z"   # stand-in: first GOVPARTYSC-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:43:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_TN_D
+    role: reference
+    ticker: GOVPARTYTN-26-D
+    event_ticker: GOVPARTYTN-26
+    title: "Tennessee Governor winner?"
+    outcome_label: "Jerri Green"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Tennessee pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-18T15:27:19.633091Z"   # stand-in: first GOVPARTYTN-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:47:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_TN_DHAT
+    role: reference
+    ticker: GOVPARTYTN-26-DHAT
+    event_ticker: GOVPARTYTN-26
+    title: "Tennessee Governor winner?"
+    outcome_label: "David Hatley"
+    rules_primary: "If David Hatley is inaugurated as the governor of Tennessee pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-18T15:27:19.633091Z"   # stand-in: first GOVPARTYTN-26 trade in the export (real open 2026-10-09T20:20:59Z)
+    close_time: "2026-11-04T05:47:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_TN_R
+    role: reference
+    ticker: GOVPARTYTN-26-R
+    event_ticker: GOVPARTYTN-26
+    title: "Tennessee Governor winner?"
+    outcome_label: "Marsha Blackburn"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Tennessee pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-18T15:27:19.633091Z"   # stand-in: first GOVPARTYTN-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:47:48Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_VT_D
+    role: reference
+    ticker: GOVPARTYVT-26-D
+    event_ticker: GOVPARTYVT-26
+    title: "Vermont Governor winner?"
+    outcome_label: "Amanda Janoo"
+    rules_primary: "If a representative of the Democratic party is inaugurated as the governor of Vermont pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:39:08.728991Z"   # stand-in: first GOVPARTYVT-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:37:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: GOV_VT_R
+    role: reference
+    ticker: GOVPARTYVT-26-R
+    event_ticker: GOVPARTYVT-26
+    title: "Vermont Governor winner?"
+    outcome_label: "Phil Scott"
+    rules_primary: "If a representative of the Republican party is inaugurated as the governor of Vermont pursuant to the 2026 election, then the market resolves to Yes."
+    opens_at: "2026-08-17T00:39:08.728991Z"   # stand-in: first GOVPARTYVT-26 trade in the export (real open 2025-01-26T15:00:00Z)
+    close_time: "2026-11-04T05:37:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  # ---------------------------------------------------------------- v3 reference (evidence only): state-legislature chambers
+  - contract_id: LEG_NCSEN26_D
+    role: reference
+    ticker: KXSTATELEG-NCSEN26-D
+    event_ticker: KXSTATELEG-NCSEN26
+    title: "North Carolina State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the North Carolina State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-21T01:34:56.050591Z"   # stand-in: first KXSTATELEG-NCSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-22T20:25:02Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NCSEN26_R
+    role: reference
+    ticker: KXSTATELEG-NCSEN26-R
+    event_ticker: KXSTATELEG-NCSEN26
+    title: "North Carolina State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the North Carolina State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-21T01:34:56.050591Z"   # stand-in: first KXSTATELEG-NCSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-22T20:25:02Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NHHOUSE26_D
+    role: reference
+    ticker: KXSTATELEG-NHHOUSE26-D
+    event_ticker: KXSTATELEG-NHHOUSE26
+    title: "New Hampshire State House winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the New Hampshire State House in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-29T22:41:48.930871Z"   # stand-in: first KXSTATELEG-NHHOUSE26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:40:50Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NHHOUSE26_R
+    role: reference
+    ticker: KXSTATELEG-NHHOUSE26-R
+    event_ticker: KXSTATELEG-NHHOUSE26
+    title: "New Hampshire State House winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the New Hampshire State House in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-29T22:41:48.930871Z"   # stand-in: first KXSTATELEG-NHHOUSE26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:40:50Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NHSEN26_D
+    role: reference
+    ticker: KXSTATELEG-NHSEN26-D
+    event_ticker: KXSTATELEG-NHSEN26
+    title: "New Hampshire State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the New Hampshire State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-09-02T01:35:08.334463Z"   # stand-in: first KXSTATELEG-NHSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:43:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NHSEN26_R
+    role: reference
+    ticker: KXSTATELEG-NHSEN26-R
+    event_ticker: KXSTATELEG-NHSEN26
+    title: "New Hampshire State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the New Hampshire State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-09-02T01:35:08.334463Z"   # stand-in: first KXSTATELEG-NHSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:43:28Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NVASSE26_D
+    role: reference
+    ticker: KXSTATELEG-NVASSE26-D
+    event_ticker: KXSTATELEG-NVASSE26
+    title: "Nevada State Assembly winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Nevada Assembly in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-21T16:25:58.229418Z"   # stand-in: first KXSTATELEG-NVASSE26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:08:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NVASSE26_R
+    role: reference
+    ticker: KXSTATELEG-NVASSE26-R
+    event_ticker: KXSTATELEG-NVASSE26
+    title: "Nevada State Assembly winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Nevada Assembly in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-21T16:25:58.229418Z"   # stand-in: first KXSTATELEG-NVASSE26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:08:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NVSENA26_D
+    role: reference
+    ticker: KXSTATELEG-NVSENA26-D
+    event_ticker: KXSTATELEG-NVSENA26
+    title: "Nevada State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Nevada Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-09-26T17:56:08.651660Z"   # stand-in: first KXSTATELEG-NVSENA26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:08:10Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NVSENA26_R
+    role: reference
+    ticker: KXSTATELEG-NVSENA26-R
+    event_ticker: KXSTATELEG-NVSENA26
+    title: "Nevada State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Nevada Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-09-26T17:56:08.651660Z"   # stand-in: first KXSTATELEG-NVSENA26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:08:10Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NYSENA26_D
+    role: reference
+    ticker: KXSTATELEG-NYSENA26-D
+    event_ticker: KXSTATELEG-NYSENA26
+    title: "New York State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the New York Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-11T03:01:23.856794Z"   # stand-in: first KXSTATELEG-NYSENA26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:47:45Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_NYSENA26_R
+    role: reference
+    ticker: KXSTATELEG-NYSENA26-R
+    event_ticker: KXSTATELEG-NYSENA26
+    title: "New York State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the New York Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-11T03:01:23.856794Z"   # stand-in: first KXSTATELEG-NYSENA26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:47:45Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_OHSEN26_D
+    role: reference
+    ticker: KXSTATELEG-OHSEN26-D
+    event_ticker: KXSTATELEG-OHSEN26
+    title: "Ohio State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Ohio State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-28T17:02:34.673459Z"   # stand-in: first KXSTATELEG-OHSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:53:07Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_OHSEN26_R
+    role: reference
+    ticker: KXSTATELEG-OHSEN26-R
+    event_ticker: KXSTATELEG-OHSEN26
+    title: "Ohio State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Ohio State Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-28T17:02:34.673459Z"   # stand-in: first KXSTATELEG-OHSEN26 trade in the export (real open 2026-04-16T14:00:00Z)
+    close_time: "2026-11-06T21:53:07Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_ORHOUS26_D
+    role: reference
+    ticker: KXSTATELEG-ORHOUS26-D
+    event_ticker: KXSTATELEG-ORHOUS26
+    title: "Oregon State House winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Oregon House in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-11T07:57:38.387865Z"   # stand-in: first KXSTATELEG-ORHOUS26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:42:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_ORHOUS26_R
+    role: reference
+    ticker: KXSTATELEG-ORHOUS26-R
+    event_ticker: KXSTATELEG-ORHOUS26
+    title: "Oregon State House winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Oregon House in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-11T07:57:38.387865Z"   # stand-in: first KXSTATELEG-ORHOUS26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:42:14Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_TXHOUS26_D
+    role: reference
+    ticker: KXSTATELEG-TXHOUS26-D
+    event_ticker: KXSTATELEG-TXHOUS26
+    title: "Texas State House winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Texas House of Representatives in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-23T18:06:26.955215Z"   # stand-in: first KXSTATELEG-TXHOUS26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:02:57Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_TXHOUS26_R
+    role: reference
+    ticker: KXSTATELEG-TXHOUS26-R
+    event_ticker: KXSTATELEG-TXHOUS26
+    title: "Texas State House winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Texas House of Representatives in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-23T18:06:26.955215Z"   # stand-in: first KXSTATELEG-TXHOUS26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T21:02:57Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_TXSENA26_D
+    role: reference
+    ticker: KXSTATELEG-TXSENA26-D
+    event_ticker: KXSTATELEG-TXSENA26
+    title: "Texas State Senate winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Texas Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-17T12:15:04.663149Z"   # stand-in: first KXSTATELEG-TXSENA26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T20:42:46Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_TXSENA26_R
+    role: reference
+    ticker: KXSTATELEG-TXSENA26-R
+    event_ticker: KXSTATELEG-TXSENA26
+    title: "Texas State Senate winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Texas Senate in 2026, then the market resolves to Yes."
+    opens_at: "2026-08-17T12:15:04.663149Z"   # stand-in: first KXSTATELEG-TXSENA26 trade in the export (real open 2026-06-22T19:01:00Z)
+    close_time: "2026-11-06T20:42:46Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_WAHOUS26_D
+    role: reference
+    ticker: KXSTATELEG-WAHOUS26-D
+    event_ticker: KXSTATELEG-WAHOUS26
+    title: "Washington State House winner?"
+    outcome_label: "Democratic party"
+    rules_primary: "If the Democratic party wins the Washington House in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-22T18:25:21.280533Z"   # stand-in: first KXSTATELEG-WAHOUS26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:44:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: LEG_WAHOUS26_R
+    role: reference
+    ticker: KXSTATELEG-WAHOUS26-R
+    event_ticker: KXSTATELEG-WAHOUS26
+    title: "Washington State House winner?"
+    outcome_label: "Republican party"
+    rules_primary: "If the Republican party wins the Washington House in 2026, then the market resolves to Yes."
+    opens_at: "2026-10-22T18:25:21.280533Z"   # stand-in: first KXSTATELEG-WAHOUS26 trade in the export (real open 2026-10-09T17:30:00Z)
+    close_time: "2026-11-06T21:44:37Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  # ---------------------------------------------------------------- v3 reference (evidence only): local data-center ballot measures (thin: few trades)
+  - contract_id: DCM_ALH
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-ALH
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Alhambra, California Measure DB"
+    rules_primary: "If the Alhambra, California Measure DB passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-28T00:57:32Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_ASH
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-ASH
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Ashville, Ohio EdgeConneX referendum"
+    rules_primary: "If the Ashville, Ohio EdgeConneX referendum passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-26T02:52:38Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_BLC
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-BLC
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Boulder City, Nevada Question 1"
+    rules_primary: "If the Boulder City, Nevada Question 1 passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-15T02:19:52Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_ELD
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-ELD
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "El Dorado, Kansas data center ordinance"
+    rules_primary: "If the El Dorado, Kansas data center ordinance passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-19T18:21:08Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_EMP
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-EMP
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Emporia, Kansas Question 2"
+    rules_primary: "If the Emporia, Kansas Question 2 passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-13T15:05:42Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_GRV
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-GRV
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Grove City, Ohio Issue 28"
+    rules_primary: "If the Grove City, Ohio Issue 28 passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-23T15:42:31Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_JOL
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-JOL
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Joliet Township, Illinois advisory question"
+    rules_primary: "If the Joliet Township, Illinois advisory question passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-25T00:11:13Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_JVL
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-JVL
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Janesville, Wisconsin GM/JATCO referendum"
+    rules_primary: "If the Janesville, Wisconsin GM/JATCO referendum passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-19T03:05:04Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_PQA
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-PQA
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Piqua, Ohio Section 138 amendment"
+    rules_primary: "If the Piqua, Ohio Section 138 amendment passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-20T00:36:41Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately
+
+  - contract_id: DCM_TRN
+    role: reference
+    ticker: KXDATACENTERMEASURES-26NOV03-TRN
+    event_ticker: KXDATACENTERMEASURES-26NOV03
+    title: "Which data center ballot measures will pass?"
+    outcome_label: "Trenton, Ohio Issue 17"
+    rules_primary: "If the Trenton, Ohio Issue 17 passes, then the market resolves to Yes."
+    opens_at: "2026-10-25T03:21:47.370543Z"   # stand-in: first KXDATACENTERMEASURES-26NOV03 trade in the export (real open 2026-10-24T04:00:00Z)
+    close_time: "2026-11-19T03:05:04Z"
+    resolution: null   # results are stripped from the export; scoring reads them separately

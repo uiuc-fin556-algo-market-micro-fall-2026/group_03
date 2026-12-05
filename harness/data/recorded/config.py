@@ -58,7 +58,8 @@ class ContractSpec(_Strict):
     rules_primary: str = Field(min_length=1)
     opens_at: datetime
     close_time: datetime
-    resolution: Literal["yes", "no"]
+    # null: the export carries no result (it is kept out of the dataset; scoring reads it elsewhere)
+    resolution: Literal["yes", "no"] | None
 
     _times = field_validator("opens_at", "close_time", mode="before")(_utc_from_text)
 
@@ -92,6 +93,9 @@ class TagSource(_Strict):
     file: str = Field(min_length=1)  # inside the news folder
     url_column: str = Field(min_length=1)
     names_column: str = Field(min_length=1)
+    # "error": every name in the column must be an actor; "ignore": names that are not actors are
+    # skipped (a column that also names people and groups who are not actors)
+    unknown_names: Literal["error", "ignore"] = "error"
 
 
 class ActorSpec(_Strict):
@@ -235,6 +239,17 @@ class KalshiArchive(_Strict):
     markets_member: str = Field(min_length=1)
 
 
+class KalshiFolder(_Strict):
+    """Trades and markets of further contracts, as plain files in one folder.
+
+    Its tickers must not appear in any other source; its trades may overlap the others in time.
+    """
+
+    folder: str = Field(min_length=1)  # relative to the working directory
+    trades_file: str = Field(min_length=1)
+    markets_file: str = Field(min_length=1)
+
+
 class KalshiSources(_Strict):
     """Several trade archives joined in time order, instead of the contracts file's one archive.
 
@@ -245,6 +260,7 @@ class KalshiSources(_Strict):
 
     archives: list[KalshiArchive] = Field(min_length=1)  # earliest first; windows must not overlap
     opens_at: Literal["contracts_file", "first_trade"] = "contracts_file"
+    folders: list[KalshiFolder] = Field(default_factory=list)  # other tickers, any time window
 
 
 class BuildConfig(_Strict):

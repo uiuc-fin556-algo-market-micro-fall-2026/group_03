@@ -48,12 +48,57 @@ class QuoteStats:
     per_contract_trades: dict[str, int] = field(default_factory=dict)
 
 
+# A markets file keyed by ticker names some fields differently; they are renamed to the list form.
+_KEYED_FIELDS = {"event_title": "title", "rules": "rules_primary", "event": "event_ticker"}
+
+
 def parse_markets(raw: bytes) -> dict[str, dict[str, Any]]:
-    """``markets.json`` (a list of markets) keyed by ticker."""
+    """``markets.json`` keyed by ticker: a list of markets (each with ``ticker``), or an object
+    already keyed by ticker whose fields are renamed by ``_KEYED_FIELDS``. A keyed file carries no
+    result: ``result`` is None."""
     items = json.loads(raw)
-    if not isinstance(items, list):
-        raise RecordedDataError("markets.json must be a list of markets")
-    return {str(m["ticker"]): m for m in items}
+    if isinstance(items, list):
+        return {str(m["ticker"]): m for m in items}
+    if isinstance(items, dict):
+        out: dict[str, dict[str, Any]] = {}
+        for ticker, m in items.items():
+            if not isinstance(m, dict):
+                raise RecordedDataError(f"markets.json: {ticker} is not an object")
+            if "result" in m:
+                raise RecordedDataError(f"markets.json: {ticker} carries a result")
+            row = {_KEYED_FIELDS.get(str(k), str(k)): v for k, v in m.items()}
+            out[str(ticker)] = {**row, "ticker": str(ticker), "result": None}
+        return out
+    raise RecordedDataError("markets.json must be a list of markets or an object keyed by ticker")
+
+
+def merge_markets(parts: list[dict[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """Markets of sources with different tickers; stops if a ticker repeats."""
+    out: dict[str, dict[str, Any]] = {}
+    for part in parts:
+        both = sorted(set(out) & set(part))
+        if both:
+            raise RecordedDataError(f"ticker in more than one market source: {both[:5]}")
+        out |= part
+    return out
+
+
+def add_trades(main: pd.DataFrame, extra: list[tuple[str, pd.DataFrame]]) -> pd.DataFrame:
+    """Trades of further sources (other tickers, any time). Stops if a ticker or trade_id is
+    shared with another source."""
+    frames = [main]
+    seen = set(main["ticker"])
+    for name, df in extra:
+        both = sorted(seen & set(df["ticker"]))
+        if both:
+            raise RecordedDataError(f"{name}: tickers already in another source: {both[:5]}")
+        seen |= set(df["ticker"])
+        frames.append(df)
+    out = pd.concat(frames, ignore_index=True)
+    dup = out["trade_id"][out["trade_id"].duplicated()]
+    if len(dup):
+        raise RecordedDataError(f"trade_id repeated across sources: {sorted(dup.astype(str))[:5]}")
+    return out
 
 
 def contracts_table(cfg: ContractsConfig, markets: dict[str, dict[str, Any]]) -> pd.DataFrame:
@@ -85,7 +130,8 @@ def contracts_table(cfg: ContractsConfig, markets: dict[str, dict[str, Any]]) ->
                 "outcome_label": c.outcome_label,
                 "opens_at": c.opens_at,
                 "resolves_at": c.close_time,
-                "resolved_at": c.close_time,
+                # no result in the export: not resolved in the dataset
+                "resolved_at": c.close_time if c.resolution is not None else None,
                 "resolution": c.resolution,
             }
         )
@@ -152,7 +198,8 @@ def quotes_table(cfg: ContractsConfig, trades: pd.DataFrame) -> tuple[pd.DataFra
         stats.per_contract_trades[c.contract_id] = len(sub)
         if len(sub) and sub["ts_utc"].min() < pd.Timestamp(c.opens_at):
             raise RecordedDataError(f"{ticker}: trade before opens_at {c.opens_at}")
-        if len(sub) and sub["ts_utc"].max() > pd.Timestamp(c.close_time):
+        # close times are whole seconds; a trade within that second is not after the close
+        if len(sub) and sub["ts_utc"].max().floor("s") > pd.Timestamp(c.close_time):
             raise RecordedDataError(f"{ticker}: trade after close_time {c.close_time}")
     if t.empty:
         return _empty_quotes(), stats

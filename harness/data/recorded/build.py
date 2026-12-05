@@ -136,6 +136,19 @@ def build(
             for a in archives
         ]
     )
+    folders = cfg.kalshi.folders if cfg.kalshi is not None else []
+    if folders:  # further contracts: other tickers, any time window
+        markets = kalshi.merge_markets(
+            [markets]
+            + [kalshi.parse_markets(inputs.read(f"{f.folder}/{f.markets_file}")) for f in folders]
+        )
+        trades = kalshi.add_trades(
+            trades,
+            [
+                (f.folder, kalshi.read_trades(inputs.read(f"{f.folder}/{f.trades_file}")))
+                for f in folders
+            ],
+        )
     if cfg.kalshi is not None and cfg.kalshi.opens_at == "first_trade":
         contracts_cfg = kalshi.opens_at_from_trades(contracts_cfg, trades)
     contracts_df = kalshi.contracts_table(contracts_cfg, markets)

@@ -156,6 +156,8 @@ def documents_table(
         for url, r in _by_url(tsvs[src.file], src.url_column, src.file).items():
             for name in _names_in_cell(r.get(src.names_column, "")):
                 if name not in by_name:
+                    if src.unknown_names == "ignore":
+                        continue
                     raise RecordedDataError(f"{src.file}: {name!r} is not an actor")
                 source_tags.setdefault(url, set()).add(by_name[name])
 
