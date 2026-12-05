@@ -117,37 +117,161 @@ Trading, order placement, live ingestion beyond the optional 7d, sentiment-indic
 - [x] Real replay run with both orchestrators; `real-eval.md` written, including the sample-size caveat.
       _(LLM run stages A+B and the rule baseline, both at `real-replay-v1`; `scripts/eval_recorded.py` writes
       `real-eval.md` into both run folders. Result: every forecast null, nothing to score; see the summary.)_
+      _Later versions (after v1, reported separately): v2.1, v2.2 and v3 (final), each evaluated beside the earlier
+      ones in its own `real-eval.md`; see the summary.)_
 
 ## Phase 7 summary
-_(7a–7c done, 2026-12-03; 7d, the optional live adapter, was not built.)_
+_(7a–7c done, 2026-12-05. v3 is the final run; no more runs. 7d, the optional live adapter, was not built.
+Run logs, decisions and per-target numbers: `docs/decisions.md` and each run's `real-eval.md`.)_
 
-**Built in 7c**
-- The frozen config and tag `real-replay-v1`.
-- `STOP_ON_BUDGET`: a replay stops at a run or day cap instead of degrading.
-- `scripts/run_health.py`: a health check with no forecast values.
-- `harness/eval/recorded.py` and `scripts/eval_recorded.py`.
-- The runs: a plumbing slice, then LLM stages A and B, then a rule baseline, all finished with clean health checks.
-  Run logs and the evaluation are in `docs/decisions.md`.
+### 1. What the system is
+An automated pipeline that **replays** the 2026 US midterms hour by hour on real recorded data, as if live. At each
+simulated hour it sees only what existed at that hour. It produces a numeric **1-day forecast** for each of 47
+stocks: the expected abnormal return on the first trading day after the result is clear, with 80% and 95%
+intervals.
 
-**Result (honest version)**
-- The pipeline ran on real data end to end, with no look-ahead signal, no empty cell and no budget fallback.
-- But it produced **no usable forecast**: all 47 targets are "no detectable effect" in both runs, so coverage could
-  not be measured.
-  - The market attributor had too few daily rows to run.
-  - The analysts found no sourced claim tying control of Congress to most companies.
-- On the first close after the result, the primary thematic stocks fell sharply against the factor model (10 of 23
-  significant at 5%), so the null answer missed a large, if possibly coincident, sector move.
-- The LLM orchestrator matched the rule baseline's answer at less than half the calls after the opening pass, with
-  far fewer escalations.
+- **Inputs:**
+  - Kalshi market odds, from 603k state-race trades plus the House and Senate markets;
+  - time-stamped, fact-checked news and policy summaries (197 documents);
+  - daily stock prices and factor returns.
+- **Drivers** (the outcomes a forecast is conditioned on):
+  - control of the House and of the Senate;
+  - 10 key governor races: TX, OH, GA, PA, AZ, NV, IA, WI, MI, FL.
+- **Governor scope:** a governor driver applies only to the stocks with real operations of the right kind in that
+  state (18 stock–state pairs, reviewed by the user). Every other stock gets no term for it.
+- **Evidence only:** the other governor races, the state legislatures and local data-center ballot measures. The AI
+  can read their odds and news but they are not drivers.
+- **Who does what:** AI agents find sourced claims, reason about each company's exposure, and review each other's
+  estimates. Plain code does the routing, the clock, the market math, and the combining of estimates and odds into
+  each forecast.
 
-**Deferred / known gaps**
-- 7d (live adapter).
-- Fixes for the gaps above. Each needs a new, separately reported run:
-  - attribution on few daily rows;
-  - a power or utility factor;
-  - company-specific policy sources;
-  - short claim ids that the gate could resolve.
-- One election is one draw, so nothing here speaks to calibration.
+### 2. Run history
+v1 was set up and frozen before any result was seen. **Every later version is a change made after v1,** designed
+by people who had already seen v1's result and the realized stock moves. Each version is reported separately; none
+replaces v1.
+
+Scores: 1 trading day, the 23 primary stocks (the original thematic names), forecasts conditioned on the realized
+outcome. "Zero" is the mean absolute error of forecasting no move for every stock: 0.061.
+
+| Version | What changed, and why | Read at | LLM calls | Tokens | Number / null / pending | Sign right | Mean abs. error (zero: 0.061) | 80% coverage | 95% coverage | Controls passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **v1** (frozen) | — | the clear time (Nov 4 01:16Z) | 1,160 | 12.0M | 0 / 47 / 0 | – | – | – | – | 4/4 (trivially: everything null) |
+| **v2.1** (after v1) | See the list below. | Oct 20 01:00Z: the opening pass only | 724 | 12.0M | 47 / 0 / 0 | 14/23 | 0.063 | 19/23 | 21/23 | 0/4 |
+| **v2.2** (after v1) | See the list below. | Nov 3 00:00Z | 1,289 | 23.0M | 47 / 0 / 0 | 17/23 | 0.061 | 15/23 | 20/23 | 0/4 |
+| **v3** (after v1, final) | See the list below. | Nov 3 20:00Z | 1,411 | 29.7M | 47 / 0 / 0 | 14/23 | 0.060 | 16/23 | 21/23 | 0/4 |
+
+All 47 stocks (zero: 0.048):
+
+| Version | Sign right | Mean abs. error | 80% coverage | 95% coverage |
+|---|---|---|---|---|
+| v2.1 | 25/47 | 0.053 | 41/47 | 44/47 |
+| v2.2 | 31/47 | 0.049 | 34/47 | 43/47 |
+| v3 | 25/47 | 0.049 | 36/47 | 44/47 |
+
+**Why each version was made:**
+- **v1** answered "no detectable effect" for all 47 stocks, so there was nothing to score. It had three causes:
+  - only 9 daily rows of market data;
+  - no source tying control of Congress to a company;
+  - the reviewer escalated the only two numbers proposed.
+
+  A rule-only baseline gave the same all-null answer, using more than twice the calls after the opening pass.
+- **v2** gave the AI more to work with: two months more market history, policy summaries, and the right to combine a
+  sourced policy claim with a labelled company-exposure fact (at a wider interval). It also ran the market check
+  once at the start.
+  - Its first day still had **0 of 47** numbers, so the user stopped it at 880 calls / 10.0M tokens. It has no row
+    above.
+- **v2.1:** the user asked that every stock end with a number.
+  - Market evidence that did not pass the significance test is blended with a wide neutral prior.
+  - Analysts commit to wide directional views instead of abstaining.
+  - Every document before the start is read.
+  - It used up its day's token cap in the opening pass, so only that state exists. It was accepted as v2.1's result.
+- **v2.2:** most of v2.1's budget had gone to 174 refused retries over an interval that was too narrow. v2.2 widens
+  such an interval to the minimum instead of refusing it, and raises the day cap so a full run fits.
+- **v3:** added the state races. The 10 key governors became drivers scoped to the exposed stocks, and the other
+  races, legislatures and ballot measures became evidence. It ran to 20:00Z on election day.
+
+### 3. The honest finding
+**No version beats forecasting zero on the 1-day move.**
+- **Error:** on the primary 23, the mean absolute errors (0.060–0.063) all sit at the zero forecast's 0.061.
+  v3's 0.0598 against 0.0606 is a 1% difference, not a meaningful one. On all 47, every version is worse than zero.
+- **Coverage:** where it looks good, it comes from wide intervals, not accurate centres.
+- **The market moved, and the system did not foresee it.** On the first close after the result, the power, grid
+  and data-center names sold off. 10 of the 23 primary stocks had a significant abnormal return, averaging −4.5%,
+  and the move had reversed within 5 days.
+  - This selloff could not be predicted from the candidates' stated positions. Most of each version's 80% misses
+    are these names.
+- **The sign differences are not skill.** v2.2 has 17/23 right and v3 has 14/23, but this is mostly run-to-run
+  variation of the AI.
+  - On all 47, v3 lost 6 signs relative to v2.2 and gained none. 5 of the 6 are stocks with no governor term
+    (ETN, KLAC, LRCX, NBIS, PWR); only NEE has one.
+  - So the change does not come from the new drivers. No version's sign score should be read as skill.
+- **Sample size:** one election is one draw. The stocks moved together on one day, so the 47 results are far from
+  47 independent tests. Nothing here measures calibration.
+
+### 4. What the governor drivers did
+- **The reasoning:** the AI reasoned from a candidate's stance to a company's exposure in that state. 37 of the 43
+  governor estimates cite a data-center moratorium.
+  - Example: the Democratic candidate in Texas opposed the data-center electricity tax break and floated a temporary
+    moratorium. A Democratic win therefore lowers the forecast for data-center and power names with Texas
+    operations.
+- **The realized outcomes:** Democrats won 9 of the 10 key governor races, and Florida went Republican. These
+  results were read only by the scoring code.
+- **Direction:** on all 8 stocks with a governor term, the governor terms lowered the forecast. The direction was
+  right for 5 of 8 (CEG, CRWV, IRM, ORCL, VST) and wrong for DLR, EQIX and NEE.
+  - On those 8, the governor terms were about as large as the House/Senate terms: mean absolute size 0.015 against
+    0.010.
+  - Dropping them would have lowered the error on the 8 a little, from 0.056 to 0.053.
+- **The odds barely moved the forecasts.** From Oct 20 to the end of the run, the average forecast changed by
+  0.0014, against an average forecast size of 0.009.
+  - Of that change, the House/Senate odds gave 0.0014, the governor odds 0.0004 and new research 0.0012. These are
+    mean absolute parts, so they do not add up to the total.
+  - So **most of each forecast was set in the opening pass.** That fits the campaign: the candidates' stances did
+    not change in the last two weeks.
+
+### 5. Safeguards against look-ahead and leaks
+- **Time-gating:** every data read takes the simulated time and never returns anything stamped later: quotes, bars,
+  documents or results. The tests enforce this.
+- **No post-election documents:**
+  - v3 stopped at 20:00Z on election day, before any polls closed. The 30 documents in the dataset stamped after
+    that were never visible.
+  - v2.1 and v2.2 stopped earlier still. v1's scored state is at the clear time and contains no document from after
+    the polls closed.
+- **Sealed results:** the state-race results were delivered separately in `data/eval_only/`. Only the scoring code
+  reads them, through one module (`harness/eval/eval_only.py`). A test checks that no agent, tool, replay or build
+  config can reach them.
+- **Close times hidden:** a market closes early once its race is called, so its close time hints at the result. No
+  agent prompt or tool output shows a close time, and a test checks this.
+- **Fact-checked news:** the summaries and their timestamps were checked by the team. The build stops if any
+  document is stamped earlier than the time the team recorded for it.
+- **Frozen configs:** each version was frozen and git-tagged before its run (`real-replay-v1` … `real-replay-v3`),
+  and its scoring rules were fixed before any result.
+- **Controls reported with their numbers:** the four negative controls (KO, MCD, PEP, PG) are shown with their
+  actual forecasts, not just pass/fail. From v2.1 on, they fail.
+
+### 6. Limitations and future work
+- **The 1-day horizon is very noisy.** One sector-wide day dominates the result, and the frozen factor model has no
+  power or utility factor.
+- **The controls get numbers.** Since v2.1 every stock must end with a number, so the no-exposure controls receive
+  small, unlabelled forecasts and fail. A better rule would let a weak estimate stay "no detectable effect".
+- **One run per version.** The v2.2 vs v3 sign gap shows that the AI's run-to-run variance is comparable to the
+  differences between versions. Repeat runs of one version would measure that variance.
+- **The governor exposure list** (which stock is exposed in which state) was written from the model's background
+  knowledge before the run, then reviewed by the user. It is not sourced company data.
+- **Designed after seeing v1:** v2 onward were designed by people who had seen v1's realized moves. The changes were
+  kept sector-neutral, and the factors and scoring rules were left unchanged.
+- **Real-time use** would need live data adapters (7d, not built). The pipeline only replays recorded data.
+
+### Built in 7c
+- The frozen configs and tags `real-replay-v1`, `-v2`, `-v2.1`, `-v2.2` and `-v3`.
+- `STOP_ON_BUDGET`.
+- `scripts/run_health.py`: a health check that prints no forecasts.
+- `harness/eval/recorded.py` and `scripts/eval_recorded.py`. Their options:
+  - two or more runs side by side;
+  - reading a run at an accepted earlier state;
+  - the research vs odds change split;
+  - sealed results and the split by driver group.
+- Driver scopes (`driver_scopes`) and evidence-only contracts (`evidence_contracts`).
+- `make app RUN=<run_id>` opens the web app on a given run.
 
 ### Status after 7a and 7b (2026-12-02; the phase summary follows after 7c)
 
