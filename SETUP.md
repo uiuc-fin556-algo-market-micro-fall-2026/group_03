@@ -361,6 +361,17 @@ One setting was added in phase 7c v2.2, off by default (a scenario without it ru
   `sd` stays in the tool-call log. The analysts get a short prompt section saying so. Every other check still
   refuses as before.
 
+Two scenario sections were added in phase 7c v3; both are optional, and a scenario without them runs as before:
+- `driver_scopes: {<driver contract id>: {targets: {<ticker>: <fact>}}}` limits a driver to the listed targets, each
+  with the fact that links it to the driver. A target outside the scope has no cells and no forecast term for that
+  driver: the opening pass gives the driver's outcomes analysts for the listed targets only, and the estimate tools
+  and the orchestrator's directives refuse other cells. A scoped driver's outcome is drawn independently of every
+  other driver (the unscoped drivers keep their copula), and it is not a control in the attributor's regression.
+  Analysts of a scoped outcome see each target's fact and a prompt section on reasoning from a stated position to
+  the target's exposure. At least one driver must stay unscoped.
+- `evidence_contracts: [<contract id>, ...]` lists dataset contracts that are not drivers. Every role's scenario block
+  lists those open at the time (id, title, outcome), to be read with the market tools.
+
 The analysis tools (phase 4: factor regression, event study, placebo test, block bootstrap) read the scenario's
 `analysis:` section. `factor_ids` must name the dataset's factor series used as controls (the regression tools refuse
 to run without them); the other settings (`confound_factor_sd`, `placebo_windows`, `bootstrap_draws`,

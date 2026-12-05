@@ -438,3 +438,72 @@ def test_v2_2_scenario_loads_with_every_setting_written_out() -> None:
     # the opening pass's day fits: v2.1 used 724 calls / 12.0M before its per-day cap stopped it
     assert b.per_day > 12_004_566 and b.max_llm_calls_per_day > 724
     assert (b.per_event, b.max_llm_calls_per_event) == (400_000, 40)  # unchanged
+
+
+# ---------------------------------------------------------- 7c v3 freeze (real-replay-v3)
+
+V3 = SCENARIOS / "midterms_2026_real_v3.yaml"
+V3_GOVS = ["TX", "OH", "GA", "PA", "AZ", "NV", "IA", "WI", "MI", "FL"]
+V3_BUDGET = {
+    "per_day": 32_000_000,
+    "max_llm_calls_per_day": 2000,
+    "max_llm_calls_per_run": 2200,
+    "max_tokens_per_run": 42_000_000,
+}
+
+
+def test_v3_scenario_differs_from_v2_2_only_where_marked() -> None:
+    assert "Status: FROZEN for run real-replay-v3" in V3.read_text(encoding="utf-8")
+    v22, v3 = _yaml(V22), _yaml(V3)
+    assert v3.pop("dataset") == "data/recorded/midterms_2026_real_v3"
+    v22.pop("dataset")
+    assert "ten governor races" in v3.pop("question")
+    v22.pop("question")
+    govs = [f"GOV_{g}_D" for g in V3_GOVS]
+    assert v3.pop("drivers") == ["HOUSE_D", "SENATE_D", *govs]
+    v22.pop("drivers")
+    labels = v3.pop("driver_labels")
+    assert {k: labels.pop(k) for k in ("HOUSE_D", "SENATE_D")} == v22.pop("driver_labels")
+    assert sorted(labels) == sorted(govs)
+    scopes, evidence = v3.pop("driver_scopes"), v3.pop("evidence_contracts")
+    assert sorted(scopes) == sorted(govs)
+    assert {k: v3["budget"].pop(k) for k in V3_BUDGET} == V3_BUDGET
+    for k in V3_BUDGET:
+        v22["budget"].pop(k)
+    assert v22 == v3
+    # the pair list: 18 pairs, Nevada none, every fact non-empty
+    pairs = [(g, t) for g, sc in scopes.items() for t in sc["targets"]]
+    assert len(pairs) == 18 and scopes["GOV_NV_D"]["targets"] == {}
+    assert all(f.strip() for sc in scopes.values() for f in sc["targets"].values())
+    # the evidence contracts are reference contracts of the v3 mapping
+    from harness.data.recorded.config import load_contracts
+
+    roles = {
+        c.contract_id: c.role
+        for c in load_contracts(SCENARIOS / "midterms_2026_real_v3.contracts.yaml").contracts
+    }
+    assert evidence and all(roles[c] == "reference" for c in evidence)
+    assert all(roles[g] == "driver" for g in govs)
+
+
+def test_v3_scenario_loads_with_every_setting_written_out() -> None:
+    from harness.core.models import Budget, TriggerRules
+    from harness.core.scenario_config import AnalysisSettings, ResearchSettings, VerifySettings
+
+    cfg = load_scenario(V3, created_at=T0)
+    raw = _yaml(V3)
+    for name, model in {
+        "trigger_rules": TriggerRules,
+        "budget": Budget,
+        "research": ResearchSettings,
+        "analysis": AnalysisSettings,
+        "verify": VerifySettings,
+    }.items():
+        assert not set(model.model_fields) - set(raw[name]) - {"venue_of_record"}, name
+    assert cfg.target_tickers == load_scenario(V22, created_at=T0).target_tickers
+    r = cfg.research
+    assert r.exposure_widen_sd and r.commit_to_views and r.stance_doc_coverage
+    assert set(cfg.driver_scopes) == {f"GOV_{g}_D" for g in V3_GOVS}
+    # negative controls are in no scope (they have no state-level exposure of this kind)
+    for t in ("PG", "KO", "PEP", "MCD"):
+        assert not any(t in sc.targets for sc in cfg.driver_scopes.values())

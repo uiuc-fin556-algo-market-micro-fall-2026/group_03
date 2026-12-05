@@ -10,14 +10,13 @@ calls, written objects) is stored under it.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
 from harness.agents.planner import run_planner
 from harness.agents.roles import run_impact_analyst, run_stance_researcher
 from harness.agents.runner import RoleResult
-from harness.agents.setup import SetupResult
+from harness.agents.setup import SetupResult, at_time
 from harness.core.budget import BudgetMeter
 from harness.core.clock import ReplayClock
 from harness.core.models import ActorProfile, ImpactTarget, Outcome
@@ -68,7 +67,7 @@ class RoleLauncher:
         registry = self._registry.with_permissions(inst.role, inst.tools)
         if self.setup is None:
             raise RuntimeError("the launcher has no setup yet")
-        setup = replace(self.setup, as_of=as_of)  # the scenario block shows the event's time
+        setup = at_time(self._cfg, self.setup, self._data, as_of)  # the event's time
         view = self._store.objects.as_of(as_of)
         common: dict[str, Any] = dict(
             llm=self._llm,

@@ -29,7 +29,7 @@ import asyncio
 import json
 import logging
 import sqlite3
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -37,7 +37,13 @@ from typing import Any, Literal, Protocol
 
 from harness.agents.research_pass import run_research_pass
 from harness.agents.roles import analyst_cells
-from harness.agents.setup import SetupResult, evidence_contracts, scenario_block, set_up
+from harness.agents.setup import (
+    SetupResult,
+    at_time,
+    evidence_contracts,
+    scenario_block,
+    set_up,
+)
 from harness.core.clock import ReplayClock
 from harness.core.models import (
     DriverMarket,
@@ -420,7 +426,7 @@ class ReplayRunner:
             launcher.setup = setup
 
         def scenario_at(t: datetime) -> str:
-            return scenario_block(cfg, replace(setup, as_of=t))
+            return scenario_block(cfg, at_time(cfg, setup, self.data, t))
 
         rule = RuleOrchestrator(store)
         orch: Orchestrator = rule

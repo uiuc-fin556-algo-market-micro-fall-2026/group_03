@@ -3376,3 +3376,102 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
     documents and 13 sweeps changed estimates for 16 targets, by at most 0.0036.
   - **Stored vs computed:** the stored Nov 3 means differ from the computed ones by up to 0.0020, because a
     stored forecast is rewritten only on a material change. The computed ones are used for the split.
+
+### 2026-12-05 — 7c v3: state races; ten key governors as scoped drivers
+- **Phase:** 7c v3, the final run with state races. User decision 2026-12-05: "key governors as drivers". Data
+  (git-ignored) from the user:
+  - 603k Kalshi trades on 96 state-race markets, with results stripped;
+  - 65 fact-checked state-race summaries;
+  - the race results, in `data/eval_only/`, for scoring only.
+- **Data:** the builder reads further contracts from a plain folder (other tickers, overlapping in time) and a
+  markets file keyed by ticker. Contracts without a result have `resolution: null` and are never resolved in the
+  dataset.
+  - The v3 contract and actor files are v1's signed-off files plus the 96 contracts and 14 governor candidates.
+    **They are drafts for the user's review.**
+  - The `who` column of the state-race TSV tags documents to actors; names that are not actors are skipped.
+  - `midterms_2026_real_v3` has 104 contracts and 197 documents. The v2 dataset rebuilds byte-identical.
+- **Drivers:** HOUSE_D and SENATE_D, plus GOV_{TX,OH,GA,PA,AZ,NV,IA,WI,MI,FL}_D. Each P(D) comes from the
+  GOVPARTY<state>-26-D market through the same price pipeline and time gating. Michigan's market has an
+  independent candidate, so GOV_MI_D's "no" is "R or independent".
+- **Scopes** (`driver_scopes`): each governor driver applies only to targets with real operations of the right kind
+  in that state; a target outside its scope has no term at all.
+  - A scoped driver is drawn independently after the House/Senate copula. The target's forecast is the
+    House x Senate term plus the sum of its governor terms, each weighted by its odds.
+  - Scoped drivers are not controls in the attributor's regression, so House and Senate evidence is computed as in
+    v2.2.
+  - The FakeLLM digests still equal v1's.
+- **The pair list** (18 pairs): model background written by Claude Code from knowledge before its training cutoff,
+  never from prices or results; **the user reviews it.**
+  - TX: VST, CEG, NEE, EQIX, DLR, CRWV, ORCL
+  - PA: VST, CEG, CRWV
+  - OH: VST
+  - GA: EQIX, DLR
+  - AZ: IRM
+  - IA: NEE
+  - WI: ORCL
+  - MI: ORCL
+  - FL: NEE
+  - NV: none
+  - **Left out on purpose:**
+    - the hyperscalers (MSFT, AMZN, GOOGL, META): one state is small for the whole business;
+    - national equipment and construction suppliers (PWR, ETN, VRT, NVT, GEV, CAT, CMI);
+    - storage and fuel-cell names (FLNC, BE, TSLA): no single-state concentration;
+    - TSM's Arizona fabs: not a power or data-center name;
+    - all other targets, including the four negative controls.
+  - **Weakest pair:** CEG-TX rests on the Calpine purchase agreed in January 2025.
+- **Evidence only:** the D side of the 20 other governor races and the 11 legislative chambers, and the 10 local
+  data-center measures (41 contracts). They are listed in the scenario block when open and read with the market
+  tools. Their news goes to the researchers: tagged documents to the candidates' researchers, untagged ones through
+  `stance_doc_coverage`.
+- **Analysts:** a sector-neutral prompt section asks them to reason from a stated position to the target's exposure
+  in that place, with the same v2.2 rules (wide `sd` floor, widened instead of refused). The pair's fact is in
+  their context as data.
+- **Sealed results:** `data/eval_only/` is read only by `harness/eval/eval_only.py`.
+  `tests/test_eval_only_sealed.py` checks this statically (modules, scripts, build configs) and at run time (a
+  FakeLLM replay with `open` guarded). Claude Code has not opened the results file.
+- **Synthetic check** (`tests/runtime/test_replay_scoped.py`): GOV_XX is scoped to SYN_XXUT on the mini fixture,
+  and the decoy SYN_NUL1 is outside it.
+  - The tool refuses the analyst's decoy estimate.
+  - The decoy has no GOV_XX cell or probability, and its forecast is the same with GOV_XX fixed yes or no.
+  - The exposed target moves by the estimated −0.04.
+
+### 2026-12-05 — 7c v3 freeze: `real-replay-v3`
+- **Frozen:** `scenarios/midterms_2026_real_v3.yaml`, tagged `real-replay-v3` before any v3 LLM run. It is v2.2's
+  file, changed only in:
+  - the header and `question`;
+  - `dataset`;
+  - ten more drivers with their labels;
+  - `driver_scopes` and `evidence_contracts`;
+  - the budget caps: per day 32M tokens and 2,000 calls; per run 2,200 calls and 42M tokens.
+
+  A test checks this.
+- **No-LLM plumbing check** (scratchpad `v3/check.py`): setup, the opening attributor code step for all 12 drivers,
+  and the forecasts, with no estimates.
+  - **Shape:** 112 (target, driver) pairs, 47 x 2 plus 18; 224 (outcome, target) cells; 68 opening analyst runs
+    (48 in v2.2).
+  - **From Oct 20 01:00Z:** 46 targets have a labelled market-prior number. 1 is pending: NEE, whose GOV_FL_D
+    evidence passed and waits for the verifier panel, which the check does not run. Market evidence: 94 House and
+    Senate records (all no detectable), 18 governor pairs (17 no detectable, 1 passed).
+  - **From Aug 17 14:00Z** (the earliest start: GOV_PA_D first trades at 13:24): all 47 pending. No price history
+    exists yet, so every market-evidence record is `insufficient_data`; numbers would come from research only.
+  - **Events, Oct 20 → Nov 3 20:00Z:** 50 new documents (12 state-race), 14 heartbeats, 1 market move (GOV_FL_D).
+  - **Events, Aug 17 →:** 155 documents, 78 heartbeats, 4 market moves.
+  - **Governor P(D)** on Aug 31, Oct 20 and Nov 3 (each at 20:00Z) is in the check output and the report to the
+    user. Market odds, not forecasts.
+- **Cost estimate** (scratchpad `v3/estimate.py`): v2.2's measured usage, scaled by analyst runs (68/48), cells
+  (224/188), documents visible at the start (117/64), events, and about 1,500 more prompt tokens per call.
+  - From Oct 20: about **1,760–2,060 calls** and **35–41M tokens**. The opening day alone is about 25–26M (v2.2's
+    20M day cap would stop it).
+  - From Aug 17: about **2,700–3,600 calls** and **53–71M tokens**, with 237 events and an opening with no market
+    evidence.
+  - v2.2 for comparison: 1,289 calls, 23.0M tokens.
+- **Run plan:** on the user's budget go only. A fresh run to at most 2026-11-03T20:00Z, `ORCH=llm`,
+  `STOP_ON_BUDGET=1`, concurrency 2, on the caps the user approves.
+- **Evaluation plan, after the run:**
+  - **Same rules as v2.2:** sign right, mean absolute error against a zero forecast, 80% and 95% coverage, and the
+    controls with their numbers. The run is read at its last state if it ends before the clear time.
+  - **v3 vs v2.2** on the same 47 targets.
+  - **The realized row:** House and Senate realized, and each governor driver fixed to its actual result. The
+    results come from `read_eval_only` only. That scorer code is written after the run.
+  - **Where each forecast comes from:** split into the governor terms, the House/Senate terms and research. This
+    reuses the change split (research vs odds) and adds a split by driver group.

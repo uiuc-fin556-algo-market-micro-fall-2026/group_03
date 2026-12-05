@@ -122,3 +122,9 @@ def test_evidence_contracts_are_listed_in_the_scenario_block(
     block = scenario_block(cfg, s)
     assert "evidence only" in block and "- GOV_XX:" in block and "NOT_IN_DATA" not in block
     assert "evidence only" not in scenario_block(load_scenario(MINI, created_at=T0), s)
+    # at each event the list holds the contracts open by then (a first trade can come later)
+    from harness.agents.setup import at_time
+
+    early = at_time(cfg, s, data, datetime(2026, 11, 1, tzinfo=UTC))
+    assert early.evidence == [] and early.as_of == datetime(2026, 11, 1, tzinfo=UTC)
+    assert [c.contract_id for c in at_time(cfg, early, data, T0).evidence] == ["GOV_XX"]

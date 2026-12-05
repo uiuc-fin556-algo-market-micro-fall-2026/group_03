@@ -15,7 +15,7 @@ Everything is stamped ``created_at = as_of``. Joint outcomes are the planner's (
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from harness.core.models import (
@@ -165,6 +165,16 @@ def set_up(
         targets=targets,
         notes=notes,
         evidence=evidence_contracts(cfg, open_contracts),
+    )
+
+
+def at_time(cfg: ScenarioConfig, s: SetupResult, data: DataSource, as_of: datetime) -> SetupResult:
+    """``s`` shown at ``as_of``: the scenario block's time, and (7c v3) the evidence contracts
+    open by then (a contract's first trade can come after the run's start)."""
+    if not cfg.evidence_contracts:
+        return replace(s, as_of=as_of)
+    return replace(
+        s, as_of=as_of, evidence=evidence_contracts(cfg, data.markets.list_contracts(as_of=as_of))
     )
 
 
