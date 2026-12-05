@@ -3494,3 +3494,61 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - Other scenarios keep their permissions. The FakeLLM digests still equal v1's.
 - **The v3 scenario file is unchanged** (still tagged `real-replay-v3`). The run uses the commit that adds these two
   code changes.
+
+### 2026-12-05 — 7c v3 run: Oct 20 → Nov 3 20:00Z
+- **User go (2026-12-05):** a fresh run from 2026-10-20T01:00Z to 2026-11-03T20:00Z, `ORCH=llm`,
+  `MAX_LLM_CALLS=2400`, `MAX_TOKENS=45000000`, `STOP_ON_BUDGET=1`. The scenario's per-day caps were used as set:
+  32M tokens and 2,000 calls.
+- **Run:** `replay_20261205T021740Z_a60389` at commit `7b9002d` (git-ignored). It finished with no degraded days.
+  - It used 1,411 calls and 29.67M tokens, below both the caps and the estimate (1,760–2,060 calls, 35–41M).
+  - At the end: 47 numbers, 0 null, 0 pending, 0 labelled "no detectable effect".
+- **Health** (`run_health.py`):
+  - 9 LLM calls failed: 7 CLI timeouts and 2 replies that were not valid JSON.
+  - 25 tool calls were refused, mostly rationale-id and price-contradiction gates on exposure estimates.
+  - No pending cells, no budget fallbacks, no rejected directives, and no look-ahead signals. 5 escalations.
+
+### 2026-12-05 — 7c v3 evaluation: the Nov 3 20:00Z state, beside v2.2, v2.1 and v1
+- **Read:** v3 at its 2026-11-03T20:00Z state. Same rules and clear time as v2.2: 2026-11-04T01:16Z, House and Senate
+  both D. v2.2 is read at Nov 3 00:00Z, v2.1 at Oct 20 01:00Z, and v1 as before.
+- **Evaluation code** (no frozen rule changed; written after the run, before any result was computed):
+  - **`--sealed-results`:** reads the governor results through `read_eval_only` only. The contracts file maps
+    tickers to contract ids. The realized row fixes each governor driver to its result, and the House and Senate
+    to theirs.
+    - The clear time still comes from the drivers the dataset resolves, so every run is scored against the same
+      realized returns.
+    - Without sealed results nothing changes: an unresolved driver keeps its odds, as before.
+  - **`--split-from`:** where each forecast comes from, from the cells exactly, not by Monte Carlo:
+    - the realized row, split into unscoped and scoped terms, and each of those into the research prior and the
+      market evidence's shift;
+    - the unconditional terms;
+    - the change from Oct 20, split into research, the House/Senate odds and the governor odds.
+    - The parts add up, and the sums match the Monte Carlo means within simulation noise.
+  - **Scoped-target table:** the same metrics on the 8 targets that have governor terms, for every run.
+- **Governor results** (sealed): D won 9 of the 10 states. FL went R.
+- **Report:** `runs/replay_20261205T021740Z_a60389/real-eval.md` (git-ignored). Per-target and control numbers stay
+  in the report.
+- **Result** (1 trading day), v3 / v2.2:
+
+  | | Primary 23 | All 47 | 8 with governor terms |
+  |---|---|---|---|
+  | 80% coverage | 16/23 / 15/23 | 36/47 / 34/47 | 7/8 / 6/8 |
+  | 95% coverage | 21/23 / 20/23 | 44/47 / 43/47 | 8/8 / 7/8 |
+  | Mean abs. error | 0.060 / 0.061 (zero: 0.061) | 0.049 / 0.049 (zero: 0.048) | 0.056 / 0.054 (zero: 0.056) |
+  | Sign right | 14/23 / 17/23 | 25/47 / 31/47 | 5/8 / 6/8 |
+
+  - The error is still no better than forecasting zero.
+  - Coverage on the 8 rose because their intervals widened: median 80% width 0.21 in v3, 0.14 in v2.2. The
+    median over all 47 is 0.14 in both runs.
+  - Sign right fell from 17 to 14 on the primary set.
+- **Negative controls:** all four (KO, MCD, PEP, PG) still have unlabelled numbers, so all four fail, as in v2.2.
+- **Where the forecasts come from:**
+  - **Realized row, all 47** (mean absolute part): House/Senate research 0.0045 and market 0.0055; governor
+    research 0.0012 and market 0.0012.
+  - **Realized row, the 8 with governor terms:** House/Senate 0.0067 + 0.0034, governor 0.0072 + 0.0073.
+    - The governor terms point the same way on all 8: they lower the forecast under the realized D governors.
+    - Their sign matches the realized move for 5 of 8. It is wrong for DLR, EQIX and NEE.
+    - Dropping the governor terms would lower the mean absolute error on the 8 from 0.0555 to 0.0528. This
+      check was computed from the report's JSON; it is not in the report.
+  - **Change Oct 20 → Nov 3 20:00Z** (unconditional, mean absolute part): research 0.0012, House/Senate odds
+    0.0014, governor odds 0.0004. On the 8, research is 0.0046 and governor odds 0.0024.
+    - Monte Carlo change: mean absolute 0.0014. Research is the larger part for 9 targets; 5 changed sign.
