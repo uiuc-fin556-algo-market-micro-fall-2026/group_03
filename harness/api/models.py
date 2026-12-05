@@ -147,9 +147,12 @@ class CellOut(Out):
 
 class MatrixOut(Out):
     meta: Meta
-    outcomes: list[Outcome]
+    outcomes: list[Outcome]  # every-target drivers' outcomes first, then the scoped ones
     targets: list[str]
     cells: list[CellOut]
+    # 7c v3: contract id -> the targets a scoped driver applies to; absent when none is scoped.
+    # A target outside a scope has no cell for that driver (not exposed: not a null).
+    scopes: dict[str, list[str]] | None = None
 
 
 # ------------------------------------------------------------------ evidence
@@ -620,12 +623,48 @@ class ForecastArithmetic(Out):
     note: str
 
 
+class ScopedEstimate(Out):
+    """One estimate behind a scoped driver's cell: the analyst's number and reasoning."""
+
+    estimate_id: str
+    outcome_id: str
+    status: str
+    mean: float | None = None
+    sd: float | None = None
+    method: str
+    rationale: str | None = None
+    claim_ids: list[str] = []
+    created_by: str | None = None
+
+
+class ScopedCell(Out):
+    outcome_id: str
+    label: str
+    status: str
+    mean: float | None = None  # absent unless estimated
+    sd: float | None = None
+    estimates: list[ScopedEstimate] = []
+
+
+class ScopedDriverOut(Out):
+    """7c v3: a driver that applies to some targets only, as it applies to this target: why
+    (the scenario's exposure fact), its odds in the forecast, and its two cells with the
+    estimates and reasoning behind them."""
+
+    contract_id: str
+    title: str
+    exposure_fact: str | None = None  # absent if the scenario file no longer names it
+    probability: float | None = None  # the yes outcome's probability in the current forecast
+    cells: list[ScopedCell]
+
+
 class GraphOut(Out):
     meta: Meta
     target_id: str
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     arithmetic: ForecastArithmetic | None = None  # absent before the first forecast
+    scoped_drivers: list[ScopedDriverOut] | None = None  # 7c v3; absent when none applies
 
 
 Json = dict[str, Any]
@@ -647,6 +686,7 @@ class WhatIfDriver(Out):
     p: float | None = None  # the venue of record's probability; absent with no quote yet
     resolved: Literal["yes", "no"] | None = None
     picked: Literal["yes", "no"] | None = None  # absent: at market odds
+    scope: list[str] | None = None  # 7c v3: the targets a scoped driver applies to; absent: all
 
 
 class WhatIfForecast(Out):
@@ -692,6 +732,8 @@ class RestsOn(Out):
 
 class WhatIfTarget(Out):
     target_id: str
+    # 7c v3: picked drivers whose scope leaves this target out (no term: not counted in rests_on)
+    not_exposed: list[str] | None = None
     picked: WhatIfForecast  # with the picks fixed
     market: WhatIfForecast  # every driver at its market odds (same seed: a clean difference)
     # picked.mean - market.mean, when both are estimated and some pick has a defined shift;

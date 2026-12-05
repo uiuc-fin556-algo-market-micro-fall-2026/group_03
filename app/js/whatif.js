@@ -118,6 +118,23 @@ export function outcomeWords(driver) {
   return { yes, no };
 }
 
+/** Short button words for a driver's two outcomes: the scenario's words without the trailing
+ * words both share, keeping at least two words a side ("D wins TX governor" / "R wins TX
+ * governor" -> "D wins" / "R wins"); a side still longer than ``max`` falls back to Yes / No. */
+export function buttonWords(driver, max = 16) {
+  const w = outcomeWords(driver);
+  if (!w) return { yes: "Yes", no: "No" };
+  const a = w.yes.split(" ");
+  const b = w.no.split(" ");
+  while (a.length > 2 && b.length > 2 && a[a.length - 1] === b[b.length - 1]) {
+    a.pop();
+    b.pop();
+  }
+  const yes = a.join(" ");
+  const no = b.join(" ");
+  return { yes: yes.length <= max ? yes : "Yes", no: no.length <= max ? no : "No" };
+}
+
 /** The detail rows for one target: each pick with its cell and its share of the change. */
 export function pickRows(t, drivers) {
   const byId = Object.fromEntries((drivers || []).map((d, i) => [d.contract_id, { ...d, index: i }]));
@@ -136,6 +153,20 @@ export function pickRows(t, drivers) {
       shiftSign: isNum(e.shift) ? (e.shift < 0 ? "neg" : "pos") : "",
     };
   });
+}
+
+/** 7c v3: the picks that do not apply to a target (scoped drivers outside their scope), in
+ * words, or "" when every pick applies. */
+export function notExposedText(t) {
+  const ids = (t && t.not_exposed) || [];
+  if (!ids.length) return "";
+  return `not exposed to ${ids.join(", ")}`;
+}
+
+/** Drivers split into every-target ones and scoped ones (7c v3), order and index kept. */
+export function splitDrivers(drivers) {
+  const all = (drivers || []).map((d, index) => ({ d, index }));
+  return { core: all.filter((x) => !x.d.scope), scoped: all.filter((x) => x.d.scope) };
 }
 
 /** The drivers left at market odds, for the "others at their market odds" line. */

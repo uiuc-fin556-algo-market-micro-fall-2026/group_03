@@ -257,7 +257,9 @@ def cell_out(c: Cell, ci_level: float) -> CellOut:
 def matrix(r: ReadAt) -> MatrixOut:
     view = r.store.objects.as_of(r.as_of)
     at = cells_at(view, require_config(r))
-    order = [o for d in at.drivers for o in (d.yes_outcome_id, d.no_outcome_id)]
+    drivers = sorted(at.drivers, key=lambda d: d.target_scope is not None)  # stable: scoped last
+    order = [o for d in drivers for o in (d.yes_outcome_id, d.no_outcome_id)]
+    scopes = {d.contract_id: sorted(d.target_scope) for d in drivers if d.target_scope is not None}
     outcomes = {o.id: o for o in view.query(Outcome)}
     cells = [
         cell_out(at.cells[(oid, t.id)], at.ci_level)
@@ -270,4 +272,5 @@ def matrix(r: ReadAt) -> MatrixOut:
         outcomes=[outcomes[o] for o in order if o in outcomes],
         targets=[t.id for t in at.targets],
         cells=cells,
+        scopes=scopes or None,
     )

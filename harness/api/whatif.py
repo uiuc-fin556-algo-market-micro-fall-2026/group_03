@@ -173,10 +173,13 @@ def what_if(
     targets: list[WhatIfTarget] = []
     for f in sorted(picked.forecasts, key=lambda x: x.target_id):
         base = by_target[f.target_id]
+        # 7c v3: a scoped driver has no term for a target outside its scope
         effects = [
             _effect(by_id[cid], outcome, f.target_id, picked.cells, markets_p.get(cid))
             for cid, outcome in picks
+            if by_id[cid].applies_to(f.target_id)
         ]
+        not_exposed = [cid for cid, _ in picks if not by_id[cid].applies_to(f.target_id)]
         change = None
         # no pick with a defined shift: the picks have no detectable effect here (absent, not 0)
         moved = any(e.shift is not None for e in effects)
@@ -186,6 +189,7 @@ def what_if(
         targets.append(
             WhatIfTarget(
                 target_id=f.target_id,
+                not_exposed=not_exposed or None,
                 picked=_forecast(f),
                 market=_forecast(base),
                 change=change,
@@ -218,8 +222,9 @@ def what_if(
             picked=None
             if d.contract_id not in fixed
             else ("yes" if fixed[d.contract_id] else "no"),
+            scope=None if d.target_scope is None else sorted(d.target_scope),
         )
-        for d in drivers
+        for d in sorted(drivers, key=lambda d: d.target_scope is not None)  # scoped last
     ]
     return WhatIfOut(
         meta=meta(r),

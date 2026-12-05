@@ -87,6 +87,30 @@ async function details(n, graph, ctx) {
     n.kind === "claim" && n.rejected ? h("p", { class: "rejected-note", style: { marginTop: "8px" } }, (d.rejected_because || [d.reason]).join("; ")) : null);
 }
 
+/** 7c v3: the drivers that apply to this target only, with why (the scenario's exposure fact),
+ * their odds, both cells and the analysts' reasoning. */
+export function scopedCard(list, ctx) {
+  if (!list || !list.length) return null;
+  const est = (e) => h("li", { class: "scoped-est" },
+    h("div", { class: "small" },
+      h("b", {}, e.status === "estimated" ? effect(e.mean) : statusText(e.status)),
+      e.status === "estimated" && e.sd !== undefined ? h("span", { class: "muted" }, ` ±${(e.sd * 100).toFixed(1)}`) : null,
+      h("span", { class: "muted" }, ` · ${e.method}${e.created_by ? ` · ${e.created_by}` : ""}`)),
+    e.rationale ? h("p", { class: "small" }, e.rationale) : h("p", { class: "small muted" }, "No reasoning recorded."));
+  return h("section", { class: "card scoped-drivers", style: { marginBottom: "16px" } },
+    h("h2", {}, `Scoped drivers for ${targetLabel(ctx.target)} (${list.length})`),
+    h("p", { class: "small muted" }, "Drivers that apply to some targets only. This target has a term for each because of the exposure below (from the scenario's driver scopes, reviewed before the run); targets outside a driver's scope have none."),
+    list.map((d) => h("article", { class: "scoped-driver", dataset: { contract: d.contract_id } },
+      h("div", { class: "driver-top" }, h("b", {}, d.title), h("span", { class: "driver-id" }, d.contract_id),
+        d.probability !== undefined ? h("span", { class: "small muted" }, ` · yes at ${(d.probability * 100).toFixed(0)}% in the forecast`) : null),
+      h("p", { class: "small" }, h("span", { class: "caps" }, "Exposure "), d.exposure_fact || h("span", { class: "muted" }, "not in the scenario file")),
+      h("div", { class: "grid cols-2" }, d.cells.map((c) => h("div", { class: "scoped-cell" },
+        h("div", {}, h("span", { class: "caps" }, `if ${c.label}`), " ",
+          c.status === "estimated" ? h("b", { class: ["num", c.mean < 0 ? "neg" : "pos"] }, effect(c.mean)) : h("span", { class: "null-text" }, statusText(c.status))),
+        c.estimates.length ? h("details", {}, h("summary", { class: "small" }, `The AI's reasoning (${c.estimates.length})`), h("ul", {}, c.estimates.map(est)))
+          : h("p", { class: "small muted" }, "No estimate in this cell."))))))); 
+}
+
 export async function render(root, ctx) {
   const targets = ((ctx.scenario && ctx.scenario.targets) || []).map((t) => t.target_id);
   const target = ctx.params.target && targets.includes(ctx.params.target) ? ctx.params.target : targets[0];
@@ -137,6 +161,6 @@ export async function render(root, ctx) {
   };
   requestAnimationFrame(draw);
   if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(draw)).observe(grid);
-  add(root, head, chips, h("section", { class: "card" }, grid), panel,
+  add(root, head, chips, scopedCard(graph.scoped_drivers, { ...ctx, target: graph.target_id }), h("section", { class: "card" }, grid), panel,
     h("p", { class: "small muted", style: { marginTop: "8px" } }, `${targetLabel(graph.target_id)} at ${day(ctx.asOf)}: ${graph.nodes.length} boxes, ${graph.edges.length} links.`));
 }

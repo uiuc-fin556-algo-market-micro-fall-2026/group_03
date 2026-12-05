@@ -11,6 +11,7 @@ import { debounce } from "../state.js";
 import { beliefSvg, curveAxis, driverClass } from "../svg.js";
 import {
   MARKET,
+  buttonWords,
   changeView,
   choice,
   dropConflicts,
@@ -18,14 +19,21 @@ import {
   horizonText,
   outcomeWords,
   parsePicks,
+  notExposedText,
   pickRows,
   restsOnText,
+  splitDrivers,
   serializePicks,
   setPick,
   unpicked,
 } from "../whatif.js";
 
 const OPTIONS = [["yes", "Yes"], [MARKET, "Market odds"], ["no", "No"]];
+const options = (d) => {
+  const w = buttonWords(d);
+  return OPTIONS.map(([v, label]) => [v, v === "yes" ? w.yes : v === "no" ? w.no : label]);
+};
+let scopedOpen = true; // kept across re-renders
 
 function targetName(id, ctx) {
   const t = ctx.scenario && ctx.scenario.targets.find((x) => x.id === id);
@@ -46,7 +54,7 @@ export async function render(root, ctx) {
   let state = await load(ctx, parsePicks(ctx.params.picks), ctx.signal);
   let openTarget = ctx.params.target || null;
   let inflight = null;
-  const driversEl = h("div", { class: "grid cols-3 pick-drivers" });
+  const driversEl = h("div", { class: "pick-drivers-wrap" });
   const barEl = h("section", { class: "card pick-bar" });
   const resultsEl = h("section", { class: "card pick-results", "aria-live": "polite" });
   const horizon = horizonText(state.data.horizon_days);
@@ -82,26 +90,39 @@ export async function render(root, ctx) {
   };
 
   function drawDrivers() {
-    mount(driversEl, state.data.drivers.map((d, i) => {
-      const c = choice({ ...d, picked: state.picks[d.contract_id] });
-      const title = outcomeWords(d) ? d.title : d.label || d.title; // the words go on their own line
-      return h("section", { class: ["card", "pick-card", driverClass(i)], dataset: { contract: d.contract_id } },
-        h("div", { class: "driver-top" },
-          h("div", { class: "driver-title" }, h("span", { class: "swatch" }), title),
-          h("span", { class: "driver-id" }, d.contract_id)),
-        h("div", { class: "pick-odds" },
-          c.locked ? h("span", { class: "pill good" }, c.note)
-            : d.p === undefined ? h("span", { class: "null-text" }, "no quote yet")
-              : [h("span", { class: "muted" }, "Market odds "), h("b", { class: "num" }, prob(d.p))]),
-        outcomeWords(d) ? h("div", { class: "small ink2" }, `Yes: ${outcomeWords(d).yes} · No: ${outcomeWords(d).no}`) : null,
-        h("div", { class: "seg", role: "radiogroup", "aria-label": `${title}: your pick` },
-          OPTIONS.map(([value, label]) => h("button", {
-            type: "button", role: "radio", class: ["seg-btn", value === MARKET ? "market" : value],
-            "aria-checked": String(c.value === value), disabled: c.locked,
-            dataset: { value },
-            onclick: () => { if (!c.locked && c.value !== value) pick(d.contract_id, value); },
-          }, label))));
-    }));
+    const { core, scoped } = splitDrivers(state.data.drivers);
+    const cards = (xs) => h("div", { class: "grid cols-3 pick-drivers" }, xs.map(({ d, index }) => card(d, index)));
+    mount(driversEl, cards(core),
+      scoped.length ? h("section", { class: "pick-scoped" },
+        h("button", {
+          class: "section-toggle", type: "button", "aria-expanded": String(scopedOpen),
+          onclick: () => { scopedOpen = !scopedOpen; drawDrivers(); },
+        }, `${scopedOpen ? "▾" : "▸"} Drivers that apply to some targets only (${scoped.length})`),
+        h("span", { class: "small muted" }, " A pick here moves only the targets listed on its card."),
+        scopedOpen ? cards(scoped) : null) : null);
+  }
+
+  function card(d, i) {
+    const c = choice({ ...d, picked: state.picks[d.contract_id] });
+    const title = outcomeWords(d) ? d.title : d.label || d.title; // the words go on their own line
+    return h("section", { class: ["card", "pick-card", driverClass(i)], dataset: { contract: d.contract_id } },
+      h("div", { class: "driver-top" },
+        h("div", { class: "driver-title" }, h("span", { class: "swatch" }), title),
+        h("span", { class: "driver-id" }, d.contract_id)),
+      h("div", { class: "pick-odds" },
+        c.locked ? h("span", { class: "pill good" }, c.note)
+          : d.p === undefined ? h("span", { class: "null-text" }, "no quote yet")
+            : [h("span", { class: "muted" }, "Market odds "), h("b", { class: "num" }, prob(d.p))]),
+      outcomeWords(d) ? h("div", { class: "small ink2" }, `Yes: ${outcomeWords(d).yes} · No: ${outcomeWords(d).no}`) : null,
+      d.scope ? h("div", { class: "small ink2 pick-scope" },
+        d.scope.length ? `Applies to: ${d.scope.map(targetLabel).join(", ")}` : "Applies to no target: a pick here moves nothing") : null,
+      h("div", { class: "seg", role: "radiogroup", "aria-label": `${title}: your pick` },
+        options(d).map(([value, label]) => h("button", {
+          type: "button", role: "radio", class: ["seg-btn", value === MARKET ? "market" : value],
+          "aria-checked": String(c.value === value), disabled: c.locked,
+          dataset: { value },
+          onclick: () => { if (!c.locked && c.value !== value) pick(d.contract_id, value); },
+        }, label))));
   }
 
   function drawBar() {
@@ -172,7 +193,7 @@ export async function render(root, ctx) {
               h("span", { class: "range" }, interval(t.picked.ci_low, t.picked.ci_high))]
               : h("span", { class: "null-text" }, statusText(t.picked.status))),
           h("span", { class: "pick-change" },
-            ch.kind === "none" ? h("span", { class: "muted small" }, "at market odds")
+            ch.kind === "none" ? h("span", { class: "muted small" }, notExposedText(t) || "at market odds")
               : ch.kind === "null" ? h("span", { class: "pill neutral" }, "no detectable effect")
                 : h("span", { class: ["pill", ch.kind === "down" ? "bad" : "info"] },
                   `${ch.kind === "up" ? "▲ " : ch.kind === "down" ? "▼ " : ""}${ch.text}`),

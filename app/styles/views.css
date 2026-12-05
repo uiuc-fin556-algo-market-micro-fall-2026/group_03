@@ -37,6 +37,16 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
 .cell .sd { font: 10.5px var(--mono); color: var(--ink-2); }
 .cell.null { color: var(--muted); font-size: 11.5px; line-height: 1.2; text-align: center; padding: 0 6px; }
 .cell[aria-pressed="true"] { outline: 2px solid var(--brand); outline-offset: 1px; }
+/* 7c v3: every row the same height; a grey mark where a scoped driver does not apply */
+.matrix tbody tr { height: 52px; }
+.matrix tbody.matrix-section tr { height: auto; }
+span.cell { cursor: default; align-items: center; justify-content: center; }
+.cell.na { background: repeating-linear-gradient(135deg, var(--line) 0 4px, transparent 4px 9px); color: var(--muted);
+  font-size: 10.5px; opacity: .75; }
+.cell.empty { color: var(--muted); }
+.matrix th.section { text-align: left; padding: 14px 4px 4px; font: 500 13px var(--body); color: var(--ink); white-space: nowrap; }
+.matrix th.section label { margin-left: 12px; color: var(--ink-2); }
+.section-toggle { border: 0; background: none; padding: 0; font: 600 13px var(--body); color: var(--ink); cursor: pointer; }
 .scale-legend { display: flex; align-items: center; gap: 8px; font: 11px var(--mono); color: var(--muted); }
 .scale-legend .bar { width: 160px; height: 6px; border-radius: 3px;
   background: linear-gradient(90deg, var(--neg), var(--mid), var(--pos)); }
@@ -240,3 +250,14 @@ table.matrix { border-collapse: separate; border-spacing: 5px; }
   .pick-table { font-size: 12.5px; }
 }
 
+
+/* 7c v3: scoped drivers on the picks screen and the evidence graph */
+.pick-scoped { margin-top: 18px; }
+.pick-scoped > .grid { margin-top: 10px; }
+.pick-scope { margin: 4px 0 6px; }
+.scoped-driver { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.scoped-driver .driver-top { display: flex; gap: 8px; align-items: baseline; }
+.scoped-cell { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
+.scoped-cell ul { margin: 6px 0 0; padding-left: 18px; }
+.scoped-est p { margin: 2px 0 8px; }
+.matrix th.row { position: sticky; left: 0; z-index: 1; background: var(--surface); }

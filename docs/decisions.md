@@ -3552,3 +3552,28 @@ Code that relies on an assumption is marked `# ASSUMPTION:` and points to the en
   - **Change Oct 20 → Nov 3 20:00Z** (unconditional, mean absolute part): research 0.0012, House/Senate odds
     0.0014, governor odds 0.0004. On the 8, research is 0.0046 and governor odds 0.0024.
     - Monte Carlo change: mean absolute 0.0014. Research is the larger part for 9 targets; 5 changed sign.
+
+### 2026-12-05 — 7c v3 display: scoped drivers in the web app (display only)
+- **User request (2026-12-05):** the app did not show the governor drivers well. The run and its store are
+  unchanged; this is display only.
+- **Matrix:**
+  - The every-target drivers come first. The scoped drivers follow in their own collapsible section, with a filter
+    for "only the targets they apply to".
+  - A target outside a driver's scope gets a grey "not exposed" mark, with the scope in its hover text.
+  - Every row has the same height. Before, a row with no cells was half height.
+  - The API's `/matrix` adds `scopes` (contract id → target ids).
+- **What-if picks:**
+  - A pick of a scoped driver no longer counts a target outside its scope as "pending". The target lists it in
+    `not_exposed`, and `rests_on` counts only the picks that apply.
+  - `/what-if` drivers carry `scope` and list the scoped drivers last.
+  - The screen puts the scoped drivers in a collapsible section, with each card's targets. The buttons use the
+    outcome words ("D wins / Market odds / R wins"), falling back to Yes/No when the words are long.
+- **Evidence graph (the stock page):** a "Scoped drivers for <target>" card lists each scoped driver that applies,
+  with:
+  - its exposure fact from `driver_scopes`;
+  - its odds in the forecast;
+  - both cells, and the estimates' reasoning.
+
+  `GraphOut.scoped_drivers` is absent when no scoped driver applies.
+- **Tests:** `tests/api/test_scoped_drivers.py` (the scoped mini replay) and `tests/app/scopes.test.mjs`. Checked
+  in Chromium on VST, ORCL and EQIX.

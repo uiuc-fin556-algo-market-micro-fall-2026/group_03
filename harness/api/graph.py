@@ -30,10 +30,21 @@ from harness.api.models import (
     GraphEdge,
     GraphNode,
     GraphOut,
+    ScopedCell,
+    ScopedDriverOut,
+    ScopedEstimate,
 )
 from harness.api.queries import CellsAt, cells_at, meta, require_config, target_id
 from harness.api.runs import ApiError, ReadAt
-from harness.core.models import Claim, Forecast, ImpactEstimate, MarketEvidence, Outcome
+from harness.core.models import (
+    Claim,
+    DriverMarket,
+    Forecast,
+    ImpactEstimate,
+    ImpactTarget,
+    MarketEvidence,
+    Outcome,
+)
 from harness.core.scenario_config import ScenarioConfig
 from harness.data.interfaces import DataSource
 from harness.quant.aggregate import Cell
@@ -330,7 +341,72 @@ def graph(r: ReadAt, data: DataSource | None, target: str) -> GraphOut:
         nodes=sorted(nodes.values(), key=lambda n: (n.column, order[n.kind], n.id)),
         edges=edges,
         arithmetic=arithmetic,
+        scoped_drivers=_scoped_drivers(view, cfg, at, tid, outcomes, f) or None,
     )
+
+
+def _scoped_drivers(
+    view: Any,
+    cfg: ScenarioConfig,
+    at: CellsAt,
+    tid: str,
+    outcomes: dict[str, Outcome],
+    f: object,
+) -> list[ScopedDriverOut]:
+    """7c v3: the scoped drivers that apply to this target, with the scenario's exposure fact,
+    the forecast's odds, and each cell's estimates and reasoning (display only)."""
+    target = view.get(tid)
+    ticker = target.ticker if isinstance(target, ImpactTarget) else None
+    titles = {m.contract_id: m.title for m in view.query(DriverMarket)}
+    out = []
+    for d in at.drivers:
+        if d.target_scope is None or tid not in d.target_scope:
+            continue
+        scope = cfg.driver_scopes.get(d.contract_id)
+        fact = scope.targets.get(ticker) if scope is not None and ticker else None
+        cells = []
+        for oid in (d.yes_outcome_id, d.no_outcome_id):
+            c = at.cells.get((oid, tid))
+            ests = []
+            for eid in c.estimate_ids if c is not None else ():
+                e = view.get(eid)
+                if not isinstance(e, ImpactEstimate):
+                    continue
+                ests.append(
+                    ScopedEstimate(
+                        estimate_id=e.id,
+                        outcome_id=e.outcome_id,
+                        status=e.status,
+                        mean=e.mean,
+                        sd=e.sd,
+                        method=e.method,
+                        rationale=e.rationale,
+                        claim_ids=list(e.claim_ids),
+                        created_by=e.created_by,
+                    )
+                )
+            estimated = c is not None and c.status == "estimated"
+            cells.append(
+                ScopedCell(
+                    outcome_id=oid,
+                    label=outcomes[oid].label if oid in outcomes else oid,
+                    status=c.status if c is not None else "pending",
+                    mean=c.mean if estimated and c is not None else None,
+                    sd=c.sd if estimated and c is not None else None,
+                    estimates=ests,
+                )
+            )
+        p = f.probabilities_used.get(d.yes_outcome_id) if isinstance(f, Forecast) else None
+        out.append(
+            ScopedDriverOut(
+                contract_id=d.contract_id,
+                title=titles.get(d.contract_id, d.contract_id),
+                exposure_fact=fact,
+                probability=p,
+                cells=cells,
+            )
+        )
+    return out
 
 
 def _source_node(
