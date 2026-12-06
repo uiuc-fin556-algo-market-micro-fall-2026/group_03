@@ -1,0 +1,9 @@
+# Backtest A v2: walk-forward on each election + cross-event (train one, test the other).
+kind: multi
+id: elections_multi
+events:
+  - configs/midterms_2026.yaml
+  - configs/election_2024.yaml
+models: [prior, logit, enet, rf, lgbm, xgb, catboost, mlp]
+horizons_min: [1, 5, 15]
+cross_event_targets: [ES, NQ, RTY, ZN, ZB, ZT]

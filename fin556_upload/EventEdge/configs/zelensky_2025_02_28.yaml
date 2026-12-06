@@ -1,0 +1,30 @@
+# Backtest B on Feb 28 2025: the Trump-Zelensky Oval Office meeting turned into a shouting match on camera.
+# Times from the White House pool reports (ET = UTC-5): Zelensky arrives 11:29 ET, Oval Office spray from ~11:35 ET,
+# the heated final ~10 minutes before the pool left at 12:23 ET. t0 = 12:10 ET = 17:10 UTC (approximate).
+# Data: ES hourly files from the iCloud archive (cme_glbx/<day>/ES.HH00.slim.zst), built with ebt.book_features.
+kind: book
+
+event:
+  id: zelensky_2025_02_28
+  type: geopolitical
+  markers:
+    "Zelensky arrives (pool report)":    "2025-02-28T16:29:00Z"
+    "Shouting match (approx.)":          "2025-02-28T17:10:00Z"
+    "Pool leaves the Oval Office":       "2025-02-28T17:23:00Z"
+
+symbol: ES
+data:
+  bar: 1s
+  book_features: "../2_ie421_processing/data.nosync/book_features/{symbol}_{date}.parquet"
+  warmup_s: 300
+
+days:   # same clock window every day (15:00-20:00 UTC = 10:00-15:00 ET in February)
+  - {date: "20250220", t0: "2025-02-20T17:10:00Z", from: "2025-02-20T15:00:00Z", to: "2025-02-20T20:00:00Z", role: train}
+  - {date: "20250226", t0: "2025-02-26T17:10:00Z", from: "2025-02-26T15:00:00Z", to: "2025-02-26T20:00:00Z", role: train}
+  - {date: "20250205", t0: "2025-02-05T17:10:00Z", from: "2025-02-05T15:00:00Z", to: "2025-02-05T20:00:00Z", role: control}
+  - {date: "20250228", t0: "2025-02-28T17:10:00Z", from: "2025-02-28T15:00:00Z", to: "2025-02-28T20:00:00Z", role: event}
+
+backtest:
+  horizons_s: [1, 10]
+  bucket_min: 10
+  cost_ticks_round_trip: 1.0

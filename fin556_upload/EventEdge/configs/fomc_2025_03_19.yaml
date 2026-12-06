@@ -1,0 +1,32 @@
+# Backtest B on the FOMC decision of 2025-03-19 (statement 14:00 ET = 18:00 UTC, press conference 18:30 UTC).
+# Same clock window on every day (16:00-20:15 UTC = 11:00-15:15 CT), so intraday patterns cancel out.
+# Data: run run_fomc.command once (fetches ES from the course Box, builds per-second book features).
+kind: book
+
+event:
+  id: fomc_2025_03_19
+  type: fomc
+  markers:
+    "FOMC statement":   "2025-03-19T18:00:00Z"
+    "Press conference": "2025-03-19T18:30:00Z"
+
+symbol: ES
+data:
+  bar: 1s
+  book_features: "../2_ie421_processing/data.nosync/book_features/{symbol}_{date}.parquet"
+  warmup_s: 300
+
+days:
+  - {date: "20250317", t0: "2025-03-17T18:00:00Z", from: "2025-03-17T16:00:00Z", to: "2025-03-17T20:15:00Z", role: train}
+  - {date: "20250318", t0: "2025-03-18T18:00:00Z", from: "2025-03-18T16:00:00Z", to: "2025-03-18T20:15:00Z", role: train}
+  - {date: "20250327", t0: "2025-03-27T18:00:00Z", from: "2025-03-27T16:00:00Z", to: "2025-03-27T20:15:00Z", role: control}
+  # extra held-out normal days (Dec 4), from the iCloud archive
+  - {date: "20250325", t0: "2025-03-25T18:00:00Z", from: "2025-03-25T16:00:00Z", to: "2025-03-25T20:15:00Z", role: control}
+  - {date: "20250326", t0: "2025-03-26T18:00:00Z", from: "2025-03-26T16:00:00Z", to: "2025-03-26T20:15:00Z", role: control}
+  - {date: "20250319", t0: "2025-03-19T18:00:00Z", from: "2025-03-19T16:00:00Z", to: "2025-03-19T20:15:00Z", role: event}
+  - {date: "20250320", t0: "2025-03-20T18:00:00Z", from: "2025-03-20T16:00:00Z", to: "2025-03-20T20:15:00Z", role: post}
+
+backtest:
+  horizons_s: [1, 10]
+  bucket_min: 10
+  cost_ticks_round_trip: 1.0

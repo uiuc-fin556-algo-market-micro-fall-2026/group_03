@@ -1,0 +1,78 @@
+# Event config: 2026 US midterm elections (Backtest A, price level).
+# Everything event-specific lives here; the pipeline code is shared across events.
+
+event:
+  id: midterms_2026
+  type: election
+  # Key moments (UTC). Poll-closing times follow the standard schedule
+  # (ET + 5h in November). AP race calls still to be added from the news timeline.
+  t0: "2026-11-04T00:00:00Z"          # 19:00 ET, first large wave of poll closings
+  markers:
+    "First polls close (IN, KY)":     "2026-11-03T23:00:00Z"
+    "GA, VA, FL, SC close":           "2026-11-04T00:00:00Z"
+    "NC, OH close":                   "2026-11-04T00:30:00Z"
+    "PA, MI and others close":        "2026-11-04T01:00:00Z"
+    "AZ, TX, WI, NY close":           "2026-11-04T02:00:00Z"
+    "NV, UT close":                   "2026-11-04T03:00:00Z"
+    "CA, OR, WA close":               "2026-11-04T04:00:00Z"
+    "AP calls Iowa Senate (Senate effectively decided)": "2026-11-04T04:30:00Z"
+
+data:
+  bar: 1m
+  # Paths are relative to the data root (default: the folder that contains event_backtest/).
+  kalshi_trades: midterms_kalshi/trades_all.csv
+  cme_ohlcv: "midterms_cme_databento/ohlcv-1m_{symbol}.parquet"
+  # Kalshi "S&P 500 at or above K at 10:00 ET on Nov 4" markets -> implied S&P median (sparse on the night)
+  sp_implied:
+    trades: midterms_kalshi_sp500/trades_all.csv
+    markets: midterms_kalshi_sp500/markets.json
+    event: KXINXU-26NOV04H1000
+    max_age_min: 60
+
+# Prediction-market signals. Each signal is the probability of one outcome.
+# long = tickers whose YES price is that probability; inverse = tickers whose YES price is 1 - probability.
+# When both sides trade in a minute, the signal is their average (less noise).
+main_signal: senate_D          # the headline market (used by sign-free cross-event features)
+signals:
+  senate_D: {long: [CONTROLS-2026-D], inverse: [CONTROLS-2026-R]}
+  house_D:  {long: [CONTROLH-2026-D], inverse: [CONTROLH-2026-R]}
+  sweep_DD: {long: [KXBALANCEPOWERCOMBO-27FEB-DD], inverse: []}
+  sweep_RR: {long: [KXBALANCEPOWERCOMBO-27FEB-RR], inverse: []}
+  split_DR: {long: [KXBALANCEPOWERCOMBO-27FEB-DR], inverse: []}   # D House, R Senate
+  split_RD: {long: [KXBALANCEPOWERCOMBO-27FEB-RD], inverse: []}   # R House, D Senate
+
+# CME instruments. tick = minimum price increment; tick_value in USD per contract.
+instruments:
+  ESZ6:  {tick: 0.25,      tick_value: 12.50}
+  NQZ6:  {tick: 0.25,      tick_value: 5.00}
+  RTYZ6: {tick: 0.10,      tick_value: 5.00}
+  ZNZ6:  {tick: 0.015625,  tick_value: 15.625}
+  ZBZ6:  {tick: 0.03125,   tick_value: 31.25}
+  ZTZ6:  {tick: 0.00390625, tick_value: 7.8125}
+
+# Analysis window = where Kalshi and CME data overlap.
+window:
+  start: "2026-11-01T23:00:00Z"
+  end:   "2026-11-04T05:00:00Z"
+
+backtest:
+  targets: [ESZ6, NQZ6, RTYZ6, ZNZ6, ZBZ6, ZTZ6]
+  horizons_min: [1, 5, 15]
+  lags_min: [1, 5, 15]           # look-back windows for features
+  cost_ticks_round_trip: 1.0     # pay one tick per round trip (crossing the spread once)
+  splits:
+    # Split 1: learn on the quiet days before the event, test on election night.
+    pre_event_to_night:
+      train: ["2026-11-01T23:00:00Z", "2026-11-03T22:00:00Z"]
+      test:  ["2026-11-03T23:00:00Z", "2026-11-04T05:00:00Z"]
+    # Split 2: first half of election night -> second half (within-event prediction).
+    night_first_to_second_half:
+      train: ["2026-11-03T23:00:00Z", "2026-11-04T02:00:00Z"]
+      test:  ["2026-11-04T02:00:00Z", "2026-11-04T05:00:00Z"]
+  embargo_min: 15                # gap between train and test so labels cannot overlap
+  # v2: expanding walk-forward over election night (ebt/backtest_wf.py)
+  walkforward:
+    night: ["2026-11-03T23:00:00Z", "2026-11-04T05:00:00Z"]
+    first_test_after_min: 60     # first refit after the first hour of the night
+    step_min: 60                 # refit every hour, predict the next hour
+  permutations: 200              # shuffled-label runs for the significance test

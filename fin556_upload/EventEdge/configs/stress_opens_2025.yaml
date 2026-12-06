@@ -1,0 +1,36 @@
+# Backtest B (order book), first run on data already on disk:
+# normal RTH opens vs the two April 2025 tariff-stress opens. Same pipeline the FOMC config will use.
+kind: book
+
+event:
+  id: stress_opens_2025
+  type: market_stress
+  note: >
+    t0 = regular-session open (08:30 CT). 2025-04-07: first open after the tariff crash weekend.
+    2025-04-10: open the day after the 90-day tariff pause rally (and CPI at 07:30 CT, before the window).
+
+symbol: ES
+data:
+  bar: 1s
+  # relative to the data root (3_fin556/)
+  book_features: "../2_ie421_processing/data.nosync/book_features/{symbol}_{date}.parquet"
+  warmup_s: 300          # first 5 minutes of each capture: book still filling in (no snapshot in the capture)
+
+days:
+  - {date: "20250327", t0: "2025-03-27T13:30:00Z", to: "2025-03-27T15:30:00Z", role: train}   # first 2 h (file may hold all RTH)
+  - {date: "20250313", t0: "2025-03-13T13:30:00Z", role: train}      # 1 h (ESH5 still front by volume)
+  - {date: "20250423", t0: "2025-04-23T13:30:00Z", role: train}      # 1 h
+  - {date: "20250211", t0: "2025-02-11T14:30:00Z", role: control}    # 1 h, held-out normal day (CST)
+  # extra held-out normal days (Dec 4), from the iCloud archive; 1 h from the cash open, like 2/11
+  - {date: "20250205", t0: "2025-02-05T14:30:00Z", from: "2025-02-05T14:30:00Z", to: "2025-02-05T15:30:00Z", role: control}
+  - {date: "20250220", t0: "2025-02-20T14:30:00Z", from: "2025-02-20T14:30:00Z", to: "2025-02-20T15:30:00Z", role: control}
+  - {date: "20250226", t0: "2025-02-26T14:30:00Z", from: "2025-02-26T14:30:00Z", to: "2025-02-26T15:30:00Z", role: control}
+  - {date: "20250325", t0: "2025-03-25T13:30:00Z", from: "2025-03-25T13:30:00Z", to: "2025-03-25T14:30:00Z", role: control}
+  - {date: "20250326", t0: "2025-03-26T13:30:00Z", from: "2025-03-26T13:30:00Z", to: "2025-03-26T14:30:00Z", role: control}
+  - {date: "20250407", t0: "2025-04-07T13:30:00Z", role: event}      # 2 h
+  - {date: "20250410", t0: "2025-04-10T13:30:00Z", role: event}      # 2 h
+
+backtest:
+  horizons_s: [1, 10]
+  bucket_min: 10
+  cost_ticks_round_trip: 1.0

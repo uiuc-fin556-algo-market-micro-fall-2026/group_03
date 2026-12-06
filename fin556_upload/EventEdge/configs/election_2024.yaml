@@ -1,0 +1,62 @@
+# Event config: 2024 US presidential + congressional election (Backtest A, price level).
+event:
+  id: election_2024
+  type: election
+  # UTC (ET + 5h after Nov 3, 2024). Poll closings: standard schedule. Race calls: AP (news reports).
+  t0: "2024-11-06T00:00:00Z"          # 19:00 ET, first large wave of poll closings
+  markers:
+    "First polls close (IN, KY)":     "2024-11-05T23:00:00Z"
+    "GA, VA, SC close":               "2024-11-06T00:00:00Z"
+    "NC, OH close":                   "2024-11-06T00:30:00Z"
+    "PA, MI and others close":        "2024-11-06T01:00:00Z"
+    "AZ, WI, NY close":               "2024-11-06T02:00:00Z"
+    "NV, UT close":                   "2024-11-06T03:00:00Z"
+    "CA, OR, WA close":               "2024-11-06T04:00:00Z"
+    "AP calls NC (approx.)":          "2024-11-06T04:55:00Z"
+    "AP calls GA (approx.)":          "2024-11-06T06:00:00Z"
+    "AP calls PA for Trump":          "2024-11-06T07:24:00Z"
+    "AP calls the presidency (WI)":   "2024-11-06T10:34:00Z"
+
+data:
+  bar: 1m
+  kalshi_trades: elections_2024_kalshi/trades_all.csv
+  cme_ohlcv: "elections_2024_cme_databento/ohlcv-1m_{symbol}.parquet"
+
+main_signal: pres_R
+signals:
+  pres_R:    {long: [PRES-2024-DJT], inverse: [PRES-2024-KH]}
+  senate_R:  {long: [CONTROLS-2024-R], inverse: [CONTROLS-2024-D]}
+  house_R:   {long: [CONTROLH-2024-R], inverse: [CONTROLH-2024-D]}
+  sweep_R:   {long: [POWER-24-RH-RS-RP], inverse: []}
+  sweep_D:   {long: [POWER-24-DH-DS-DP], inverse: []}
+
+instruments:
+  ESZ4:  {tick: 0.25,      tick_value: 12.50}
+  NQZ4:  {tick: 0.25,      tick_value: 5.00}
+  RTYZ4: {tick: 0.10,      tick_value: 5.00}
+  ZNZ4:  {tick: 0.015625,  tick_value: 15.625}
+  ZBZ4:  {tick: 0.03125,   tick_value: 31.25}
+  ZTZ4:  {tick: 0.00390625, tick_value: 7.8125}
+
+window:
+  start: "2024-11-03T23:00:00Z"       # Sunday Globex open
+  end:   "2024-11-06T14:30:00Z"       # US cash open the morning after
+
+backtest:
+  targets: [ESZ4, NQZ4, RTYZ4, ZNZ4, ZBZ4, ZTZ4]
+  horizons_min: [1, 5, 15]
+  lags_min: [1, 5, 15]
+  cost_ticks_round_trip: 1.0
+  splits:
+    pre_event_to_night:
+      train: ["2024-11-03T23:00:00Z", "2024-11-05T22:00:00Z"]
+      test:  ["2024-11-05T23:00:00Z", "2024-11-06T14:30:00Z"]
+    night_first_to_second_half:
+      train: ["2024-11-05T23:00:00Z", "2024-11-06T06:00:00Z"]
+      test:  ["2024-11-06T06:00:00Z", "2024-11-06T14:30:00Z"]
+  embargo_min: 15
+  permutations: 200
+  walkforward:
+    night: ["2024-11-05T23:00:00Z", "2024-11-06T14:30:00Z"]
+    first_test_after_min: 60
+    step_min: 60

@@ -1,0 +1,18 @@
+# Risk of the two out-of-sample winners, under each fee profile.
+# First run the strategies once per profile:
+#   python run.py configs/strategies_2026.yaml --fee-profile <p>
+#   python run.py configs/event_rules.yaml     --fee-profile <p>
+# then: python run.py configs/risk_s4_s5.yaml   -> results/risk_s4_s5/
+kind: risk
+id: risk_s4_s5
+fee_profiles: [none, flat_2.5, retail_ibkr]
+strategies:
+  - id: "S4 news reaction, 2026 night (params from 2024)"
+    folder: "strategies_midterms_2026__fees_{profile}"
+    files: [s4_trades_2026.csv]
+  - id: "S5 follow-then-fade, 2026 midterms (params from 2024)"
+    folder: "s5_follow_then_fade__fees_{profile}"
+    files: [s5_trades_same_type_past_events_midterms_2026.csv]
+  - id: "S5 follow-then-fade, all 13 out-of-sample events (same-type selection)"
+    folder: "s5_follow_then_fade__fees_{profile}"
+    files: ["s5_trades_same_type_past_events_*"]

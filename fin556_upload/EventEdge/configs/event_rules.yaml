@@ -1,0 +1,18 @@
+# S5 follow-then-fade, rolling across events (each event traded with parameters from earlier events only).
+kind: event_rules
+id: s5_follow_then_fade
+elections: [configs/election_2024.yaml, configs/midterms_2026.yaml]
+election_jump: 0.05            # Kalshi move (3 minutes) that counts as news on election nights
+fomc_folder: fomc_cme_databento # relative to the data root (3_fin556/); fetch/fetch_cme_days.py
+fomc_dates: [2025-01-29, 2025-03-19, 2025-05-07, 2025-06-18, 2025-07-30, 2025-09-17, 2025-10-29, 2025-12-10,
+             2026-01-28, 2026-03-18, 2026-04-29, 2026-06-17, 2026-07-29, 2026-09-16, 2026-10-28]
+instruments: [ES, NQ, RTY, ZN, ZB, ZT]
+fee_usd_round_trip: 2.5
+grid:
+  k: [1, 2, 3, 5]               # minutes of reaction watched before deciding
+  c: [0.0, 0.5, 1.0]            # minimum reaction, in sigmas
+  H1: [0, 3, 5, 10]             # follow minutes (0 = no follow leg)
+  H2: [0, 10, 20, 30]           # fade minutes  (0 = no fade leg)
+min_trades: 20                  # calibration needs at least this many trades
+min_past_events: {all: 3, fomc: 3, election: 1}
+path_k: 3

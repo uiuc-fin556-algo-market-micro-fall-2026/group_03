@@ -1,0 +1,21 @@
+# Calibration of Kalshi prices against realised outcomes.
+#   python run.py configs/calibration.yaml        # results/calibration/
+kind: calibration
+id: calibration
+n_boot: 500                       # event-level bootstrap draws for the CIs
+
+groups:
+  - id: sp500_daily_2025          # KXINX: S&P 500 close in a 25-point range (or above / below a tail strike), every
+    folders: [calibration_kalshi/sp500_daily_2025]     # trading day of 2025; ~30 brackets per day, one is YES
+    horizons:
+      - {tau: "6h",   max_age: "6h"}
+      - {tau: "3h",   max_age: "3h"}
+      - {tau: "1h",   max_age: "1h"}
+      - {tau: "15min", max_age: "30min"}
+  - id: fomc_decisions            # KXFEDDECISION: hike >25 / hike 25 / hold / cut 25 / cut >25 at each FOMC meeting,
+    folders: [calibration_kalshi/fomc_decisions]       # Jan 2025 - Oct 2026 (15 meetings, 75 markets)
+    horizons:
+      - {tau: "30D",  max_age: "7D"}
+      - {tau: "7D",   max_age: "2D"}
+      - {tau: "1D",   max_age: "1D"}
+      - {tau: "1h",   max_age: "6h"}
