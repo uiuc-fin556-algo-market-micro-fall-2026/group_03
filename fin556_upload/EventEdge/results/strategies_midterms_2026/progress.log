@@ -1,0 +1,13 @@
+[     2s] panels 2026 (7140, 49), 2024 (3810, 44)
+[     3s] vol warning done
+[     4s] bars done
+[     9s] S1 ES done, best {'N': 30, 'theta': 4, 'H': 30, 'mode': 1, 'gate': 'hot'}
+[    14s] S1 NQ done, best {'N': 30, 'theta': 3, 'H': 60, 'mode': 1, 'gate': 'hot'}
+[    19s] S1 ZN done, best {'N': 15, 'theta': 4, 'H': 120, 'mode': -1, 'gate': 'calm'}
+[    24s] S1 RTY done, best {'N': 5, 'theta': 3, 'H': 120, 'mode': -1, 'gate': 'hot'}
+[    34s] S2 NQ-ES done (beta 1.534)
+[    44s] S2 RTY-ES done (beta 1.065)
+[    47s] S3 done
+[    51s] S4 done
+[    51s] paths + scenario pricing done
+[    53s] done

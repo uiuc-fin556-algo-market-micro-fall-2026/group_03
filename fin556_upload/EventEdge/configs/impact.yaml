@@ -1,0 +1,10 @@
+# Event impact: jump size, time to settle, share reversed, and who prices the news first (Kalshi vs futures).
+#   python run.py configs/impact.yaml        # results/impact/
+kind: impact
+id: impact
+atlas_config: configs/corr_atlas.yaml   # same events, signals, regimes and data as the correlation atlas
+instruments: [ES, NQ, ZN, CL]
+jump: 0.05            # Kalshi move over 3 minutes that counts as news (probability)
+min_gap: 30           # minutes between news times
+horizon_min: 60
+settle_band: 0.2      # settled = within 20% of the final move until the horizon

@@ -1,0 +1,10 @@
+# Strategy 3: apply the frozen election news rules (chosen on 2024) to other political / macro news, no refitting.
+#   python run.py configs/transfer.yaml        # results/transfer/
+kind: transfer
+id: transfer
+atlas_config: configs/corr_atlas.yaml   # events, signals, regimes, data
+fee_profile: retail_ibkr
+jump: 0.05
+min_gap: 10
+s4_params: {k: 1, c: 0.5, H: 5, mode: 1}        # S4 as selected on the 2024 election night
+s5_params: {k: 3, c: 0.5, H1: 3, H2: 10}        # S5 as selected on the 2024 election (used for 2026)

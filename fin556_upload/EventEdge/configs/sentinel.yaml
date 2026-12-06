@@ -1,0 +1,13 @@
+# Sentinel (canary) orders: who is at the front of the ES queue when a level is hit?
+# 1) decode each window once (MBO tables), e.g.
+#    python ../../2_ie421_processing/decoder_py/to_parquet.py <raw files> --out ../../2_ie421_processing/data.nosync/decoded/sentinel_<id>
+# 2) python run.py configs/sentinel.yaml        # results/sentinel/
+kind: sentinel
+id: sentinel
+big_aggressor: 10          # contracts: a "sweep" a sentinel is meant to detect
+windows:                   # decoded folders, relative to 3_fin556/
+  - {id: "normal_0318_18-20", decoded: "../2_ie421_processing/data.nosync/decoded/sentinel_20250318"}
+  - {id: "fomc_0319_18-20",   decoded: "../2_ie421_processing/data.nosync/decoded/sentinel_20250319"}
+  - {id: "normal_0327_open",  decoded: "../2_ie421_processing/data.nosync/decoded/sentinel_20250327"}
+  - {id: "stress_0407_open",  decoded: "../2_ie421_processing/data.nosync/decoded/sentinel_20250407"}
+  - {id: "zelensky_0228_16-18", decoded: "../2_ie421_processing/data.nosync/decoded/sentinel_20250228"}

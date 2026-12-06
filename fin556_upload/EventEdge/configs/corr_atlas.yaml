@@ -1,0 +1,104 @@
+# Correlation atlas (descriptive): prediction-market probabilities vs CME futures, same measures for every event.
+#   python run.py configs/corr_atlas.yaml        # results/corr_atlas/
+# Each event reuses its own config (signals, instruments, markers) with the wide 4-week data swapped in.
+kind: corr_atlas
+id: corr_atlas
+
+horizons_min: [1, 5, 15, 30, 60, 120]   # contemporaneous correlation on non-overlapping intervals
+lead_lag: {bar_min: [1, 5], max_lag_min: {1: 30, 5: 60}}
+rolling: {bar_min: 15, window_bars: 16, plot_days: 2}   # 4-hour rolling window of 15-minute changes, plotted t0 +/- 2 days
+vol_regime: {window_min: 60, quantile: 0.8}     # ES realized vol, backward-looking
+p_methods: [last, vwap]   # per-minute probability: last trade (main tables) and volume-weighted (sensitivity)
+
+events:
+  - config: configs/election_2024.yaml
+    override:
+      data:
+        kalshi_trades: elections_2024_kalshi_4w/trades_all.csv
+        cme_ohlcv: "elections_2024_cme_databento_4w/ohlcv-1m_{symbol}.parquet"
+      window: {start: "2024-10-22T00:00:00Z", end: "2024-11-20T00:00:00Z"}
+    regimes:                          # [start, end) UTC
+      pre:   ["2024-10-22T00:00:00Z", "2024-11-05T23:00:00Z"]
+      event: ["2024-11-05T23:00:00Z", "2024-11-06T14:30:00Z"]    # first polls close -> next cash open
+      post:  ["2024-11-06T14:30:00Z", "2024-11-20T00:00:00Z"]
+
+  - config: configs/midterms_2026.yaml
+    override:
+      data:
+        kalshi_trades: midterms_kalshi_4w/trades_all.csv
+        cme_ohlcv: "midterms_cme_databento_4w/ohlcv-1m_{symbol}.parquet"
+        sp_implied: null
+      window: {start: "2026-10-20T00:00:00Z", end: "2026-11-04T05:00:00Z"}   # Kalshi markets closed 05:03 UTC
+    regimes:
+      pre:   ["2026-10-20T00:00:00Z", "2026-11-03T23:00:00Z"]
+      event: ["2026-11-03T23:00:00Z", "2026-11-04T05:00:00Z"]    # no post: the markets closed on the night
+
+  # ---- 2025 episodes (David's list). Inline specs: no event config of their own.
+  # Feb 28 2025 (Trump-Zelensky) is not here: Kalshi had no Ukraine market before Mar 5 2025.
+  - spec:
+      event:
+        id: tariffs_2025
+        type: macro_shock
+        t0: "2025-04-02T20:00:00Z"                      # "Liberation Day" tariff announcement, 16:00 ET
+        markers:
+          "Liberation Day tariffs announced":  "2025-04-02T20:00:00Z"
+          "90-day pause announced (approx.)":  "2025-04-09T17:18:00Z"
+      data:
+        bar: 1m
+        kalshi_trades: episodes_2025_kalshi/tariffs/trades_all.csv
+        cme_ohlcv: "episodes_2025_cme/tariffs/ohlcv-1m_{symbol}.parquet"
+      main_signal: recession_2025
+      signals:
+        recession_2025:   {long: [RECSSNBER-25], inverse: []}                  # P(US recession starts in 2025)
+        fed_may_cut:      {long: [], inverse: [KXFEDDECISION-25MAY-H0]}         # 1 - P(no change) ~ P(cut in May)
+        fed_may_cut50:    {long: [KXFEDDECISION-25MAY-C26], inverse: []}        # P(cut > 25 bp in May)
+        fed_emergency:    {long: [KXFEDMEET-25-JAN01], inverse: []}             # P(emergency FOMC meeting in 2025)
+      instruments:
+        ESM5:  {tick: 0.25,      tick_value: 12.50}
+        NQM5:  {tick: 0.25,      tick_value: 5.00}
+        RTYM5: {tick: 0.10,      tick_value: 5.00}
+        ZNM5:  {tick: 0.015625,  tick_value: 15.625}
+        ZBM5:  {tick: 0.03125,   tick_value: 31.25}
+        ZTM5:  {tick: 0.00390625, tick_value: 7.8125}
+        CLK5:  {tick: 0.01,      tick_value: 10.00}
+        GCM5:  {tick: 0.10,      tick_value: 10.00}
+      window: {start: "2025-03-24T00:00:00Z", end: "2025-04-22T00:00:00Z"}
+    regimes:
+      pre:   ["2025-03-24T00:00:00Z", "2025-04-02T20:00:00Z"]
+      event: ["2025-04-02T20:00:00Z", "2025-04-10T00:00:00Z"]     # announcement -> day after the pause
+      post:  ["2025-04-10T00:00:00Z", "2025-04-22T00:00:00Z"]
+
+  - spec:
+      event:
+        id: iran_2025
+        type: geopolitical
+        t0: "2025-06-12T23:30:00Z"                      # Israeli strikes on Iran begin (approx.)
+        markers:
+          "Israel strikes Iran (approx.)":         "2025-06-12T23:30:00Z"
+          "FOMC statement":                       "2025-06-18T18:00:00Z"
+          "US strikes on Iranian sites (approx.)": "2025-06-21T23:45:00Z"
+          "Ceasefire announced (approx.)":        "2025-06-23T22:00:00Z"
+      data:
+        bar: 1m
+        kalshi_trades: episodes_2025_kalshi/iran/trades_all.csv
+        cme_ohlcv: "episodes_2025_cme/iran/ohlcv-1m_{symbol}.parquet"
+      main_signal: us_iran_deal
+      signals:
+        us_iran_deal:   {long: [KXUSAIRANAGREEMENT-26], inverse: []}          # P(new US-Iran nuclear deal in 2025)
+        us_iran_meet:   {long: [KXIRANMEET-25], inverse: []}                  # P(US-Iran meeting before Jul 1)
+        fed_jul_cut:    {long: [], inverse: [KXFEDDECISION-25JUL-H0]}         # 1 - P(no change in July)
+        recession_2025: {long: [RECSSNBER-25], inverse: []}
+      instruments:
+        ESU5:  {tick: 0.25,      tick_value: 12.50}
+        NQU5:  {tick: 0.25,      tick_value: 5.00}
+        RTYU5: {tick: 0.10,      tick_value: 5.00}
+        ZNU5:  {tick: 0.015625,  tick_value: 15.625}
+        ZBU5:  {tick: 0.03125,   tick_value: 31.25}
+        ZTU5:  {tick: 0.00390625, tick_value: 7.8125}
+        CLQ5:  {tick: 0.01,      tick_value: 10.00}
+        GCQ5:  {tick: 0.10,      tick_value: 10.00}
+      window: {start: "2025-06-02T00:00:00Z", end: "2025-07-01T00:00:00Z"}
+    regimes:
+      pre:   ["2025-06-02T00:00:00Z", "2025-06-12T23:30:00Z"]
+      event: ["2025-06-12T23:30:00Z", "2025-06-25T00:00:00Z"]     # Israeli strikes -> day after the ceasefire
+      post:  ["2025-06-25T00:00:00Z", "2025-07-01T00:00:00Z"]

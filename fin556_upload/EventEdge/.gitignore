@@ -1,0 +1,9 @@
+.env*
+*.env
+.venv*/
+*.nosync/
+__pycache__/
+*.parquet
+*.zst
+*.dbn*
+.DS_Store

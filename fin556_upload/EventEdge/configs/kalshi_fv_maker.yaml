@@ -1,0 +1,25 @@
+# Strategy 1 v3: maker quotes around the ES fair value, fills from the Kalshi trade tape.
+#   python run.py configs/kalshi_fv_maker.yaml   # results/kalshi_fv_maker/ (needs quotes_1m/ from fetch/fetch_kalshi_quotes.py)
+kind: kalshi_fv_maker
+id: kalshi_fv_maker
+kalshi_folder: calibration_kalshi/sp500_daily_2025    # trades, markets.json, settlement.json (official closes)
+es_file: calibration_kalshi/es_1m_2025.parquet        # ES.v.0 1-minute bars, Databento ($1.28)
+train_months: [1, 2, 3, 4, 5, 6]
+test_months: [7, 8, 9, 10, 11, 12]
+decision_minutes_before_close: [360, 300, 240, 180, 120, 90, 60, 45, 30, 15]
+max_age_min: 30            # last Kalshi trade must be this recent to stand in for the price
+next_trade_min: 10         # robustness: fill at the next real trade within this many minutes
+vol_window: 120            # minutes of ES 1-minute returns for sigma
+df: 5                      # Student-t tails
+k_grid: [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 1.6]
+theta_grid: [0.03, 0.05, 0.08, 0.10, 0.15, 0.20]
+min_trades: 50
+half_spread: 0.01          # $ paid on entry beyond the last trade
+fee_rate: 0.07             # Kalshi general taker fee: 0.07 x P x (1-P) per contract
+fee_rate_alt: 0.035        # sensitivity: half the general rate
+longshot_tau: 180
+longshot_max: 0.10
+stale_min: 10
+live_min: 30               # each resting order lives this long
+maker_fee_rate: 0.0175     # Kalshi maker fee on markets that charge one: 0.0175 x P x (1-P)
+maker_theta_grid: [0.0, 0.01, 0.02, 0.03, 0.05, 0.08]

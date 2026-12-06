@@ -1,0 +1,58 @@
+# Backtest A, trading strategies: parameters fixed BEFORE the 2026 midterm night, then tested on it.
+#   S1, S2 (1-second, tick data): calibrated on the days before the event (same event)
+#   S3, S4 (1-minute, event-driven): calibrated on the previous event (2024 election night)
+kind: strategies
+id: strategies_midterms_2026
+event_config: configs/midterms_2026.yaml
+prior_event_config: configs/election_2024.yaml
+cme_end: "2026-11-06T22:00:00Z"            # extend the 2026 CME panel past the Kalshi close to cover post-event days
+
+ticks:                                      # CME tick trades (Databento 'trades'), relative to the data root
+  ES: midterms_cme_databento/trades_ESZ6.parquet
+  NQ: midterms_cme_databento/trades_NQZ6.parquet
+  ZN: midterms_cme_databento/trades_ZNZ6.parquet
+  RTY: midterms_cme_databento/trades_RTYZ6.parquet
+
+windows:                                    # UTC
+  calibration: ["2026-11-01T23:00:00Z", "2026-11-03T21:00:00Z"]   # Sunday open -> election-day cash close
+  night_kalshi: ["2026-11-03T23:00:00Z", "2026-11-04T05:00:00Z"]  # results come in, Kalshi trading
+  night_late: ["2026-11-04T05:00:00Z", "2026-11-04T13:30:00Z"]    # after Kalshi closed, until the cash open
+  post_event: ["2026-11-04T13:30:00Z", "2026-11-06T21:00:00Z"]    # Nov 4 rally, Nov 5 AI sell-off, Nov 6
+
+costs: {fee_usd_round_trip: 2.5}            # plus at least 1 tick spread per round trip (engine)
+
+vol_warning: {horizon_min: 5, instruments: [ES, NQ, ZN, RTY]}
+
+s1_ofi_momentum:
+  instruments: [ES, NQ, ZN, RTY]
+  N: [5, 15, 30, 60]                        # seconds of order flow
+  theta: [2, 3, 4]                          # entry threshold (z)
+  H: [10, 30, 60, 120]                      # holding time, seconds
+  mode: [1, -1]                             # +1 follow the flow, -1 fade it
+  gate: [none, calm, hot]                   # trade always / only when the vol warning is low / high
+  min_trades: 50
+
+s2_pair_reversion:
+  pairs: [[NQ, ES], [RTY, ES]]
+  L: [120, 300, 900]                        # seconds for the spread's moving mean / std
+  theta: [2.0, 2.5, 3.0]
+  Hmax: [120, 600]                          # max holding seconds (exit earlier when |z| < 0.5)
+  gate: [none, calm, hot]
+  min_trades: 50
+
+s3_scenario_gap:
+  instruments: [ES, NQ, RTY, ZN, ZB, ZT]
+  W: [5, 15, 30]                            # minutes over which dp and the futures move are compared
+  kappa: [0.5, 1.0, 2.0]                    # gap threshold in sigmas
+  H: [5, 15, 30]                            # holding minutes
+  tmin: [0, 2]                              # minimum |t| of the online beta
+  min_trades: 10
+
+s4_news_reaction:
+  instruments: [ES, NQ, RTY, ZN, ZB, ZT]
+  k: [1, 3, 5]                              # minutes of reaction observed before deciding
+  c: [0.5, 1.0, 2.0]                        # minimum reaction in sigmas
+  H: [5, 15, 30]                            # holding minutes
+  mode: [1, -1]                             # +1 continuation, -1 reversal
+  jump: [0.03, 0.05]                        # prediction-market jump that counts as news (3-minute change)
+  min_trades: 20
