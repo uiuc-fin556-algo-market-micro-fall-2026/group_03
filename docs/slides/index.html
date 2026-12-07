@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FIN 556 Group 3 — Election Effects on Stocks</title>
+<style>
+  :root {
+    --ink: #111827; --sub: #4b5563; --mute: #9ca3af; --line: #e5e7eb;
+    --blue: #2563eb; --orange: #ea580c; --teal: #0d9488; --red: #dc2626; --purple: #7c3aed;
+    --bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0f172a; overflow: hidden;
+    font-family: "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  #stage { position: absolute; width: 1600px; height: 900px; left: 50%; top: 50%;
+    transform-origin: center center; background: var(--bg); overflow: hidden; }
+  .slide { position: absolute; inset: 0; padding: 70px 90px; opacity: 0; pointer-events: none;
+    transition: opacity .45s ease; }
+  .slide.on { opacity: 1; pointer-events: auto; }
+  h1 { font-size: 64px; line-height: 1.08; margin: 0 0 18px; letter-spacing: -1px; }
+  h2 { font-size: 54px; margin: 0 0 8px; letter-spacing: -.5px; }
+  .kicker { font-size: 18px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--blue); margin-bottom: 12px; }
+  .lead { font-size: 30px; color: var(--sub); margin: 0 0 34px; max-width: 1250px; line-height: 1.35; }
+  .frag { opacity: 0; transform: translateY(14px); transition: opacity .4s ease, transform .4s ease; }
+  .frag.in { opacity: 1; transform: none; }
+  .foot { position: absolute; left: 90px; bottom: 34px; font-size: 16px; color: var(--mute); }
+  .num { position: absolute; right: 90px; bottom: 34px; font-size: 16px; color: var(--mute); }
+  #bar { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--blue); transition: width .3s; }
+
+  /* title */
+  .title-wrap { position: absolute; left: 90px; top: 210px; right: 90px; }
+  .title-wrap h1 { font-size: 72px; max-width: 1250px; }
+  .title-wrap .lead { font-size: 30px; }
+  .names { font-size: 24px; color: var(--sub); margin-top: 60px; }
+  .names b { color: var(--ink); }
+  .chips { display: flex; gap: 14px; margin-top: 30px; }
+  .chip { font-size: 18px; padding: 8px 16px; border-radius: 999px; background: #e0e7ff; color: #3730a3; font-weight: 600; }
+
+  /* cards */
+  .grid { display: grid; gap: 26px; }
+  #sysSlide { padding-top: 50px; }
+  .slide.vc.on { display: flex; flex-direction: column; }
+  .vc .mid { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 60px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 28px 30px;
+    box-shadow: 0 2px 10px rgba(15,23,42,.06); }
+  .card h3 { margin: 0 0 10px; font-size: 34px; }
+  .card p { margin: 0; font-size: 28px; color: var(--sub); line-height: 1.4; }
+  .big { font-size: 76px; font-weight: 800; letter-spacing: -1px; line-height: 1; margin: 6px 0 10px; }
+  .big small { font-size: 30px; font-weight: 600; color: var(--sub); letter-spacing: 0; }
+  .tag { display: inline-block; font-size: 18px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+    padding: 4px 10px; border-radius: 6px; margin-bottom: 12px; }
+
+  /* flow (problem slide) */
+  .flow3 { display: grid; grid-template-columns: 1fr 70px 1fr 70px 1fr; align-items: center; margin-top: 20px; }
+  .arrow { font-size: 48px; color: var(--mute); text-align: center; }
+
+  /* system diagram */
+  #sys svg { width: 1240px; height: auto; display: block; margin: 0 auto; }
+  #sys .g { transition: opacity .45s ease; }
+  #sys.stepping .g { opacity: .18; }
+  #sys.stepping .g.lit { opacity: 1; }
+  .a { stroke: #4b5563; stroke-width: 2.4; fill: none; marker-end: url(#ah); }
+  .g.lit .a { stroke: #111827; stroke-width: 3; stroke-dasharray: 9 7; animation: dash 0.9s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -32; } }
+  .g.lit rect.box { filter: drop-shadow(0 0 10px rgba(37,99,235,.35)); }
+  #cap { height: 80px; margin: 6px auto 0; width: 1240px; font-size: 32px; color: var(--ink); line-height: 1.35;
+    display: flex; align-items: center; gap: 18px; }
+  #cap .step { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--blue); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 22px; }
+
+  /* example timeline */
+  .tl { position: relative; margin-top: 10px; padding-left: 60px; }
+  .tl:before { content: ""; position: absolute; left: 21px; top: 10px; bottom: 10px; width: 4px; background: var(--line); border-radius: 2px; }
+  .ev { position: relative; margin-bottom: 30px; }
+  .ev .dot { position: absolute; left: -51px; top: 6px; width: 28px; height: 28px; border-radius: 50%; border: 4px solid #fff;
+    box-shadow: 0 0 0 2px var(--line); }
+  .ev .who { font-size: 19px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  .ev .what { font-size: 34px; line-height: 1.35; }
+  .ev .what code { font-family: Consolas, monospace; font-size: 32px; background: #f1f5f9; padding: 1px 6px; border-radius: 5px; }
+
+  /* app screenshots */
+  .shots { display: grid; grid-template-columns: 330px 1fr; gap: 34px; align-items: start; }
+  .tabs .t { font-size: 24px; font-weight: 400; padding: 18px 20px; border-radius: 14px; margin-bottom: 12px; color: var(--mute);
+    border: 2px solid transparent; transition: all .3s; }
+  .tabs .t b { display: block; font-size: 32px; font-weight: 700; margin-bottom: 4px; }
+  .tabs .t.on { color: var(--ink); background: #fff; border-color: var(--blue); box-shadow: 0 2px 10px rgba(15,23,42,.08); }
+  .frame { position: relative; height: 630px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+    box-shadow: 0 8px 30px rgba(15,23,42,.15); background: #fff; }
+  .frame img { position: absolute; inset: 0; width: 100%; opacity: 0; transition: opacity .45s; }
+  .frame img.on { opacity: 1; }
+
+  /* tables */
+  table { border-collapse: collapse; font-size: 32px; width: 100%; }
+  th, td { padding: 12px 16px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 19px; letter-spacing: 1px; text-transform: uppercase; color: var(--sub); font-weight: 700; }
+  td.hi { font-weight: 800; }
+
+  ul.pts { margin: 0; padding-left: 30px; font-size: 32px; line-height: 1.45; color: var(--ink); }
+  ul.pts li { margin-bottom: 22px; }
+  ul.pts li span { color: var(--sub); }
+  .research-img { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+
+  /* notes */
+  #notes { position: fixed; left: 0; right: 0; bottom: 0; max-height: 34vh; overflow: auto; background: #111827ee; color: #f9fafb;
+    font-size: 18px; line-height: 1.45; padding: 16px 26px; display: none; z-index: 10; }
+  #notes.show { display: block; }
+  #notes b { color: #93c5fd; }
+  #help { position: fixed; right: 12px; top: 10px; color: #64748b; font-size: 13px; z-index: 11; }
+</style>
+</head>
+<body>
+<div id="help">← → or click to move · N notes · F fullscreen</div>
+<div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide" data-notes="<b>~15 s · Meredith.</b> Introduce the group and the one-line idea: AI agents that read election news and prediction-market odds and forecast how each stock moves after the election.">
+  <div class="title-wrap">
+    <div class="kicker">FIN 556 · Group 3</div>
+    <h1>An Automated Multi-Agent System for Forecasting Election Effects on Stocks</h1>
+    <p class="lead">A replay of the 2026 U.S. midterms</p>
+    <div class="names"><b>Meredith Naylor</b> · <b>Yue Wu</b> · <b>Jiaqi Zeng</b> · <b>Wenqi Guo</b></div>
+  </div>
+</section>
+
+<!-- 2 THE IDEA -->
+<section class="slide vc" data-notes="<b>~30 s.</b> Inputs on the left, output on the right. We replayed Oct 20 to Nov 3 hour by hour, and at each moment the system only sees what was public then, so it is a fair test.">
+  <div class="kicker">The idea</div>
+  <h2>Odds + news in, stock moves out</h2>
+  <div class="mid"><div class="flow3">
+    <div class="card frag"><span class="tag" style="background:#dbeafe;color:#1d4ed8">In</span>
+      <h3>Election odds + news</h3></div>
+    <div class="arrow frag">→</div>
+    <div class="card frag"><span class="tag" style="background:#ffedd5;color:#c2410c">AI agents</span>
+      <h3>Research + check</h3></div>
+    <div class="arrow frag">→</div>
+    <div class="card frag"><span class="tag" style="background:#ede9fe;color:#6d28d9">Out</span>
+      <h3>Expected stock move</h3></div>
+  </div></div>
+</section>
+
+<!-- 3 DATA -->
+<section class="slide vc" data-notes="<b>~45 s · data teammate.</b> Congress odds: 449K Kalshi trades Oct 20 to election close, plus 130K earlier back to Aug 17. State races: 96 markets, 30 governors, 11 legislature chambers, 10 local data-center measures. Stocks: 1-minute prices for 47 names over 65 trading days. News: 197 team-written summaries (86 race/market, 46 policy, 65 state race). Checks: Kalshi S&amp;P brackets settled on the real close 20/20 days, Nov 4 moves match CNBC, each article re-read by a separate fact-checker, date-only stories set to end of day.">
+  <h2>Data Collection</h2>
+  <div class="mid"><div class="grid" style="grid-template-columns: repeat(4, 1fr);">
+    <div class="card frag"><span class="tag" style="background:#dbeafe;color:#1d4ed8">Kalshi</span>
+      <div class="big">449K</div><p>Congress trades</p></div>
+    <div class="card frag"><span class="tag" style="background:#dbeafe;color:#1d4ed8">Kalshi</span>
+      <div class="big">603K</div><p>state-race trades</p></div>
+    <div class="card frag"><span class="tag" style="background:#ccfbf1;color:#0f766e">Stocks</span>
+      <div class="big">47</div><p>stocks, 1-min prices</p></div>
+    <div class="card frag"><span class="tag" style="background:#ffedd5;color:#c2410c">News</span>
+      <div class="big">197</div><p>article summaries</p></div>
+  </div></div>
+</section>
+
+<!-- 4 SYSTEM (animated) -->
+<section class="slide" id="sysSlide" data-notes="<b>~75 s.</b> Click through the five stages. Key points: the orchestrator decides what to rerun so we don't redo everything each hour; every estimate passes the verifier before it can touch the forecast; the forecast itself is plain math, not AI.">
+  <div class="kicker">How the system works</div>
+  <h2 style="margin-bottom:4px">One loop, every hour of the replay</h2>
+  <div id="sys">
+<svg viewBox="0 0 1600 735" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+    <style>
+      .t  { font-size: 19px; font-weight: 700; text-anchor: middle; fill: #111827; }
+      .b  { font-size: 15.5px; text-anchor: middle; fill: #374151; }
+      .ll { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; text-anchor: middle; }
+      .n  { font-size: 14px; fill: #374151; font-style: italic; }
+      .ai   { fill: #ffedd5; stroke: #ea580c; stroke-width: 2; }
+      .code { fill: #ccfbf1; stroke: #0d9488; stroke-width: 2; }
+      .trig { fill: #dbeafe; stroke: #2563eb; stroke-width: 2; }
+      .out  { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
+    </style>
+  </defs>
+  <g font-size="15" fill="#374151">
+    <rect x="490" y="10" width="18" height="14" rx="3" class="ai"/><text x="515" y="22">AI agent (language model)</text>
+    <rect x="720" y="10" width="18" height="14" rx="3" class="code"/><text x="745" y="22">plain code</text>
+    <rect x="850" y="10" width="18" height="14" rx="3" class="trig"/><text x="875" y="22">trigger</text>
+    <rect x="960" y="10" width="18" height="14" rx="3" class="out"/><text x="985" y="22">output</text>
+  </g>
+
+  <g class="g" data-s="1">
+    <rect x="30" y="50" width="250" height="660" rx="16" fill="#f5f9ff" stroke="#93c5fd" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ll" x="155" y="82" fill="#1d4ed8">1. TRIGGERS</text>
+    <rect class="box trig" x="50" y="200" width="210" height="80" rx="10"/><text class="t" x="155" y="246">New article</text>
+    <rect class="box trig" x="50" y="360" width="210" height="80" rx="10"/><text class="t" x="155" y="406">Big odds move</text>
+    <rect class="box trig" x="50" y="520" width="210" height="80" rx="10"/><text class="t" x="155" y="566">Scheduled check</text>
+    <path class="a" d="M260,240 C300,240 292,460 328,460"/>
+    <path class="a" d="M260,400 C300,400 292,490 328,490"/>
+    <path class="a" d="M260,560 C300,560 292,520 328,520"/>
+  </g>
+
+  <g class="g" data-s="2">
+    <rect x="310" y="50" width="240" height="660" rx="16" fill="#fffaf5" stroke="#fdba74" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ll" x="430" y="82" fill="#c2410c">2. CONTROL</text>
+    <rect class="box ai" x="330" y="200" width="200" height="100" rx="10"/>
+    <text class="t" x="430" y="244">Planner</text><text class="b" x="430" y="268">sets up the research</text>
+    <rect class="box ai" x="330" y="420" width="200" height="140" rx="10"/>
+    <text class="t" x="430" y="484">Orchestrator</text><text class="b" x="430" y="508">picks which agents run</text>
+    <path class="a" d="M430,300 L430,418"/>
+    <path class="a" d="M530,490 L565,490 L565,240 L598,240"/>
+    <path class="a" d="M565,430 L598,430"/>
+    <path class="a" d="M565,490 L565,620 L598,620"/>
+  </g>
+
+  <g class="g" data-s="3">
+    <rect x="580" y="50" width="380" height="660" rx="16" fill="#fffaf5" stroke="#fdba74" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ll" x="770" y="82" fill="#c2410c">3. RESEARCH</text>
+    <rect class="box ai" x="600" y="190" width="340" height="100" rx="10"/>
+    <text class="t" x="770" y="234">Stance researcher</text><text class="b" x="770" y="258">news → candidate positions</text>
+    <rect class="box ai" x="600" y="380" width="340" height="100" rx="10"/>
+    <text class="t" x="770" y="424">Impact analyst</text><text class="b" x="770" y="448">positions → effect on each stock</text>
+    <rect class="box ai" x="600" y="570" width="340" height="100" rx="10"/>
+    <text class="t" x="770" y="614">Market attributor</text><text class="b" x="770" y="638">odds moves → stock moves</text>
+    <path class="a" d="M770,290 L770,378"/><text class="n" x="782" y="339">claims</text>
+    <path class="a" d="M940,430 L1003,430"/>
+    <path class="a" d="M940,620 L1003,620"/>
+  </g>
+
+  <g class="g" data-s="4">
+    <rect x="990" y="50" width="300" height="660" rx="16" fill="#fff5f5" stroke="#fca5a5" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ll" x="1140" y="82" fill="#b91c1c">4. REVIEW</text>
+    <rect x="1005" y="160" width="270" height="470" rx="12" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text class="t" x="1140" y="192">Verifier panel</text>
+    <rect class="box code" x="1025" y="215" width="230" height="90" rx="10"/>
+    <text class="t" x="1140" y="254">Code checks</text><text class="b" x="1140" y="278">sources + timing</text>
+    <rect class="box ai" x="1025" y="350" width="230" height="90" rx="10"/>
+    <text class="t" x="1140" y="389">Reasoning reviewer</text><text class="b" x="1140" y="413">does the logic hold?</text>
+    <rect class="box ai" x="1025" y="485" width="230" height="90" rx="10"/>
+    <text class="t" x="1140" y="524">Independent analyst</text><text class="b" x="1140" y="548">blind second estimate</text>
+    <rect x="1050" y="648" width="180" height="46" rx="23" fill="#f3f4f6" stroke="#6b7280" stroke-width="2"/>
+    <text class="b" x="1140" y="676">human review</text>
+    <path class="a" d="M1140,305 L1140,348"/>
+    <path class="a" d="M1140,440 L1140,483"/>
+    <path class="a" d="M1140,630 L1140,646"/>
+    <path class="a" d="M1003,520 L942,520" stroke-dasharray="6 4"/>
+    <text class="n" x="972" y="510" text-anchor="middle">revise</text>
+  </g>
+
+  <g class="g" data-s="5">
+    <rect x="1320" y="50" width="250" height="660" rx="16" fill="#f3fdfb" stroke="#5eead4" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ll" x="1445" y="82" fill="#0f766e">5. RESULT</text>
+    <path class="a" d="M1275,250 L1338,250"/>
+    <text class="n" x="1306" y="240" text-anchor="middle">accepted</text>
+    <rect class="box code" x="1340" y="200" width="210" height="100" rx="10"/>
+    <text class="t" x="1445" y="244">Forecast</text><text class="b" x="1445" y="268">odds × effects</text>
+    <rect class="box ai" x="1340" y="380" width="210" height="100" rx="10"/>
+    <text class="t" x="1445" y="424">Reporter</text><text class="b" x="1445" y="448">writes the changelog</text>
+    <rect class="box out" x="1340" y="560" width="210" height="100" rx="10"/>
+    <text class="t" x="1445" y="604">Web app</text><text class="b" x="1445" y="628">shows the results</text>
+    <path class="a" d="M1445,300 L1445,378"/>
+    <path class="a" d="M1445,480 L1445,558"/>
+  </g>
+</svg>
+    <div id="cap"><div class="step">·</div><div class="txt"></div></div>
+  </div>
+</section>
+
+<!-- 6 APP -->
+<section class="slide" data-notes="<b>~25 s.</b> The web app. You can scrub to any hour of the replay and every number is what the system knew at that time. Overview = odds per race; what-if matrix = how each stock moves if each outcome happens; evidence graph = every number traces back to a source.">
+  <div class="kicker">The final system</div>
+  <h2 style="margin-bottom:26px">The web app</h2>
+  <div class="shots">
+    <div class="tabs">
+      <div class="t" data-img="0"><b>Overview</b>Odds per race</div>
+      <div class="t" data-img="1"><b>What-if</b>Effect per outcome</div>
+      <div class="t" data-img="2"><b>Evidence</b>Every number sourced</div>
+    </div>
+    <div class="frame">
+      <img src="img/overview.png" alt="Overview screen">
+      <img src="img/matrix.png" alt="What-if matrix screen">
+      <img src="img/graph_vst.png" alt="Evidence graph for VST">
+    </div>
+  </div>
+</section>
+
+<!-- 7 RESULTS -->
+<section class="slide" data-notes="<b>~50 s.</b> Market-adjusted return, Nov 3 close to Nov 4 close, all 47 stocks. Average miss 4.9% vs 4.8% for forecasting zero. Direction right on 25/47. 80% range held 36/47, 95% range held 44/47. Average forecast −0.1%, average actual −2.9%: power and AI names sold off hard (PWR −13.6%, VST −16.2%, ETN −10.0%) while the S&amp;P rose, and nothing pointed to that. On big movers, 'always guess down' beat the system (moves over 2%: 19/33 vs 23/33).">
+  <div class="kicker">Day after the election</div>
+  <h2 style="margin-bottom:50px">Results</h2>
+  <div class="grid" style="grid-template-columns: repeat(3, 1fr);">
+    <div class="card frag"><span class="tag" style="background:#ede9fe;color:#6d28d9">Avg miss</span>
+      <div class="big">4.9%</div><p>zero forecast: 4.8%</p></div>
+    <div class="card frag"><span class="tag" style="background:#ede9fe;color:#6d28d9">Direction</span>
+      <div class="big">25<small>/47</small></div><p>right sign</p></div>
+    <div class="card frag"><span class="tag" style="background:#ccfbf1;color:#0f766e">95% range</span>
+      <div class="big">44<small>/47</small></div><p>inside the range</p></div>
+  </div>
+  <div class="card frag" style="margin-top:30px; display:flex; justify-content:center; text-align:center;">
+    <div><span class="tag" style="background:#fee2e2;color:#b91c1c">Day after</span>
+      <div class="big" style="font-size:60px">−0.1% <small>forecast</small> &nbsp; <span style="color:var(--red)">−2.9%</span> <small>actual</small></div></div>
+  </div>
+</section>
+
+<!-- 8 RESEARCH -->
+<section class="slide" data-notes="<b>~45 s · research teammate.</b> Kalshi election odds vs CME futures (ES, NQ, RTY, Treasuries), minute by minute. Futures lead Kalshi by 1–10 minutes; they only move together over 15–60 minutes. Kalshi is well calibrated with a small longshot bias. Strategy 1's edge is about the size of the bid-ask spread. Switching off in thin markets removes 70–99% of event-day losses. Chart: in 2026, futures jumped on election news then faded within ~20 minutes.">
+  <div class="kicker">Trading strategy research</div>
+  <h2 style="margin-bottom:40px">Kalshi vs futures</h2>
+  <div class="grid" style="grid-template-columns: 0.75fr 1fr; align-items: start; gap: 40px;">
+    <ul class="pts">
+      <li class="frag">Futures move first</li>
+      <li class="frag">Edge ≈ the spread</li>
+      <li class="frag">Skip thin markets: <b>70–99%</b> fewer losses</li>
+      <li class="frag">News spikes fade in ~20 min</li>
+    </ul>
+    <div class="frag">
+      <img class="research-img" src="img/research_2026.png" alt="Average futures path after 2026 election news">
+    </div>
+  </div>
+</section>
+
+<!-- 9 FUTURE WORK -->
+<section class="slide vc" data-notes="<b>~20 s.</b> Where this goes next.">
+  <h2>Future Work</h2>
+  <div class="mid"><div class="grid" style="grid-template-columns: repeat(3, 1fr);">
+    <div class="card frag"><h3>More elections</h3><p>Past elections so agents can compare</p></div>
+    <div class="card frag"><h3>Market-wide view</h3><p>Catch sector selloffs, not just one stock</p></div>
+    <div class="card frag"><h3>Run it live</h3><p>Next election, in real time</p></div>
+  </div></div>
+</section>
+
+<div class="foot">FIN 556 · Group 3</div>
+<div class="num" id="num"></div>
+<div id="bar"></div>
+</div>
+<div id="notes"></div>
+
+<script>
+const slides = [...document.querySelectorAll(".slide")];
+const SYS_CAPS = [
+  "",
+  "Something happens",
+  "Orchestrator picks which agents to wake up",
+  "Agents read the news and estimate the effect on each stock",
+  "Every estimate gets checked. Weak ones go back",
+  "Odds × effects = forecast",
+];
+let cur = 0, step = 0;
+
+function stepsOf(s) {
+  if (s.id === "sysSlide") return 5;
+  if (s.querySelector(".shots")) return 2;
+  return s.querySelectorAll(".frag").length;
+}
+function render() {
+  slides.forEach((s, i) => s.classList.toggle("on", i === cur));
+  const s = slides[cur];
+  s.querySelectorAll(".frag").forEach((f, i) => f.classList.toggle("in", i < step));
+  if (s.id === "sysSlide") {
+    const sys = document.getElementById("sys");
+    sys.classList.toggle("stepping", step > 0);
+    sys.querySelectorAll(".g").forEach(g => g.classList.toggle("lit", step > 0 && +g.dataset.s <= step && +g.dataset.s >= step - 0));
+    const cap = document.getElementById("cap");
+    cap.querySelector(".step").textContent = step || "·";
+    cap.querySelector(".txt").textContent = step ? SYS_CAPS[step] : "One update, five steps";
+  }
+  if (s.querySelector(".shots")) {
+    s.querySelectorAll(".tabs .t").forEach((t, i) => t.classList.toggle("on", i === step));
+    s.querySelectorAll(".frame img").forEach((im, i) => im.classList.toggle("on", i === step));
+  }
+  document.getElementById("num").textContent = (cur + 1) + " / " + slides.length;
+  document.getElementById("bar").style.width = (100 * (cur + 1) / slides.length) + "%";
+  document.getElementById("notes").innerHTML = s.dataset.notes || "";
+  location.hash = cur + 1;
+}
+function next() {
+  if (step < stepsOf(slides[cur])) step++;
+  else if (cur < slides.length - 1) { cur++; step = 0; }
+  render();
+}
+function prev() {
+  if (step > 0) step--;
+  else if (cur > 0) { cur--; step = stepsOf(slides[cur]); }
+  render();
+}
+document.addEventListener("keydown", e => {
+  if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
+  else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
+  else if (e.key === "n" || e.key === "N") document.getElementById("notes").classList.toggle("show");
+  else if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (e.key === "Home") { cur = 0; step = 0; render(); }
+});
+document.getElementById("stage").addEventListener("click", e => {
+  const t = e.target.closest(".tabs .t");
+  if (t) { step = +t.dataset.img; render(); return; }
+  (e.clientX < innerWidth / 4) ? prev() : next();
+});
+function fit() {
+  const k = Math.min(innerWidth / 1600, innerHeight / 900);
+  document.getElementById("stage").style.transform = `translate(-50%, -50%) scale(${k})`;
+}
+addEventListener("resize", fit); fit();
+const h = parseInt(location.hash.slice(1));
+if (h >= 1 && h <= slides.length) cur = h - 1;
+const params = new URLSearchParams(location.search);
+if (params.has("step")) step = +params.get("step");
+render();
+</script>
+</body>
+</html>
