@@ -110,11 +110,11 @@
 </style>
 </head>
 <body>
-<div id="help">← → or click to move · N notes · F fullscreen</div>
+<div id="help">← → or click to move · F fullscreen</div>
 <div id="stage">
 
 <!-- 1 TITLE -->
-<section class="slide" data-notes="<b>~15 s · Meredith.</b> Introduce the group and the one-line idea: AI agents that read election news and prediction-market odds and forecast how each stock moves after the election.">
+<section class="slide">
   <div class="title-wrap">
     <div class="kicker">FIN 556 · Group 3</div>
     <h1>An Automated Multi-Agent System for Forecasting Election Effects on Stocks</h1>
@@ -124,7 +124,7 @@
 </section>
 
 <!-- 2 THE IDEA -->
-<section class="slide vc" data-notes="<b>~30 s.</b> Inputs on the left, output on the right. We replayed Oct 20 to Nov 3 hour by hour, and at each moment the system only sees what was public then, so it is a fair test.">
+<section class="slide vc">
   <div class="kicker">The idea</div>
   <h2>Odds + news in, stock moves out</h2>
   <div class="mid"><div class="flow3">
@@ -140,7 +140,7 @@
 </section>
 
 <!-- 3 DATA -->
-<section class="slide vc" data-notes="<b>~45 s · data teammate.</b> Congress odds: 449K Kalshi trades Oct 20 to election close, plus 130K earlier back to Aug 17. State races: 96 markets, 30 governors, 11 legislature chambers, 10 local data-center measures. Stocks: 1-minute prices for 47 names over 65 trading days. News: 197 team-written summaries (86 race/market, 46 policy, 65 state race). Checks: Kalshi S&amp;P brackets settled on the real close 20/20 days, Nov 4 moves match CNBC, each article re-read by a separate fact-checker, date-only stories set to end of day.">
+<section class="slide vc">
   <h2>Data Collection</h2>
   <div class="mid"><div class="grid" style="grid-template-columns: repeat(4, 1fr);">
     <div class="card frag"><span class="tag" style="background:#dbeafe;color:#1d4ed8">Kalshi</span>
@@ -155,7 +155,7 @@
 </section>
 
 <!-- 4 SYSTEM (animated) -->
-<section class="slide" id="sysSlide" data-notes="<b>~75 s.</b> Click through the five stages. Key points: the orchestrator decides what to rerun so we don't redo everything each hour; every estimate passes the verifier before it can touch the forecast; the forecast itself is plain math, not AI.">
+<section class="slide" id="sysSlide">
   <div class="kicker">How the system works</div>
   <h2 style="margin-bottom:4px">One loop, every hour of the replay</h2>
   <div id="sys">
@@ -259,7 +259,7 @@
 </section>
 
 <!-- 6 APP -->
-<section class="slide" data-notes="<b>~25 s.</b> The web app. You can scrub to any hour of the replay and every number is what the system knew at that time. Overview = odds per race; what-if matrix = how each stock moves if each outcome happens; evidence graph = every number traces back to a source.">
+<section class="slide">
   <div class="kicker">The final system</div>
   <h2 style="margin-bottom:26px">The web app</h2>
   <div class="shots">
@@ -270,14 +270,14 @@
     </div>
     <div class="frame">
       <img src="img/overview.png" alt="Overview screen">
-      <img src="img/matrix.png" alt="What-if matrix screen">
+      <img src="img/matrix_cell.png" alt="What-if matrix screen">
       <img src="img/graph_vst.png" alt="Evidence graph for VST">
     </div>
   </div>
 </section>
 
 <!-- 7 RESULTS -->
-<section class="slide" data-notes="<b>~50 s.</b> Market-adjusted return, Nov 3 close to Nov 4 close, all 47 stocks. Average miss 4.9% vs 4.8% for forecasting zero. Direction right on 25/47. 80% range held 36/47, 95% range held 44/47. Average forecast −0.1%, average actual −2.9%: power and AI names sold off hard (PWR −13.6%, VST −16.2%, ETN −10.0%) while the S&amp;P rose, and nothing pointed to that. On big movers, 'always guess down' beat the system (moves over 2%: 19/33 vs 23/33).">
+<section class="slide">
   <div class="kicker">Day after the election</div>
   <h2 style="margin-bottom:50px">Results</h2>
   <div class="grid" style="grid-template-columns: repeat(3, 1fr);">
@@ -295,7 +295,7 @@
 </section>
 
 <!-- 8 RESEARCH -->
-<section class="slide" data-notes="<b>~45 s · research teammate.</b> Kalshi election odds vs CME futures (ES, NQ, RTY, Treasuries), minute by minute. Futures lead Kalshi by 1–10 minutes; they only move together over 15–60 minutes. Kalshi is well calibrated with a small longshot bias. Strategy 1's edge is about the size of the bid-ask spread. Switching off in thin markets removes 70–99% of event-day losses. Chart: in 2026, futures jumped on election news then faded within ~20 minutes.">
+<section class="slide">
   <div class="kicker">Trading strategy research</div>
   <h2 style="margin-bottom:40px">Kalshi vs futures</h2>
   <div class="grid" style="grid-template-columns: 0.75fr 1fr; align-items: start; gap: 40px;">
@@ -312,7 +312,7 @@
 </section>
 
 <!-- 9 FUTURE WORK -->
-<section class="slide vc" data-notes="<b>~20 s.</b> Where this goes next.">
+<section class="slide vc">
   <h2>Future Work</h2>
   <div class="mid"><div class="grid" style="grid-template-columns: repeat(3, 1fr);">
     <div class="card frag"><h3>More elections</h3><p>Past elections so agents can compare</p></div>
@@ -321,11 +321,21 @@
   </div></div>
 </section>
 
+<section class="slide">
+  <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:120px;">
+    <div>
+      <h1 style="font-size:96px; margin:0;">Thank you<br>for watching</h1>
+      <p class="lead" style="font-size:34px; margin-top:28px;">FIN 556 · Group 3</p>
+    </div>
+    <!-- QR spot: to add one, put <img src="img/qr.png" style="width:100%;height:100%"> inside this div -->
+    <div id="qrSpot" style="width:360px; height:360px; display:flex; align-items:center; justify-content:center;"></div>
+  </div>
+</section>
+
 <div class="foot">FIN 556 · Group 3</div>
 <div class="num" id="num"></div>
 <div id="bar"></div>
 </div>
-<div id="notes"></div>
 
 <script>
 const slides = [...document.querySelectorAll(".slide")];
@@ -362,7 +372,6 @@ function render() {
   }
   document.getElementById("num").textContent = (cur + 1) + " / " + slides.length;
   document.getElementById("bar").style.width = (100 * (cur + 1) / slides.length) + "%";
-  document.getElementById("notes").innerHTML = s.dataset.notes || "";
   location.hash = cur + 1;
 }
 function next() {
@@ -378,7 +387,6 @@ function prev() {
 document.addEventListener("keydown", e => {
   if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
   else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
-  else if (e.key === "n" || e.key === "N") document.getElementById("notes").classList.toggle("show");
   else if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if (e.key === "Home") { cur = 0; step = 0; render(); }
 });

@@ -114,11 +114,11 @@
 </style>
 </head>
 <body>
-<div id="help">← → or click to move · N notes · F fullscreen</div>
+<div id="help">← → or click to move · F fullscreen</div>
 <div id="stage">
 
 <!-- 1 HOOK -->
-<section class="slide" data-notes="<b>Line 1.</b> Elections move stocks, but most of what you'd want to know is buried in news articles and betting odds. So we built a system of AI agents that does that reading for you.">
+<section class="slide">
   <div class="hero">
     <div>
       <div class="kicker">FIN 556 · Group 3</div>
@@ -131,9 +131,9 @@
 </section>
 
 <!-- 4 SYSTEM (animated) -->
-<section class="slide" id="sysSlide" data-notes="<b>Lines 2–3.</b> It watches prediction markets like Kalshi and the news. When something changes, it decides which agents need to update. They figure out how each stock would move under each outcome, every estimate gets checked, and then it weights those effects by the odds. (The diagram steps through on its own.)">
+<section class="slide" id="sysSlide">
   <div class="kicker">How it works</div>
-  <h2 style="margin-bottom:4px">Something changes → agents update</h2>
+  <h2 style="margin-bottom:4px">Workflow</h2>
   <div id="sys">
 <svg viewBox="0 0 1600 735" font-family="Segoe UI, Helvetica, Arial, sans-serif">
   <defs>
@@ -235,7 +235,7 @@
 </section>
 
 <!-- 6 APP -->
-<section class="slide" data-notes="<b>Line 4.</b> Every number traces back to a source, and you can watch it all in our web app.  The web app. You can scrub to any hour of the replay and every number is what the system knew at that time. Overview = odds per race; what-if matrix = how each stock moves if each outcome happens; evidence graph = every number traces back to a source.">
+<section class="slide">
   <div class="kicker">The final system</div>
   <h2 style="margin-bottom:26px">The web app</h2>
   <div class="shots">
@@ -246,14 +246,14 @@
     </div>
     <div class="frame">
       <img src="img/overview.png" alt="Overview screen">
-      <img src="img/matrix.png" alt="What-if matrix screen">
+      <img src="img/matrix_cell.png" alt="What-if matrix screen">
       <img src="img/graph_vst.png" alt="Evidence graph for VST">
     </div>
   </div>
 </section>
 
 <!-- 4 CLOSE -->
-<section class="slide vc" data-notes="<b>Close.</b> We replayed the 2026 midterms hour by hour on 47 stocks.">
+<section class="slide vc">
   <div class="kicker">Tested on real data</div>
   <h2>The 2026 midterms, replayed hour by hour</h2>
   <div class="mid"><div class="grid" style="grid-template-columns: repeat(3, 1fr);">
@@ -267,7 +267,6 @@
 <div class="num" id="num"></div>
 <div id="bar"></div>
 </div>
-<div id="notes"></div>
 
 <script>
 const slides = [...document.querySelectorAll(".slide")];
@@ -304,7 +303,6 @@ function render() {
   }
   document.getElementById("num").textContent = (cur + 1) + " / " + slides.length;
   document.getElementById("bar").style.width = (100 * (cur + 1) / slides.length) + "%";
-  document.getElementById("notes").innerHTML = s.dataset.notes || "";
   location.hash = cur + 1;
 }
 function next() {
@@ -320,7 +318,6 @@ function prev() {
 document.addEventListener("keydown", e => {
   if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
   else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
-  else if (e.key === "n" || e.key === "N") document.getElementById("notes").classList.toggle("show");
   else if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if (e.key === "Home") { cur = 0; step = 0; render(); }
 });
@@ -334,7 +331,6 @@ function fit() {
   document.getElementById("stage").style.transform = `translate(-50%, -50%) scale(${k})`;
 }
 addEventListener("resize", fit); fit();
-setInterval(() => { const s = slides[cur]; if (s.id === "sysSlide" && step < 5) { step++; render(); } }, 2200);
 const h = parseInt(location.hash.slice(1));
 if (h >= 1 && h <= slides.length) cur = h - 1;
 const params = new URLSearchParams(location.search);
