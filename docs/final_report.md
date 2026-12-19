@@ -545,3 +545,20 @@ more elections over longer periods of time.
 - **Live use.** This system is truly a proof of concept for live use.
   The idea is that you could run this live and get continuous automated
   predictions real time.
+
+## Biography
+
+All four authors are Master of Science in Financial Engineering
+students.
+
+- **Meredith Naylor**:
+  [linkedin.com/in/meredith-naylor](https://www.linkedin.com/in/meredith-naylor/)
+
+- **Yue Wu**:
+  [linkedin.com/in/yue-jocelyn-wu-0a4878289](https://www.linkedin.com/in/yue-jocelyn-wu-0a4878289/)
+
+- **Jiaqi Zeng**:
+  [linkedin.com/in/jiaqi-zeng-a7482432b](https://www.linkedin.com/in/jiaqi-zeng-a7482432b/)
+
+- **Wenqi Guo**:
+  [linkedin.com/in/wenqi-guo-kiera](https://www.linkedin.com/in/wenqi-guo-kiera/)
