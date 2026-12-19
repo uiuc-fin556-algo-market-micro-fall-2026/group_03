@@ -548,17 +548,22 @@ more elections over longer periods of time.
 
 ## Biography
 
-All four authors are Master of Science in Financial Engineering
-students.
+**Meredith Naylor**
 
-- **Meredith Naylor**:
-  [linkedin.com/in/meredith-naylor](https://www.linkedin.com/in/meredith-naylor/)
+- LinkedIn: [linkedin.com/in/meredith-naylor](https://www.linkedin.com/in/meredith-naylor/)
+- Master of Science in Financial Engineering student
 
-- **Yue Wu**:
-  [linkedin.com/in/yue-jocelyn-wu-0a4878289](https://www.linkedin.com/in/yue-jocelyn-wu-0a4878289/)
+**Yue Wu**
 
-- **Jiaqi Zeng**:
-  [linkedin.com/in/jiaqi-zeng-a7482432b](https://www.linkedin.com/in/jiaqi-zeng-a7482432b/)
+- LinkedIn: [linkedin.com/in/yue-jocelyn-wu-0a4878289](https://www.linkedin.com/in/yue-jocelyn-wu-0a4878289/)
+- Master of Science in Financial Engineering student
 
-- **Wenqi Guo**:
-  [linkedin.com/in/wenqi-guo-kiera](https://www.linkedin.com/in/wenqi-guo-kiera/)
+**Jiaqi Zeng**
+
+- LinkedIn: [linkedin.com/in/jiaqi-zeng-a7482432b](https://www.linkedin.com/in/jiaqi-zeng-a7482432b/)
+- Master of Science in Financial Engineering student
+
+**Wenqi Guo**
+
+- LinkedIn: [linkedin.com/in/wenqi-guo-kiera](https://www.linkedin.com/in/wenqi-guo-kiera/)
+- Master of Science in Financial Engineering student
